@@ -9,8 +9,9 @@ import {
 } from './replay/runLog';
 import { Game } from './sim/game';
 import { Practice } from './sim/practice';
+import { bindFireKey } from './ui/keybind';
 import { LessonView } from './ui/lesson';
-import { loadBest, loadTaught, saveBest, saveTaught } from './ui/storage';
+import { loadBest, loadFireKey, loadTaught, saveBest, saveFireKey, saveTaught } from './ui/storage';
 import { causeOfDeath, copyText, points, shareText, summary } from './ui/summary';
 import { Ui, ghostCard, upgradeCard } from './ui/ui';
 
@@ -27,6 +28,15 @@ async function start(): Promise<void> {
   const ui = new Ui();
   const audio = new Audio();
   ui.bindSound(audio);
+
+  const savedKey = loadFireKey();
+  let fireKeyName = savedKey?.label ?? null;
+  input.setFireKey(savedKey);
+  bindFireKey(savedKey, (key) => {
+    fireKeyName = key?.label ?? null;
+    input.setFireKey(key);
+    saveFireKey(key);
+  });
 
   let mode: Mode = 'menu';
   let game: Game | null = null;
@@ -202,7 +212,7 @@ async function start(): Promise<void> {
     ui.hideHud();
     renderer.reset(p);
     audio.startRound(0, false);
-    lesson.show(p);
+    lesson.show(p, fireKeyName);
     setMode('playing');
   };
 
@@ -300,11 +310,11 @@ async function start(): Promise<void> {
     const smooth = live || mode === 'paused' || (mode === 'countdown' && game.tick > 0);
     renderer.draw(game, smooth ? owed / TICK : 1, mode === 'paused' ? 0 : dt);
     if (game instanceof Practice) {
-      if (game.lesson !== 'done') lesson.show(game);
+      if (game.lesson !== 'done') lesson.show(game, fireKeyName);
       else if (mode === 'playing') leaveTutorial(true);
       return;
     }
-    ui.hud(game);
+    ui.hud(game, input.autoFire ? fireKeyName : null);
     if (mode === 'playing' && !live) {
       setMode('menu');
       if (game.status !== 'roundOver') runOver(game);

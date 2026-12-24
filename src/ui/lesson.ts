@@ -3,14 +3,16 @@ import { LESSONS, type Practice } from '../sim/practice';
 const el = (id: string): HTMLElement => document.getElementById(id)!;
 
 /** What to say in each lesson. Text in [brackets] is shown as a key. */
-function words(p: Practice): { title: string; hint: string } {
+function words(p: Practice, fireKey: string | null): { title: string; hint: string } {
   switch (p.lesson) {
     case 'move':
       return { title: 'Fly around', hint: '[W] [A] [S] [D] to move' };
     case 'shoot':
       return {
         title: `Smash ${Math.max(0, 3 - p.progress)} glowing cores`,
-        hint: 'Aim with the mouse and hold the [left button]. Your shots fall short, so get close.',
+        hint: `Aim with the mouse and hold the [left button]${
+          fireKey ? ` or [${fireKey}]` : ''
+        }. Your shots fall short, so get close.`,
       };
     case 'dash':
       return {
@@ -43,8 +45,8 @@ function words(p: Practice): { title: string; hint: string } {
 export class LessonView {
   private shown = '';
 
-  show(p: Practice): void {
-    const { title, hint } = words(p);
+  show(p: Practice, fireKey: string | null): void {
+    const { title, hint } = words(p, fireKey);
     const key = `${p.lesson}|${title}|${hint}`;
     if (key === this.shown) return;
     this.shown = key;

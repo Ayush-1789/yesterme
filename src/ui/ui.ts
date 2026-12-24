@@ -198,7 +198,8 @@ export class Ui {
     el('arena').classList.remove('slow');
   }
 
-  hud(game: Game): void {
+  hud(game: Game, autoFireKey: string | null): void {
+    this.set('hud-auto', autoFireKey ? `Auto-fire on (${autoFireKey})` : '');
     el('hud-foot').hidden = false;
     el('hud').hidden = false;
     const hearts = Math.max(0, game.player.hearts);

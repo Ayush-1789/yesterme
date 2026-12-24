@@ -16,7 +16,8 @@
         <span id="hud-score"></span>
         <span id="hud-cores"></span>
       </div>
-      <div id="hud-foot"><span id="hud-upgrades"></span><span id="hud-muted"></span>
+      <div id="hud-foot"><span id="hud-upgrades"></span><span id="hud-auto"></span>
+        <span id="hud-muted"></span>
         <span id="hud-ult" hidden><span id="ult-label"></span><span id="ult-bar"><span id="ult-fill"></span></span></span>
       </div>
       <div id="lesson" hidden>
@@ -37,12 +38,19 @@
           <dl>
             <div><dt>WASD</dt><dd>Move</dd></div>
             <div><dt>Mouse</dt><dd>Aim, hold to shoot</dd></div>
+            <div id="help-fire" hidden><dt id="help-fire-key"></dt><dd>Shoot, tap for auto-fire</dd></div>
             <div><dt>Space</dt><dd>Dash through danger</dd></div>
             <div><dt>E</dt><dd>Ultimate, charged by near misses and kills</dd></div>
             <div><dt>Esc</dt><dd>Pause</dd></div>
             <div><dt>M</dt><dd>Mute</dd></div>
           </dl>
-          <div id="sound">
+          <div class="setting">
+            <span id="fire-key-label">Shoot with a key</span>
+            <button id="fire-key" type="button" aria-describedby="fire-key-label fire-key-note"></button>
+            <button id="fire-key-remove" type="button" hidden>Remove</button>
+            <span id="fire-key-note" role="status"></span>
+          </div>
+          <div id="sound" class="setting">
             <label for="volume">Volume</label>
             <input id="volume" type="range" min="0" max="100" step="5" />
             <button id="mute" type="button">Mute</button>

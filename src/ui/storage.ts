@@ -1,3 +1,5 @@
+import type { FireKey } from '../input/input';
+
 /** Storage can be blocked, for example inside an embedded page. The game must still run. */
 function read(key: string): string | null {
   try {
@@ -21,6 +23,18 @@ export const saveBest = (score: number): void => write('best', String(score));
 
 export const loadTaught = (): boolean => read('taught') === '1';
 export const saveTaught = (): void => write('taught', '1');
+
+export function loadFireKey(): FireKey | null {
+  try {
+    const key = JSON.parse(read('fireKey') ?? 'null') as Partial<FireKey> | null;
+    return key && typeof key.code === 'string' && typeof key.label === 'string'
+      ? { code: key.code, label: key.label }
+      : null;
+  } catch {
+    return null;
+  }
+}
+export const saveFireKey = (key: FireKey | null): void => write('fireKey', JSON.stringify(key));
 
 export interface Settings {
   /** 0 to 1. */
