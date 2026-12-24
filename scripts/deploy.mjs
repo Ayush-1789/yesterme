@@ -2,8 +2,9 @@
 // Run it with "npm run deploy", which tests and builds first.
 import { execFileSync } from 'node:child_process';
 import { rmSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
-const index = '.git/pages-index'; // a scratch index, so your staged changes are untouched
+const index = resolve('.git/pages-index'); // a scratch index, so your staged changes are untouched
 const git = (...args) =>
   execFileSync('git', args, {
     env: { ...process.env, GIT_INDEX_FILE: index, TZ: 'UTC' },
