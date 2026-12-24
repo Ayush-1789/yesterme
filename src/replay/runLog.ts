@@ -1,0 +1,90 @@
+import { RULES_VERSION } from '../config/balance';
+import type { UpgradeId } from '../config/upgrades';
+import { Game } from '../sim/game';
+
+export interface RoundLog {
+  /** Upgrade taken just before this round. */
+  pick: UpgradeId | null;
+  /** Round of the ghost erased just before this round, after beating a boss. */
+  erase: number | null;
+  /** One packed command per tick. */
+  commands: number[];
+}
+
+/** Everything needed to re-run a whole run: the source of truth for scores. */
+export interface RunLog {
+  rules: number;
+  seed: number;
+  rounds: RoundLog[];
+  banked: boolean;
+}
+
+export const createRunLog = (seed: number): RunLog => ({
+  rules: RULES_VERSION, seed, rounds: [{ pick: null, erase: null, commands: [] }], banked: false,
+});
+
+export const recordCommand = (log: RunLog, cmd: number): void => {
+  log.rounds[log.rounds.length - 1]!.commands.push(cmd);
+};
+
+export const recordRound = (
+  log: RunLog, pick: UpgradeId | null, erase: number | null = null,
+): void => {
+  log.rounds.push({ pick, erase, commands: [] });
+};
+
+/** Re-runs a log from scratch. Throws if the log is not a legal run. */
+export function replayRun(log: RunLog, onTick?: (game: Game) => void): Game {
+  if (log.rules !== RULES_VERSION) throw new Error(`Log uses rules v${log.rules}`);
+  const game = new Game(log.seed);
+  log.rounds.forEach((round, i) => {
+    if (i > 0) game.nextRound(round.pick, round.erase);
+    for (const cmd of round.commands) {
+      game.step(cmd);
+      onTick?.(game);
+    }
+  });
+  if (log.banked) game.bank();
+  return game;
+}
+
+/** Fingerprint of the full game state. Any single-bit difference changes it. */
+export function hashGame(game: Game): number {
+  const view = new DataView(new ArrayBuffer(8));
+  let h = 0x811c9dc5;
+  const add = (v: number) => {
+    view.setFloat64(0, v);
+    h = Math.imul(h ^ view.getUint32(0), 0x01000193);
+    h = Math.imul(h ^ view.getUint32(4), 0x01000193);
+    h ^= h >>> 15;
+  };
+  const addText = (s: string) => {
+    for (let i = 0; i < s.length; i++) add(s.charCodeAt(i));
+  };
+  const p = game.player;
+  addText(`${game.status}|${p.upgrades.join()}|${game.offers.join()}`);
+  [
+    game.round, game.tick, game.ghostTime, game.slowTicks, game.slowCooldown,
+    game.progress, game.score, game.charge, game.won ? 1 : 0, game.mustErase ? 1 : 0, game.rng.state,
+    p.x, p.y, p.aim, p.hearts, p.fireCooldown, p.dashTicks, p.dashCooldown, p.invuln,
+  ].forEach(add);
+  const { boss } = game;
+  if (boss) {
+    [
+      boss.moveCount, boss.moveStart, boss.orbit, boss.chargeAim, boss.stunnedAt, boss.scatterFrom,
+      boss.active?.round ?? -1, boss.turnEnds, boss.lastShot, boss.lastTurn, boss.exposedAt,
+      boss.shadowTime, boss.extraTicks, boss.outro,
+      boss.defeated ? 1 : 0,
+    ].forEach(add);
+  }
+  for (const g of game.ghosts) [g.round, g.x, g.y, g.aim, g.hp, g.bladeReady].forEach(add);
+  for (const b of game.bullets) {
+    [
+      b.x, b.y, b.vx, b.vy, b.ticksLeft, b.hostile ? 1 : 0, b.damage, b.bounces,
+      b.pierced?.length ?? -1, b.nearMiss.length,
+    ].forEach(add);
+  }
+  for (const b of game.bombs) [b.kind.length, b.x, b.y, b.owner, b.age, b.fuse ?? -1].forEach(add);
+  for (const c of game.cores) [c.x, c.y, c.hp, c.bladeReady].forEach(add);
+  return h >>> 0;
+}

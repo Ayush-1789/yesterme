@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Yesterme</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='-16 -16 32 32'><path d='M14 0-12-12-6 0-12 12Z' fill='%237df9ff'/></svg>" />
+  </head>
+  <body>
+    <main id="frame">
+      <div id="arena"></div>
+      <div id="hud" hidden>
+        <span id="hud-hearts" role="img"></span>
+        <span id="hud-round"></span>
+        <span id="hud-time"></span>
+        <span id="hud-score"></span>
+        <span id="hud-cores"></span>
+      </div>
+      <div id="hud-foot"><span id="hud-upgrades"></span><span id="hud-muted"></span>
+        <span id="hud-ult" hidden><span id="ult-label"></span><span id="ult-bar"><span id="ult-fill"></span></span></span>
+      </div>
+      <div id="lesson" hidden>
+        <div id="lesson-text" role="status">
+          <strong id="lesson-title"></strong>
+          <span id="lesson-hint"></span>
+        </div>
+        <span id="lesson-step"></span>
+        <span id="lesson-skip"><kbd>Esc</kbd> to pause or skip</span>
+      </div>
+      <div id="countdown" aria-hidden="true"></div>
+      <section id="panel" tabindex="-1" hidden>
+        <h1 id="panel-title"></h1>
+        <p id="panel-body"></p>
+        <div id="panel-content"></div>
+        <div id="cards" hidden></div>
+        <div id="help" hidden>
+          <dl>
+            <div><dt>WASD</dt><dd>Move</dd></div>
+            <div><dt>Mouse</dt><dd>Aim, hold to shoot</dd></div>
+            <div><dt>Space</dt><dd>Dash through danger</dd></div>
+            <div><dt>E</dt><dd>Ultimate, charged by near misses and kills</dd></div>
+            <div><dt>Esc</dt><dd>Pause</dd></div>
+            <div><dt>M</dt><dd>Mute</dd></div>
+          </dl>
+          <div id="sound">
+            <label for="volume">Volume</label>
+            <input id="volume" type="range" min="0" max="100" step="5" />
+            <button id="mute" type="button">Mute</button>
+          </div>
+        </div>
+        <div id="buttons"></div>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
