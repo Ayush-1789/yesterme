@@ -8,7 +8,7 @@ import {
 } from '../replay/track';
 import { BTN, commandAim } from './command';
 import {
-  AIM_STEPS, Rng, aimAlong, clamp, cosAim, dist2, sinAim, touching, turnAim,
+  AIM_STEPS, Rng, aimAlong, clamp, cosAim, dist2, sinAim, streamSeed, touching, turnAim,
 } from './math';
 
 export interface Player {
@@ -22,6 +22,8 @@ export interface Player {
   dashX: number;
   dashY: number;
   invuln: number;
+  /** Your Shield upgrade still has its block for this round. */
+  guard: boolean;
   upgrades: UpgradeId[];
 }
 
@@ -39,6 +41,8 @@ export interface Ghost {
   maxHp: number;
   /** Blocks all damage. The heart is shielded until every self is broken. */
   shielded: boolean;
+  /** From the Shield upgrade: the next hit does nothing but use this up. */
+  guard: boolean;
   /** Passing through on its way somewhere: touching it is harmless. */
   flying: boolean;
   x: number;
@@ -65,6 +69,7 @@ export interface Bullet {
   bounces: number;
   /** Piercing bullets remember their targets, so each is hit once. Null: does not pierce. */
   pierced: (Ghost | Core)[] | null;
+  seeks: boolean;
   /** Hostile bullets only: closed in on you, then passed without hitting. */
   nearMiss: 'none' | 'closing' | 'counted';
 }
@@ -146,7 +151,8 @@ export type Status = 'playing' | 'roundOver' | 'dead' | 'banked';
 export type GameEvent =
   | { type: 'shot'; x: number; y: number; aim: number; hostile: boolean }
   | { type: 'explosion'; x: number; y: number; radius: number; hostile: boolean }
-  | { type: 'ghostHit' | 'ghostKilled'; x: number; y: number; round: number }
+  /** For shieldBroken, round 0 is you. */
+  | { type: 'ghostHit' | 'ghostKilled' | 'shieldBroken'; x: number; y: number; round: number }
   | {
       type: 'dash' | 'bounce' | 'mineDropped' | 'mineTriggered' | 'coreHit' | 'coreSmashed'
         | 'playerHit' | 'nearMiss' | 'blocked' | 'ultimate' | 'bossExposed' | 'bossKilled'
@@ -164,6 +170,9 @@ const SPAWNS: ReadonlyArray<readonly [number, number]> = [
   [0.5, 0.14], [0.5, 0.86], [0.1, 0.5], [0.9, 0.5],
 ];
 
+/** Purposes for streamSeed. */
+const STREAM = { round: 1, offers: 2 } as const;
+
 const BOMB_SPEC = {
   mine: UPGRADE.mines,
   blast: UPGRADE.blast,
@@ -175,7 +184,8 @@ export const bladeAngle = (time: number): number =>
   Math.floor(time * UPGRADE.orbital.stepsPerTick) & (AIM_STEPS - 1);
 
 export class Game {
-  readonly rng: Rng;
+  /** Starts afresh each round, so what happened before cannot change what comes next. */
+  rng!: Rng;
   round = 1;
   /** Ticks completed in the current round. */
   tick = 0;
@@ -216,10 +226,9 @@ export class Game {
   private unleashing = false;
 
   constructor(readonly seed: number) {
-    this.rng = new Rng(seed);
     this.player = {
       x: 0, y: 0, aim: 0, hearts: PLAYER.hearts, fireCooldown: 0,
-      dashTicks: 0, dashCooldown: 0, dashX: 0, dashY: 0, invuln: 0, upgrades: [],
+      dashTicks: 0, dashCooldown: 0, dashX: 0, dashY: 0, invuln: 0, guard: false, upgrades: [],
     };
     this.beginRound();
   }
@@ -310,6 +319,7 @@ export class Game {
   }
 
   private beginRound(): void {
+    this.rng = new Rng(streamSeed(this.seed, this.round, STREAM.round));
     this.tick = 0;
     this.ghostTime = 0;
     this.lastTrackTick = -1;
@@ -338,6 +348,7 @@ export class Game {
     p.dashTicks = 0;
     p.dashCooldown = 0;
     p.invuln = PLAYER.startInvulnTicks;
+    p.guard = p.upgrades.includes('shield');
 
     this.cores = [];
     if (!this.boss) for (let i = 0; i < CORE.onScreen; i++) this.spawnCore();
@@ -352,6 +363,7 @@ export class Game {
       radius,
       maxHp: hp,
       shielded: false,
+      guard: track?.upgrades.includes('shield') ?? false,
       flying: false,
       x: track?.x[0] ?? 0,
       y: track?.y[0] ?? 0,
@@ -424,16 +436,19 @@ export class Game {
     this.offers = this.drawOffers();
   }
 
+  /**
+   * Shuffles every upgrade first and drops what you cannot take after. Two players on
+   * the same seed are then offered the same things, unless they already own one.
+   */
   private drawOffers(): UpgradeId[] {
     const p = this.player;
-    const pool = UPGRADES.map((u) => u.id).filter(
-      (id) => !p.upgrades.includes(id) && (id !== 'glass' || p.hearts > UPGRADE.glass.heartCost),
-    );
-    const drawn: UpgradeId[] = [];
-    while (drawn.length < UPGRADE.offers && pool.length > 0) {
-      drawn.push(...pool.splice(Math.floor(this.rng.next() * pool.length), 1));
-    }
-    return drawn;
+    const rng = new Rng(streamSeed(this.seed, this.round, STREAM.offers));
+    const pool = UPGRADES.map((u) => u.id);
+    const shuffled: UpgradeId[] = [];
+    while (pool.length > 0) shuffled.push(...pool.splice(Math.floor(rng.next() * pool.length), 1));
+    return shuffled
+      .filter((id) => !p.upgrades.includes(id) && (id !== 'glass' || p.hearts > UPGRADE.glass.heartCost))
+      .slice(0, UPGRADE.offers);
   }
 
   /** The spawn point whose nearest ghost is farthest away. */
@@ -508,7 +523,9 @@ export class Game {
     p.y = clamp(p.y, PLAYER.radius, ARENA.h - PLAYER.radius);
 
     const fired = (cmd & BTN.fire) !== 0 && p.fireCooldown === 0;
-    if (fired) p.fireCooldown = BULLET.cooldown;
+    if (fired) {
+      p.fireCooldown = p.upgrades.includes('rapid') ? UPGRADE.rapid.cooldown : BULLET.cooldown;
+    }
 
     const ultimate = (cmd & BTN.ultimate) !== 0 && this.charge >= ULTIMATE.charge;
     const flags =
@@ -753,6 +770,7 @@ export class Game {
     const shadow = this.createGhost('shadow', null, PLAYER.radius, BOSS.shadow.hp(this.round));
     shadow.round = -1;
     shadow.upgrades = [...this.player.upgrades];
+    shadow.guard = shadow.upgrades.includes('shield');
     shadow.shielded = true;
     shadow.flying = true;
     shadow.x = heart.x;
@@ -840,7 +858,10 @@ export class Game {
 
   protected addBullet(
     x: number, y: number, aim: number,
-    o: { hostile: boolean; owner: number; range?: number; damage?: number; bounces?: number; pierces?: boolean },
+    o: {
+      hostile: boolean; owner: number; range?: number; damage?: number; bounces?: number;
+      pierces?: boolean; seeks?: boolean;
+    },
   ): void {
     const speed = BULLET.speed * (o.hostile ? GHOST.bulletSpeedScale : 1);
     const dx = cosAim(aim);
@@ -857,6 +878,7 @@ export class Game {
       damage: o.damage ?? BULLET.damage,
       bounces: o.bounces ?? 0,
       pierced: o.pierces ? [] : null,
+      seeks: o.seeks ?? false,
       nearMiss: 'none',
     });
   }
@@ -870,13 +892,17 @@ export class Game {
     const damage =
       (split ? UPGRADE.split.damage : BULLET.damage) *
       (upgrades.includes('glass') ? UPGRADE.glass.damageScale : 1);
-    for (const offset of split ? [-spread, 0, spread] : [0]) {
+    const offsets = split ? [-spread, 0, spread] : [0];
+    if (upgrades.includes('tail')) offsets.push(AIM_STEPS / 2);
+    for (const offset of offsets) {
       this.addBullet(x, y, (aim + offset) & (AIM_STEPS - 1), {
         hostile,
         owner,
         damage,
         bounces: upgrades.includes('ricochet') ? UPGRADE.ricochet.bounces : 0,
         pierces: upgrades.includes('piercer'),
+        seeks: upgrades.includes('seeker'),
+        range: BULLET.range * (upgrades.includes('longshot') ? UPGRADE.longshot.rangeScale : 1),
       });
     }
     this.events.push({
@@ -935,6 +961,7 @@ export class Game {
     const kept: Bullet[] = [];
     for (const b of this.bullets) {
       const rate = b.hostile ? this.rate : 1;
+      if (b.seeks) this.steer(b);
       b.x += b.vx * rate;
       b.y += b.vy * rate;
       b.ticksLeft -= rate;
@@ -948,6 +975,31 @@ export class Game {
       kept.push(b);
     }
     this.bullets = kept;
+  }
+
+  /** Turns a bullet towards what it is after, but only if that is still ahead of it. */
+  private steer(b: Bullet): void {
+    const { turn, ghostTurn, sight } = UPGRADE.seeker;
+    const ahead = (o: { x: number; y: number }) => (o.x - b.x) * b.vx + (o.y - b.y) * b.vy > 0;
+    let goal: { x: number; y: number } | null = null;
+    if (b.hostile) goal = ahead(this.player) ? this.player : null;
+    else {
+      let nearest = sight * sight;
+      const consider = (o: Ghost | Core) => {
+        const d = dist2(b.x, b.y, o.x, o.y);
+        if (d >= nearest || !ahead(o) || b.pierced?.includes(o)) return;
+        nearest = d;
+        goal = o;
+      };
+      for (const g of this.ghosts) if (this.canHurt(g)) consider(g);
+      this.cores.forEach(consider);
+    }
+    if (!goal) return;
+    const step = b.hostile ? Math.floor(ghostTurn * this.rate) : turn;
+    b.aim = turnAim(b.aim, aimAlong(goal.x - b.x, goal.y - b.y), step);
+    const speed = BULLET.speed * (b.hostile ? GHOST.bulletSpeedScale : 1);
+    b.vx = cosAim(b.aim) * speed;
+    b.vy = sinAim(b.aim) * speed;
   }
 
   private bounce(b: Bullet): void {
@@ -1067,13 +1119,23 @@ export class Game {
 
   private hurtPlayer(how: Hurt['how'], owner: number): void {
     const p = this.player;
+    p.invuln = PLAYER.hurtInvulnTicks;
+    if (p.guard) {
+      p.guard = false;
+      this.events.push({ type: 'shieldBroken', x: p.x, y: p.y, round: 0 });
+      return;
+    }
     this.lastHurt = { how, owner };
     p.hearts--;
-    p.invuln = PLAYER.hurtInvulnTicks;
     this.events.push({ type: 'playerHit', x: p.x, y: p.y });
   }
 
   private damageGhost(g: Ghost, damage: number): void {
+    if (g.guard) {
+      g.guard = false;
+      this.events.push({ type: 'shieldBroken', x: g.x, y: g.y, round: g.round });
+      return;
+    }
     g.hp -= damage * (this.bossStunned ? BOSS.charge.stunDamageScale : 1);
     const { x, y, round } = g;
     if (g.hp > 0) {

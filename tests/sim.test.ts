@@ -18,7 +18,7 @@ const advance = (game: Game) =>
 /** A motionless bullet, unless told otherwise. */
 const bullet = (over: Partial<Bullet>): Bullet => ({
   x: 0, y: 0, vx: 0, vy: 0, aim: 0, ticksLeft: 5, hostile: false, owner: 0,
-  damage: BULLET.damage, bounces: 0, pierced: null, nearMiss: 'none', ...over,
+  damage: BULLET.damage, bounces: 0, pierced: null, seeks: false, nearMiss: 'none', ...over,
 });
 
 /** Round 2 against a ghost that had these upgrades and repeated this command. */

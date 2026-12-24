@@ -60,6 +60,8 @@ export class Renderer {
   private banner: Text | null = null;
   private bannerLife = 0;
   private shake = 0;
+  /** The player's own setting. The system's reduced motion setting also turns shaking off. */
+  shakes = true;
   private readonly calm = matchMedia('(prefers-reduced-motion: reduce)');
 
   async init(host: HTMLElement): Promise<void> {
@@ -214,6 +216,13 @@ export class Renderer {
           if (!game.boss) this.popup(e.x, e.y, `+${GHOST.coreValue}`);
           this.shake = Math.max(this.shake, 8);
           break;
+        case 'shieldBroken': {
+          const color = e.round === 0 ? COLOR.player : ghostColor(e.round);
+          this.burst(e.x, e.y, color, 18, 6);
+          this.ring(e.x, e.y, color, 1);
+          this.shake = Math.max(this.shake, 5);
+          break;
+        }
         case 'playerHit':
           this.burst(e.x, e.y, COLOR.hurt, 30, 8);
           this.ring(e.x, e.y, COLOR.hurt, 1.5);
@@ -285,6 +294,7 @@ export class Renderer {
       const wide = g.role === 'shadow' ? 80 : 32;
       this.bars.rect(x - wide / 2, y - 26, wide, 4).fill({ color: COLOR.dim });
       this.bars.rect(x - wide / 2, y - 26, (wide * g.hp) / g.maxHp, 4).fill({ color });
+      if (g.guard) this.drawGuard(x, y, color);
       if (g.upgrades.includes('orbital')) this.drawBlade(x, y, ghostBlade, COLOR.hurt);
     });
 
@@ -314,6 +324,7 @@ export class Renderer {
         here.alpha = 0.9;
         here.tint = COLOR.player;
       }
+      if (p.guard) this.drawGuard(x, y, COLOR.player);
       if (p.upgrades.includes('orbital')) this.drawBlade(x, y, ownBlade, COLOR.player);
       if (p.dashCooldown > 0) {
         const ready = 1 - p.dashCooldown / PLAYER.dashCooldown;
@@ -336,7 +347,7 @@ export class Renderer {
     pools.forEach((pool) => pool.end());
 
     this.shake *= Math.pow(0.001, dt);
-    const amount = this.calm.matches || this.shake < 0.2 ? 0 : this.shake;
+    const amount = !this.shakes || this.calm.matches || this.shake < 0.2 ? 0 : this.shake;
     this.world.position.set((Math.random() - 0.5) * amount, (Math.random() - 0.5) * amount);
     this.app.render();
   }
@@ -403,6 +414,15 @@ export class Renderer {
     }
     this.bars.rect(x - 60, y - 56, 120, 7).fill({ color: COLOR.dim });
     this.bars.rect(x - 60, y - 56, (120 * g.hp) / g.maxHp, 7).fill({ color: COLOR.hurt });
+  }
+
+  /** A Shield that has not been used yet. */
+  private drawGuard(x: number, y: number, color: number): void {
+    const s = this.pools.ring.next();
+    s.position.set(x, y);
+    s.scale.set(0.27);
+    s.alpha = 0.75;
+    s.tint = color;
   }
 
   private drawBlade(x: number, y: number, step: number, color: number): void {

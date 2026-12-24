@@ -3,14 +3,16 @@ import { LESSONS, type Practice } from '../sim/practice';
 const el = (id: string): HTMLElement => document.getElementById(id)!;
 
 /** What to say in each lesson. Text in [brackets] is shown as a key. */
-function words(p: Practice, fireKey: string | null): { title: string; hint: string } {
+function words(p: Practice, fireKey: string | null, touch: boolean): { title: string; hint: string } {
   switch (p.lesson) {
     case 'move':
-      return { title: 'Fly around', hint: '[W] [A] [S] [D] to move' };
+      return { title: 'Fly around', hint: touch ? 'Put your left thumb down and drag it.' : '[W] [A] [S] [D] to move' };
     case 'shoot':
       return {
         title: `Smash ${Math.max(0, 3 - p.progress)} glowing cores`,
-        hint: `Aim with the mouse and hold the [left button]${
+        hint: touch
+          ? 'Hold [Fire] to shoot the nearest one, or drag it to aim. Your shots fall short, so get close.'
+          : `Aim with the mouse and hold the [left button]${
           fireKey ? ` or [${fireKey}]` : ''
         }. Your shots fall short, so get close.`,
       };
@@ -18,8 +20,8 @@ function words(p: Practice, fireKey: string | null): { title: string; hint: stri
       return {
         title: 'Dash through the wall of bullets',
         hint: p.wallHits === 0
-          ? 'Press [Space] while moving. Nothing can hurt you during a dash.'
-          : 'Almost! Fly at the wall and press [Space] just before it reaches you.',
+          ? `${touch ? 'Tap [Dash]' : 'Press [Space]'} while moving. Nothing can hurt you during a dash.`
+          : `Almost! Fly at the wall and ${touch ? 'tap [Dash]' : 'press [Space]'} just before it reaches you.`,
       };
     case 'record':
       return {
@@ -34,7 +36,7 @@ function words(p: Practice, fireKey: string | null): { title: string; hint: stri
     case 'ultimate':
       return {
         title: 'Unleash your ultimate',
-        hint: 'Near misses and kills charge it. Fly near your ghost and press [E].',
+        hint: `Near misses and kills charge it. Fly near your ghost and ${touch ? 'tap [Ultimate]' : 'press [E]'}.`,
       };
     case 'done':
       return { title: '', hint: '' };
@@ -45,8 +47,8 @@ function words(p: Practice, fireKey: string | null): { title: string; hint: stri
 export class LessonView {
   private shown = '';
 
-  show(p: Practice, fireKey: string | null): void {
-    const { title, hint } = words(p, fireKey);
+  show(p: Practice, fireKey: string | null, touch: boolean): void {
+    const { title, hint } = words(p, fireKey, touch);
     const key = `${p.lesson}|${title}|${hint}`;
     if (key === this.shown) return;
     this.shown = key;

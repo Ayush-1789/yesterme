@@ -63,6 +63,14 @@ export const touching = (
 ): boolean => dist2(ax, ay, bx, by) < (ar + br) * (ar + br);
 
 /** mulberry32. State is a single uint32, so it is trivial to store and hash. */
+/** A separate, repeatable seed for one purpose in one round. */
+export function streamSeed(seed: number, round: number, purpose: number): number {
+  let h = (seed ^ Math.imul(round, 0x9e3779b1) ^ Math.imul(purpose, 0x85ebca6b)) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x7feb352d);
+  h = Math.imul(h ^ (h >>> 15), 0x297a2d39);
+  return (h ^ (h >>> 15)) >>> 0;
+}
+
 export class Rng {
   state: number;
   constructor(seed: number) {

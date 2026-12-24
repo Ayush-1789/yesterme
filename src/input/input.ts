@@ -1,5 +1,6 @@
 import { AIM_STEPS } from '../sim/math';
 import { BTN, packCommand } from '../sim/command';
+import type { TouchControls } from './touch';
 
 const KEYS: Record<string, number> = {
   KeyW: BTN.up, ArrowUp: BTN.up,
@@ -20,7 +21,7 @@ export interface FireKey {
 /** Letting go of the fire key sooner than this counts as a tap. */
 const TAP_MS = 220;
 
-/** Turns keyboard and mouse state into one command per tick. */
+/** Turns keyboard, mouse and touch state into one command per tick. */
 export class Input {
   /** While false, keys are left alone so menus work with the keyboard. */
   enabled = false;
@@ -34,12 +35,13 @@ export class Input {
   private mouseX = 0;
   private mouseY = 0;
 
-  constructor(private readonly surface: HTMLElement) {
+  constructor(private readonly surface: HTMLElement, private readonly touch: TouchControls) {
     addEventListener('keydown', (e) => {
       const button = this.buttonFor(e.code);
       if (!this.enabled || button === undefined) return;
       e.preventDefault();
       if (e.repeat) return;
+      this.touch.setActive(false);
       this.held.add(e.code);
       this.tapped |= button;
       if (button === BTN.fire) this.fireKeyDownAt = e.timeStamp;
@@ -53,7 +55,7 @@ export class Input {
     });
     addEventListener('pointermove', (e) => this.point(e));
     surface.addEventListener('pointerdown', (e) => {
-      if (!this.enabled) return;
+      if (!this.enabled || e.pointerType === 'touch') return;
       this.point(e);
       const code = e.button === 2 ? 'Mouse2' : 'Mouse0';
       this.held.add(code);
@@ -78,10 +80,18 @@ export class Input {
   clear(): void {
     this.held.clear();
     this.tapped = 0;
+    this.touch.clear();
   }
 
-  /** Aim is measured from the player's position, given in arena pixels. */
-  command(playerX: number, playerY: number, arenaW: number): number {
+  /**
+   * Aim is measured from the player's position, given in arena pixels. autoAim is only
+   * asked for on a touch screen.
+   */
+  command(playerX: number, playerY: number, arenaW: number, autoAim: () => number | null): number {
+    if (this.touch.active) {
+      const { buttons, aim } = this.touch.read(autoAim());
+      return packCommand(buttons, aim);
+    }
     let buttons = this.tapped | (this.autoFire ? BTN.fire : 0);
     this.tapped = 0;
     for (const code of this.held) {
@@ -98,6 +108,7 @@ export class Input {
   }
 
   private point(e: PointerEvent): void {
+    if (e.pointerType === 'touch') return;
     this.mouseX = e.clientX;
     this.mouseY = e.clientY;
   }

@@ -1,0 +1,42 @@
+import { loadShake, saveShake } from './storage';
+
+const el = (id: string): HTMLElement => document.getElementById(id)!;
+
+export function bindShake(renderer: { shakes: boolean }): void {
+  const button = el('shake');
+  const sync = () => {
+    button.textContent = renderer.shakes ? 'On' : 'Off';
+    button.setAttribute('aria-pressed', String(renderer.shakes));
+  };
+  renderer.shakes = loadShake();
+  button.addEventListener('click', () => {
+    renderer.shakes = !renderer.shakes;
+    saveShake(renderer.shakes);
+    sync();
+  });
+  sync();
+}
+
+/** onLeave runs when full screen ends, since the Esc press that ends it never reaches the game. */
+export function bindFullscreen(onLeave: () => void): void {
+  const button = el('fullscreen');
+  // iPhones, and pages embedded without permission, cannot do this at all.
+  button.hidden = !document.fullscreenEnabled;
+  button.addEventListener('click', () => {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen();
+      return;
+    }
+    document.documentElement.requestFullscreen()
+      .then(() => {
+        // Android can also turn the screen for you. Elsewhere this does not exist.
+        const turn = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+        if (document.body.classList.contains('touch')) return turn.lock?.('landscape');
+      })
+      .catch(() => {});
+  });
+  document.addEventListener('fullscreenchange', () => {
+    button.textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen';
+    if (!document.fullscreenElement) onLeave();
+  });
+}

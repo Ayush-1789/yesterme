@@ -179,6 +179,10 @@ export class Audio {
         case 'blocked':
           this.blip(98, 0.03, 0.05, 'triangle');
           break;
+        case 'shieldBroken':
+          synth.note(out, { at, midi: 93, slideTo: 74, length: 0.25, gain: 0.16, wave: 'triangle' });
+          synth.hiss(out, { at, length: 0.15, gain: 0.35, type: 'highpass', freq: 4000 });
+          break;
         case 'ultimateReady':
           [76, 83, 88].forEach((m, i) => this.blip(m, 0.18, 0.12, 'triangle', i * 0.06));
           break;

@@ -1,10 +1,9 @@
-import { points } from './summary';
-import { ARENA, TICK_RATE, ULTIMATE } from '../config/balance';
-import { UPGRADES, type UpgradeId } from '../config/upgrades';
+import { ARENA, PLAYER, TICK_RATE, ULTIMATE } from '../config/balance';
+import { UPGRADES, type UpgradeId, type UpgradeKind } from '../config/upgrades';
 import type { Track } from '../replay/track';
 import type { Game } from '../sim/game';
+import { el, make, points, svg } from './dom';
 
-const el = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const upgrade = (id: UpgradeId) => UPGRADES.find((u) => u.id === id)!;
 
 /** Matches the fade-in of .guarded in style.css. */
@@ -19,33 +18,33 @@ const ICONS: Record<UpgradeId, string> = {
   bulletTime: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 3',
   mines: 'M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10M12 3v4M12 17v4M3 12h4M17 12h4',
   orbital: 'M12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4M20 12a8 8 0 1 1-4-6.9M16 2v4h4',
+  longshot: 'M2 12h20M18 8l4 4-4 4M2 8v8M7 10v4M12 10v4',
+  rapid: 'M3 6l6 6-6 6M9 6l6 6-6 6M15 6l6 6-6 6',
+  seeker: 'M3 20C3 11 9 7 16 7M12 3l4 4-4 4M20 5v4M18 7h4',
+  tail: 'M12 12h10M18 8l4 4-4 4M12 12H2M6 8l-4 4 4 4',
+  shield: 'M12 3 20 6v6c0 5-4 8-8 9-4-1-8-4-8-9V6Z',
   glass: 'M12 3 21 12 12 21 3 12ZM12 3 9 11l4 3-1 7',
 };
 
-function svg(viewBox: string, d: string): SVGSVGElement {
-  const ns = 'http://www.w3.org/2000/svg';
-  const el = document.createElementNS(ns, 'svg');
-  el.setAttribute('viewBox', viewBox);
-  el.setAttribute('aria-hidden', 'true');
-  const path = document.createElementNS(ns, 'path');
-  path.setAttribute('d', d);
-  el.append(path);
-  return el;
-}
+const KIND_NAMES = { weapon: 'Weapon', dash: 'Dash', defence: 'Defence' } as const;
 
-function span(className: string, text: string): HTMLSpanElement {
-  const s = document.createElement('span');
-  s.className = className;
-  s.textContent = text;
-  return s;
-}
+/** Icon and name in the colour of its kind. */
+const upgradeChip = (id: UpgradeId): HTMLElement => {
+  const u = upgrade(id);
+  return make('span', `chip ${u.kind}`, svg('0 0 24 24', ICONS[id]), make('span', 'chip-name', u.name));
+};
+
+export const upgradeChips = (ids: readonly UpgradeId[]): HTMLElement =>
+  make('div', 'chips', ...ids.map(upgradeChip));
 
 /** A big choice with a picture. */
 export interface Card {
   picture: SVGSVGElement;
   name: string;
-  help: string;
-  ghost?: string;
+  help: Node | string;
+  kind?: UpgradeKind;
+  /** What your ghosts gain. Null: nothing. Left out: not about ghosts. */
+  ghost?: string | null;
   color?: string;
   /** Number key shortcut. Off for ghosts, whose own numbers would clash with it. */
   keyed?: boolean;
@@ -55,8 +54,8 @@ export interface Card {
 export function upgradeCard(id: UpgradeId, action: () => void): Card {
   const u = upgrade(id);
   return {
-    picture: svg('0 0 24 24', ICONS[id]), name: u.name, help: u.help,
-    ghost: `Your ghosts: ${u.ghost}`, keyed: true, action,
+    picture: svg('0 0 24 24', ICONS[id]), name: u.name, help: u.help, kind: u.kind,
+    ghost: u.ghost, keyed: true, action,
   };
 }
 
@@ -66,8 +65,7 @@ export function ghostCard(track: Track, color: number, action: () => void): Card
   for (let i = 0; i < track.x.length; i += 12) {
     d += `${i ? 'L' : 'M'}${Math.round(track.x[i]!)} ${Math.round(track.y[i]!)}`;
   }
-  const picture = svg(`0 0 ${ARENA.w} ${ARENA.h}`, d);
-  picture.classList.add('path');
+  const picture = svg(`0 0 ${ARENA.w} ${ARENA.h}`, d, 'path');
   return {
     picture, name: `Ghost ${track.round}`, color: `#${color.toString(16).padStart(6, '0')}`,
     help: track.upgrades.map((id) => upgrade(id).name).join(', ') || 'No upgrades', action,
@@ -76,11 +74,20 @@ export function ghostCard(track: Track, color: number, action: () => void): Card
 
 export interface Panel {
   title: string;
+  /** Colours the title: good news, bad news, or money in the bank. */
+  tone?: 'good' | 'bad' | 'gold';
   body: string;
   cards?: Card[];
   /** Anything richer than text, shown under it. */
   content?: HTMLElement;
-  buttons: { label: string; action: (button: HTMLButtonElement) => void; quiet?: boolean }[];
+  /** What to do now, right above the choices. */
+  prompt?: string;
+  /** The first is the main one unless it says otherwise. Gold is for banking. */
+  buttons: {
+    label: string; action: (button: HTMLButtonElement) => void; quiet?: boolean; gold?: boolean;
+  }[];
+  /** Small print under the buttons. */
+  note?: string;
   /** Controls and volume. */
   showHelp?: boolean;
   /**
@@ -136,8 +143,14 @@ export class Ui {
   }
 
   show(p: Panel): void {
-    el('panel-title').textContent = p.title;
+    // The name is the game: your past self, then you.
+    el('panel-title').replaceChildren(
+      ...(p.title === 'Yesterme' ? [make('span', 'past', 'Yester'), 'me'] : [p.title]),
+    );
+    el('panel-title').className = p.tone ?? '';
     el('panel-body').textContent = p.body;
+    el('panel-prompt').textContent = p.prompt ?? '';
+    el('panel-note').textContent = p.note ?? '';
     el('help').hidden = !p.showHelp;
     this.armedAt = performance.now() + (p.afterPlay ? GUARD_MS : 0);
     this.panel.classList.toggle('guarded', !!p.afterPlay);
@@ -149,15 +162,19 @@ export class Ui {
     this.cards = (p.cards ?? []).map((c, i) => {
       const card = document.createElement('button');
       card.type = 'button';
-      card.className = 'card';
+      card.className = `card ${c.kind ?? ''}`;
       card.append(
         c.picture,
-        span('card-name', c.name),
-        span('card-help', c.help),
-        ...(c.ghost ? [span('card-ghost', c.ghost)] : []),
-        ...(c.keyed ? [span('card-key', String(i + 1))] : []),
+        make('span', 'card-name', c.name),
+        ...(c.kind ? [make('span', 'card-kind', KIND_NAMES[c.kind])] : []),
+        make('span', 'card-help', c.help),
+        ...(c.ghost === undefined ? [] : [
+          make('span', c.ghost ? 'card-ghost' : 'card-ghost none',
+            make('span', 'card-label', 'Your ghosts'), c.ghost ?? 'Gain nothing from it.'),
+        ]),
+        ...(c.keyed ? [make('span', 'card-key', String(i + 1))] : []),
       );
-      if (c.color) card.style.setProperty('--card', c.color);
+      if (c.color) card.style.setProperty('--path', c.color);
       card.addEventListener('click', once(c.action));
       return card;
     });
@@ -168,10 +185,10 @@ export class Ui {
 
     el('panel-content').replaceChildren(...(p.content ? [p.content] : []));
 
-    const buttons = p.buttons.map(({ label, action, quiet }) => {
+    const buttons = p.buttons.map(({ label, action, quiet, gold }) => {
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = quiet ? 'action quiet' : 'action';
+      b.className = gold ? 'action gold' : quiet ? 'action quiet' : 'action';
       b.textContent = label;
       b.addEventListener('click', once(() => action(b)));
       return b;
@@ -196,6 +213,22 @@ export class Ui {
     el('hud').hidden = true;
     el('hud-foot').hidden = true;
     el('arena').classList.remove('slow');
+    el('frame').classList.remove('boss');
+  }
+
+  private showUpgrades(ids: readonly UpgradeId[]): void {
+    const key = ids.join();
+    if (this.shown.get('upgrades') === key) return;
+    this.shown.set('upgrades', key);
+    el('hud-upgrades').replaceChildren(...ids.map(upgradeChip));
+  }
+
+  /** The tutorial has no HUD, only this one reminder of why you keep shooting. */
+  autoFire(key: string | null): void {
+    this.set('hud-auto', key ? `Auto-fire on (${key})` : '');
+    this.showUpgrades([]);
+    el('hud-ult').hidden = true;
+    el('hud-foot').hidden = false;
   }
 
   hud(game: Game, autoFireKey: string | null): void {
@@ -204,10 +237,13 @@ export class Ui {
     el('hud').hidden = false;
     const hearts = Math.max(0, game.player.hearts);
     const seconds = Math.ceil((game.roundTicks - game.tick) / TICK_RATE);
-    if (this.set('hud-hearts', '♥'.repeat(hearts))) el('hud-hearts').ariaLabel = `${hearts} hearts`;
-    this.set('hud-round', `Round ${game.round}`);
+    if (this.set('hearts-left', '♥'.repeat(hearts))) el('hud-hearts').ariaLabel = `${hearts} hearts`;
+    this.set('hearts-lost', '♥'.repeat(Math.max(0, PLAYER.hearts - hearts)));
+    this.set('hud-round', game.boss ? `Round ${game.round}: boss` : `Round ${game.round}`);
+    el('frame').classList.toggle('boss', !!game.boss);
     this.set('hud-time', String(seconds));
-    this.set('hud-score', `${points(game.score)} ×${game.multiplier}`);
+    this.set('hud-points', points(game.score));
+    this.set('hud-mult', `×${game.multiplier}`);
     const selves = game.ghosts.filter((g) => g.role === 'self' && g.alive).length;
     const { boss } = game;
     const done = boss ? boss.defeated : game.progress >= game.quota;
@@ -220,13 +256,15 @@ export class Ui {
         : selves > 0 ? `Break ${selves} ${selves === 1 ? 'ghost' : 'ghosts'}`
         : 'Break the heart!',
     );
+    el('goal-bar').hidden = !!boss;
+    el('goal-fill').style.transform = `scaleX(${boss ? 0 : Math.min(1, game.progress / game.quota)})`;
     const ready = game.charge >= ULTIMATE.charge;
     el('hud-ult').hidden = false;
     this.set('ult-label', ready ? 'Press E' : 'Ultimate');
     el('hud-ult').classList.toggle('ready', ready);
     el('ult-fill').style.transform = `scaleX(${game.charge / ULTIMATE.charge})`;
-    this.set('hud-upgrades', game.player.upgrades.map((id) => upgrade(id).name).join('  ·  '));
-    el('hud-cores').classList.toggle('met', done);
+    this.showUpgrades(game.player.upgrades);
+    el('hud-goal').classList.toggle('met', done);
     el('hud-time').classList.toggle('low', seconds <= (boss ? 10 : 5) && !done);
     el('arena').classList.toggle('slow', game.status === 'playing' && game.slowTicks > 0);
   }

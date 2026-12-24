@@ -1,10 +1,8 @@
 import { ARENA, ROUND } from '../config/balance';
 import type { Track } from '../replay/track';
 import type { Game } from '../sim/game';
+import { plural, points } from './dom';
 
-export const points = (n: number): string => n.toLocaleString('en-US');
-
-const plural = (n: number, one: string): string => `${points(n)} ${one}${n === 1 ? '' : 's'}`;
 
 /** "Ghost 3 shot you", from the last thing that cost a heart. */
 export function causeOfDeath(game: Game): string {
@@ -64,10 +62,14 @@ export interface RunResult {
   /** Best score before this run. */
   best: number;
   practice: boolean;
+  /** Somebody's score to beat, on the same seed. */
+  target: number | null;
+  /** Your day so far, this run included, if this was the daily challenge. */
+  daily: { best: number; tries: number } | null;
   ghostColor: (round: number) => string;
 }
 
-export function summary({ game, best, practice, ghostColor }: RunResult): HTMLElement {
+export function summary({ game, best, practice, target, daily, ghostColor }: RunResult): HTMLElement {
   const root = document.createElement('div');
   root.className = 'summary';
   const add = (parent: HTMLElement, tag: string, className: string, text = '') => {
@@ -92,43 +94,51 @@ export function summary({ game, best, practice, ghostColor }: RunResult): HTMLEl
   add(side, 'div', 'summary-score', points(final));
   if (dead) add(side, 'div', 'summary-note', `You keep a quarter of ${points(game.score)}`);
   const verdict = practice ? 'Practice run, not saved'
+    : final === 0 && best === 0 ? 'No points this time'
     : final > best ? (best > 0 ? `New best! Up from ${points(best)}` : 'Your first best score!')
     : `${points(best - final)} short of your best`;
   add(side, 'div', final > best && !practice ? 'summary-verdict new' : 'summary-verdict', verdict);
+
+  if (target !== null) {
+    const ahead = final - target;
+    add(side, 'div', ahead > 0 ? 'summary-verdict new' : 'summary-verdict',
+      ahead > 0 ? `Challenge beaten by ${points(ahead)}!`
+        : ahead === 0 ? 'Level with the challenge'
+        : `${points(-ahead)} short of the challenge`);
+  }
+  if (daily) add(side, 'div', 'summary-verdict', `Today’s best: ${points(daily.best)} (try ${daily.tries})`);
 
   const { stats } = game;
   const top = stats.roundScores.reduce(
     (b, s, i) => ((s ?? 0) > b.score ? { score: s, round: i + 1 } : b), { score: 0, round: 0 },
   );
   const facts = add(side, 'dl', 'summary-facts');
-  const fact = (name: string, value: string) => {
-    const row = add(facts, 'div', '');
+  const fact = (name: string, value: string, tone = '') => {
+    const row = add(facts, 'div', tone);
     add(row, 'dt', '', name);
     add(row, 'dd', '', value);
   };
-  fact('Cores smashed', points(stats.cores));
-  fact('Ghosts killed', points(stats.ghosts));
-  fact('Near misses', points(stats.nearMisses));
-  fact('Bosses beaten', points(stats.bosses));
+  fact('Cores smashed', points(stats.cores), 'gold');
+  fact('Ghosts killed', points(stats.ghosts), 'ghosts');
+  fact('Near misses', points(stats.nearMisses), 'you');
+  fact('Bosses beaten', points(stats.bosses), 'hurt');
   if (top.round) fact('Best round', `Round ${top.round}, ${points(top.score)}`);
   return root;
 }
 
-/** Plain text for a chat message. */
-export function shareText(game: Game): string {
+/** Plain text for a chat message. The link, if there is one, starts the same run. */
+export function shareText(game: Game, link: string | null, day: string | null): string {
   const how = game.status === 'dead'
     ? `I fell in round ${game.round}. ${causeOfDeath(game).replace(/\byou\b/gi, (w) => (w === 'You' ? 'I' : 'me')).replace(/^Your/, 'My')}.`
     : game.won ? `I outlived myself and banked it after round ${game.round}.`
     : `I banked it after round ${game.round}.`;
   const lines = [
-    'Yesterme',
+    day ? `Yesterme daily challenge, ${day}` : 'Yesterme',
     how,
     `Score ${points(game.finalScore)}, ${plural(game.stats.cores, 'core')}, ${plural(game.stats.ghosts, 'ghost')} killed`,
-    'Can you beat me?',
+    link ? 'Can you beat me? Same cores to start, same upgrades on offer:' : 'Can you beat me?',
   ];
-  // A link only helps if it leads somewhere others can open.
-  const shareable = location.protocol === 'https:' && window.top === window;
-  if (shareable) lines.push(location.origin + location.pathname);
+  if (link) lines.push(link);
   return lines.join('\n');
 }
 

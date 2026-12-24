@@ -36,6 +36,29 @@ export function loadFireKey(): FireKey | null {
 }
 export const saveFireKey = (key: FireKey | null): void => write('fireKey', JSON.stringify(key));
 
+export const loadShake = (): boolean => read('shake') !== '0';
+export const saveShake = (on: boolean): void => write('shake', on ? '1' : '0');
+
+/** How you did in one day's challenge. */
+export interface Daily {
+  day: string;
+  best: number;
+  tries: number;
+}
+
+export function loadDaily(day: string): Daily {
+  try {
+    const d = JSON.parse(read('daily') ?? 'null') as Partial<Daily> | null;
+    if (d?.day === day && Number.isFinite(d.best) && Number.isFinite(d.tries)) {
+      return { day, best: d.best!, tries: d.tries! };
+    }
+  } catch {
+    // Unreadable: start the day afresh.
+  }
+  return { day, best: 0, tries: 0 };
+}
+export const saveDaily = (daily: Daily): void => write('daily', JSON.stringify(daily));
+
 export interface Settings {
   /** 0 to 1. */
   volume: number;

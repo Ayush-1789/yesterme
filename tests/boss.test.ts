@@ -25,7 +25,7 @@ const at = (round: number, cmd = 0): Game => {
 
 const shot = (g: { x: number; y: number }, damage: number, hostile = false): Bullet => ({
   x: g.x, y: g.y, vx: 0, vy: 0, aim: 0, ticksLeft: 3, hostile, owner: 0, damage, bounces: 0, pierced: null,
-  nearMiss: 'none',
+  nearMiss: 'none', seeks: false,
 });
 
 const heartOf = (game: Game): Ghost => game.boss!.heart;

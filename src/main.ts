@@ -1,33 +1,53 @@
 import './style.css';
 import { Audio } from './audio/audio';
-import { ARENA, GHOST, PLAYER, ROUND, SCORE, TICK_RATE, isBossRound } from './config/balance';
+import { ARENA, PLAYER, ROUND, SCORE, TICK_RATE, ULTIMATE, isBossRound } from './config/balance';
 import type { UpgradeId } from './config/upgrades';
+import { autoAim } from './input/autoAim';
 import { Input } from './input/input';
+import { TouchControls } from './input/touch';
 import { Renderer, ghostColor } from './render/renderer';
 import {
   createRunLog, hashGame, recordCommand, recordRound, replayRun, type RunLog,
 } from './replay/runLog';
 import { Game } from './sim/game';
 import { Practice } from './sim/practice';
+import { challengeCode, dailySeed, dayName, dayOf, parseChallenge } from './ui/challenge';
+import { bindFullscreen, bindShake } from './ui/display';
 import { bindFireKey } from './ui/keybind';
 import { LessonView } from './ui/lesson';
-import { loadBest, loadFireKey, loadTaught, saveBest, saveFireKey, saveTaught } from './ui/storage';
-import { causeOfDeath, copyText, points, shareText, summary } from './ui/summary';
-import { Ui, ghostCard, upgradeCard } from './ui/ui';
+import {
+  loadBest, loadDaily, loadFireKey, loadTaught, saveBest, saveDaily, saveFireKey, saveTaught,
+} from './ui/storage';
+import { points } from './ui/dom';
+import { howItWorks, roundRecap } from './ui/recap';
+import { causeOfDeath, copyText, shareText, summary } from './ui/summary';
+import { Ui, ghostCard, upgradeCard, upgradeChips } from './ui/ui';
 
 const TICK = 1 / TICK_RATE;
 const COUNTDOWN = 1.8;
 
 type Mode = 'menu' | 'countdown' | 'playing' | 'paused';
 
+/** Which run to play, and what it is measured against. */
+interface Setup {
+  seed: number;
+  /** A friend's score to beat. */
+  target: number | null;
+  /** The day whose challenge this is. */
+  day: string | null;
+}
+
 async function start(): Promise<void> {
   const arena = document.getElementById('arena')!;
   const renderer = new Renderer();
   await renderer.init(arena);
-  const input = new Input(arena);
+  const touch = new TouchControls(() => pause());
+  const input = new Input(arena, touch);
   const ui = new Ui();
   const audio = new Audio();
   ui.bindSound(audio);
+  bindShake(renderer);
+  bindFullscreen(() => pause());
 
   const savedKey = loadFireKey();
   let fireKeyName = savedKey?.label ?? null;
@@ -64,18 +84,35 @@ async function start(): Promise<void> {
     setMode('countdown');
   };
 
-  const newRun = () => {
+  const query = new URLSearchParams(location.search);
+  const challenge = parseChallenge(query.get('run'));
+
+  const randomRun = (): Setup => ({
+    seed: Number(query.get('seed')) || crypto.getRandomValues(new Uint32Array(1))[0]!,
+    target: null, day: null,
+  });
+  const dailyRun = (): Setup => {
+    const day = dayOf(new Date());
+    return { seed: dailySeed(day), target: null, day };
+  };
+  const challengeRun = (): Setup => {
+    if (!challenge) return randomRun();
+    // A friend's link to today's challenge counts as playing it.
+    const today = dailyRun();
+    return { ...(challenge.seed === today.seed ? today : { seed: challenge.seed, day: null }), target: challenge.score };
+  };
+  let setup: Setup = { seed: 0, target: null, day: null };
+
+  const newRun = (next: Setup) => {
     audio.unlock();
-    const query = new URLSearchParams(location.search);
+    setup = next;
     if (import.meta.env.DEV && Number(query.get('round')) > 1) {
       void skipAhead(Number(query.get('round')));
       return;
     }
     practice = false;
-    const wanted = Number(query.get('seed'));
-    const seed = wanted || crypto.getRandomValues(new Uint32Array(1))[0]!;
-    game = new Game(seed);
-    log = createRunLog(seed);
+    game = new Game(setup.seed);
+    log = createRunLog(setup.seed);
     beginCountdown();
   };
 
@@ -105,7 +142,7 @@ async function start(): Promise<void> {
 
   const bankButton = (g: Game) => ({
     label: `Bank ${points(g.score)} and end run`,
-    quiet: true,
+    gold: true,
     action: () => {
       g.bank();
       log.banked = true;
@@ -117,9 +154,11 @@ async function start(): Promise<void> {
     const final = g.round === ROUND.final;
     ui.show({
       title: final ? 'You outlived yourself' : 'Boss beaten',
-      body: final
-        ? 'You beat everyone you’ve ever been. Bank your score and take the win, or erase one ghost forever and play on in endless mode.'
-        : `Choose one ghost to erase forever. You also win back a heart, up to ${PLAYER.hearts}.`,
+      tone: 'good',
+      body: final ? 'You beat everyone you’ve ever been.' : `You win back a heart, up to ${PLAYER.hearts}.`,
+      prompt: final
+        ? 'Take the win and bank your score, or erase one ghost and play on in endless mode'
+        : 'Choose one ghost to erase forever',
       cards: g.tracks.map((t) =>
         ghostCard(t, ghostColor(t.round), () => {
           audio.menu('pick');
@@ -135,29 +174,20 @@ async function start(): Promise<void> {
     const next = g.round + 1;
     const kept = points(Math.floor(g.score * SCORE.keptOnDeath));
     const ghosts = g.tracks.length - (erase === null ? 0 : 1);
-    const lines: string[] = [];
-    if (erase !== null) lines.push(`Ghost ${erase} is gone for good.`);
-    else if (g.boss) lines.push('The boss outlasted you, so you lost a heart and get no upgrade.');
-    else {
-      lines.push(
-        `You got ${g.progress} of ${g.quota} cores${g.met ? '.' : ', so you lost a heart and get no upgrade.'}`,
-      );
-    }
-    if (g.round === 1) {
-      lines.push(`That round is now a ghost that repeats everything you did. Shoot it: it’s worth ${GHOST.coreValue} cores.`);
-    } else if (isBossRound(next)) {
-      lines.push(`Next is the boss: your ${ghosts} ghosts fight as one, and this time they aim at you.`);
-    } else {
-      lines.push(`Next you face ${ghosts} ghosts, worth ${GHOST.coreValue} cores each.`);
-    }
-    lines.push(
-      `${g.offers.length ? 'Pick an upgrade to risk' : 'Risk'} round ${next}, or bank your score. If you die, you keep only ${kept}.`,
-    );
-    const risk = { label: `Risk round ${next}`, action: () => riskIt(g, null, erase) };
+    const body = erase !== null ? `Ghost ${erase} is gone for good.`
+      : g.round === 1 ? 'That round is now a ghost that repeats everything you did. Shoot it when you meet it.'
+      : isBossRound(next) ? 'In a boss round your ghosts stop repeating themselves: they aim at you.'
+      : !g.met ? 'No upgrade this time.'
+      : '';
+    const risk = { label: `Play round ${next}`, action: () => riskIt(g, null, erase) };
     ui.show({
       title: g.met ? (g.boss ? (g.offers.length ? 'Choose your reward' : 'Ready for more?') : `Round ${g.round} survived`)
         : g.boss ? 'Out of time' : 'Quota missed',
-      body: lines.join('\n'),
+      tone: g.met ? 'good' : 'bad',
+      body,
+      content: roundRecap(g, ghosts),
+      prompt: g.offers.length ? `Pick an upgrade to play round ${next}, or bank your score` : '',
+      note: `If you die, you keep only ${kept} of your ${points(g.score)}.`,
       cards: g.offers.map((id) => upgradeCard(id, () => riskIt(g, id, erase))),
       buttons: g.offers.length ? [bankButton(g)] : [risk, bankButton(g)],
       afterPlay: true,
@@ -171,40 +201,61 @@ async function start(): Promise<void> {
     }
     const best = loadBest();
     if (g.finalScore > best && !practice) saveBest(g.finalScore);
+    let daily = null;
+    if (setup.day && !practice) {
+      const before = loadDaily(setup.day);
+      daily = { ...before, best: Math.max(before.best, g.finalScore), tries: before.tries + 1 };
+      saveDaily(daily);
+    }
     audio.menu(g.status === 'dead' ? 'fall' : 'bank');
 
+    const fixed = setup.target !== null || setup.day !== null;
     const dead = g.status === 'dead';
     const wonNow = g.won && g.round === ROUND.final;
     ui.show({
+      tone: dead ? 'bad' : wonNow ? 'good' : 'gold',
       title: dead ? causeOfDeath(g) : wonNow ? 'You outlived yourself' : 'Score banked',
       body: dead
         ? `You fell in round ${g.round}${g.won ? ', after beating the final boss' : ''}.`
         : wonNow ? 'You beat the final boss and walked away a winner.'
         : `You walked away after round ${g.round}.`,
       content: summary({
-        game: g, best, practice,
+        game: g, best, practice, daily, target: practice ? null : setup.target,
         ghostColor: (round) => `#${ghostColor(round).toString(16).padStart(6, '0')}`,
       }),
       buttons: [
-        { label: 'Play again', action: newRun },
-        {
-          label: 'Copy result',
-          quiet: true,
-          action: (button) => {
-            void copyText(shareText(g)).then((ok) => {
-              button.textContent = ok ? 'Copied!' : 'Could not copy';
-            });
-          },
-        },
+        fixed
+          ? { label: 'Try again', action: () => newRun(setup) }
+          : { label: 'Play again', action: () => newRun(randomRun()) },
+        { label: 'Challenge a friend', quiet: true, action: (button) => void share(g, button) },
+        { label: 'Menu', quiet: true, action: showTitle },
       ],
       afterPlay: true,
     });
   };
 
+  const share = async (g: Game, button: HTMLButtonElement) => {
+    // A link only helps if it leads somewhere others can open.
+    const shareable = import.meta.env.DEV || (location.protocol === 'https:' && window.top === window);
+    const code = challengeCode({ seed: log.seed, score: g.finalScore, round: g.round });
+    const link = shareable && !practice ? `${location.origin}${location.pathname}?run=${code}` : null;
+    const text = shareText(g, link, setup.day && dayName(setup.day));
+    if (touch.active && navigator.share) {
+      try {
+        await navigator.share({ text });
+        return;
+      } catch (err) {
+        // Closing the share sheet is a choice. Anything else falls back to copying.
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+      }
+    }
+    button.textContent = (await copyText(text)) ? 'Copied! Now paste it' : 'Could not copy';
+  };
+
   /** The tutorial is a game of its own: nothing in it is logged or scored. */
   const startTutorial = () => {
     audio.unlock();
-    if (import.meta.env.DEV && /round|seed/.test(location.search)) return newRun();
+    if (import.meta.env.DEV && /round|seed/.test(location.search)) return newRun(randomRun());
     const p = new Practice(crypto.getRandomValues(new Uint32Array(1))[0]!);
     game = p;
     owed = 0;
@@ -212,7 +263,7 @@ async function start(): Promise<void> {
     ui.hideHud();
     renderer.reset(p);
     audio.startRound(0, false);
-    lesson.show(p, fireKeyName);
+    lesson.show(p, fireKeyName, touch.active);
     setMode('playing');
   };
 
@@ -220,15 +271,16 @@ async function start(): Promise<void> {
     saveTaught();
     lesson.hide();
     if (!finished) {
-      newRun();
+      newRun(challengeRun());
       return;
     }
     setMode('menu');
     audio.menu('bank');
     ui.show({
       title: 'You’re ready',
+      tone: 'good',
       body: 'Every round lasts 20 seconds and leaves one more ghost of you behind.\nGet enough cores to earn an upgrade, but your ghosts will have it too.\nKilling a ghost counts as 3 cores.',
-      buttons: [{ label: 'Start round 1', action: newRun }],
+      buttons: [{ label: challenge ? 'Accept the challenge' : 'Start round 1', action: () => newRun(challengeRun()) }],
       afterPlay: true,
     });
   };
@@ -240,7 +292,10 @@ async function start(): Promise<void> {
     setMode('paused');
     ui.show({
       title: 'Paused',
-      body: '',
+      body: !game || game instanceof Practice ? ''
+        : game.boss ? `Round ${game.round}: break your ghosts, then the heart they protect.`
+        : `Round ${game.round}: ${game.progress} of ${game.quota} cores so far.`,
+      ...(game?.player.upgrades.length ? { content: upgradeChips(game.player.upgrades) } : {}),
       buttons: [
         { label: 'Resume', action: resume },
         ...(game instanceof Practice
@@ -258,6 +313,9 @@ async function start(): Promise<void> {
     setMode('countdown');
   };
   addEventListener('blur', pause);
+  matchMedia('(orientation: portrait)').addEventListener('change', (e) => {
+    if (e.matches && touch.active) pause();
+  });
   document.addEventListener('visibilitychange', () => document.hidden && pause());
   addEventListener('keydown', (e) => {
     if (e.repeat || (e.code !== 'Escape' && e.code !== 'KeyP')) return;
@@ -284,11 +342,13 @@ async function start(): Promise<void> {
     }
 
     if (!game) return;
+    const playing = game;
+    const { player } = game;
     if (mode === 'playing') {
       owed += dt;
       while (owed >= TICK && game.status === 'playing') {
         owed -= TICK;
-        const cmd = input.command(game.player.x, game.player.y, ARENA.w);
+        const cmd = input.command(player.x, player.y, ARENA.w, () => autoAim(playing));
         const lessonBefore = game instanceof Practice ? game.lesson : null;
         if (!lessonBefore) recordCommand(log, cmd);
         renderer.capture(game);
@@ -309,12 +369,15 @@ async function start(): Promise<void> {
     const live = mode === 'playing' && game.status === 'playing';
     const smooth = live || mode === 'paused' || (mode === 'countdown' && game.tick > 0);
     renderer.draw(game, smooth ? owed / TICK : 1, mode === 'paused' ? 0 : dt);
+    const autoFireKey = input.autoFire && !touch.active ? fireKeyName : null;
+    touch.show(game.charge / ULTIMATE.charge, player.dashCooldown === 0);
     if (game instanceof Practice) {
-      if (game.lesson !== 'done') lesson.show(game, fireKeyName);
+      ui.autoFire(autoFireKey);
+      if (game.lesson !== 'done') lesson.show(game, fireKeyName, touch.active);
       else if (mode === 'playing') leaveTutorial(true);
       return;
     }
-    ui.hud(game, input.autoFire ? fireKeyName : null);
+    ui.hud(game, autoFireKey);
     if (mode === 'playing' && !live) {
       setMode('menu');
       if (game.status !== 'roundOver') runOver(game);
@@ -324,18 +387,43 @@ async function start(): Promise<void> {
   };
   requestAnimationFrame(frame);
 
-  const best = loadBest();
-  const experienced = best > 0 || loadTaught();
-  ui.show({
-    title: 'Yesterme',
-    body: `Every round, you fight everyone you’ve ever been.${
-      best ? `\nYour best is ${points(best)}.` : ''
-    }`,
-    buttons: experienced
-      ? [{ label: 'Play', action: newRun }, { label: 'Tutorial', quiet: true, action: startTutorial }]
-      : [{ label: 'Play', action: startTutorial }],
-    showHelp: true,
-  });
+  const showTitle = () => {
+    game = null;
+    ui.hideHud();
+    const best = loadBest();
+    const today = loadDaily(dayOf(new Date()));
+    const lines = ['Every round, you fight everyone you’ve ever been.'];
+    if (challenge) {
+      lines.push(`You’ve been challenged: beat ${points(challenge.score)} points, set in round ${challenge.round}.`);
+      if (!challenge.sameRules) lines.push('The game has changed since, so this run won’t match theirs exactly.');
+    }
+    const bests = [
+      ...(best ? [`Your best is ${points(best)}.`] : []),
+      ...(today.tries ? [`Today’s challenge: ${points(today.best)}.`] : []),
+    ];
+    if (bests.length) lines.push(bests.join(' '));
+
+    const accept = { label: 'Accept challenge', action: () => newRun(challengeRun()) };
+    const experienced = best > 0 || loadTaught();
+    ui.show({
+      title: 'Yesterme',
+      body: lines.join('\n'),
+      ...(challenge ? {} : { content: howItWorks() }),
+      buttons: experienced
+        ? [
+          ...(challenge ? [accept] : []),
+          { label: challenge ? 'Random run' : 'Play', quiet: !!challenge, action: () => newRun(randomRun()) },
+          { label: 'Daily challenge', quiet: true, action: () => newRun(dailyRun()) },
+          { label: 'Tutorial', quiet: true, action: startTutorial },
+        ]
+        : [
+          { label: challenge ? 'Learn to play first' : 'Play', action: startTutorial },
+          ...(challenge ? [{ ...accept, quiet: true }] : []),
+        ],
+      showHelp: true,
+    });
+  };
+  showTitle();
 
   if (import.meta.env.DEV) Object.assign(window, { debugGame: () => game });
 }

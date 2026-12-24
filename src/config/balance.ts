@@ -4,7 +4,7 @@ const sec = (s: number) => Math.round(s * TICK_RATE);
 const perSec = (v: number) => v / TICK_RATE;
 
 /** Bump whenever a change here or in sim/ would make old run logs replay differently. */
-export const RULES_VERSION = 5;
+export const RULES_VERSION = 6;
 
 export const ARENA = { w: 1280, h: 720 } as const;
 
@@ -141,4 +141,8 @@ export const UPGRADE = {
   bulletTime: { rate: 0.375, ticks: sec(0.9), cooldown: sec(2.5) },
   orbital: { distance: 58, radius: 12, damage: 2, stepsPerTick: 14, rehitTicks: sec(0.35) },
   glass: { damageScale: 2, heartCost: 1 },
+  longshot: { rangeScale: 1.6 },
+  rapid: { cooldown: sec(0.1) },
+  // Turning is in aim steps per tick. Ghost bullets only bend, so a sidestep still works.
+  seeker: { turn: 9, sight: 260, ghostTurn: 2 },
 } as const;
