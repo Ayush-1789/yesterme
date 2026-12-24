@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { RULES_VERSION } from '../src/config/balance';
 import { autoAim } from '../src/input/autoAim';
+import { CONTROLS, SIZE, parseLayout } from '../src/input/layout';
 import { aimOf, directionOf } from '../src/input/touch';
 import { BTN, packCommand } from '../src/sim/command';
 import { Game } from '../src/sim/game';
 import { challengeCode, dailySeed, dayName, dayOf, parseChallenge } from '../src/ui/challenge';
+import { SLOW_MOTION, SlowMotion } from '../src/render/slowMotion';
+import { buzzFor } from '../src/ui/haptics';
 import { botCommand } from './bot';
 
 describe('touch controls', () => {
@@ -49,6 +52,57 @@ describe('touch controls', () => {
     console.info(`auto-aim: ${met} of 24 early quotas met, ${kills} ghosts killed in 12 runs`);
     expect(met).toBeGreaterThan(18);
     expect(kills).toBeGreaterThan(12);
+  });
+});
+
+describe('losing a heart', () => {
+  it('slows time at once, then lets it recover smoothly', () => {
+    const slow = new SlowMotion();
+    expect(slow.pass(0.01)).toBe(0.01);
+    slow.start();
+    const speeds: number[] = [];
+    while (slow.active) speeds.push(slow.pass(1 / 60) * 60);
+    expect(speeds[0]).toBeCloseTo(SLOW_MOTION.speed);
+    expect(speeds.at(-1)).toBeGreaterThan(0.85);
+    for (let i = 1; i < speeds.length; i++) expect(speeds[i]).toBeGreaterThanOrEqual(speeds[i - 1]!);
+    expect(speeds.length / 60).toBeCloseTo(SLOW_MOTION.hold + SLOW_MOTION.recover, 1);
+    expect(slow.pass(0.01)).toBe(0.01);
+  });
+
+  it('buzzes harder than anything else, and hardest when it was the last one', () => {
+    const at = { x: 0, y: 0 };
+    const hit = buzzFor({ type: 'playerHit', ...at }, false)!;
+    const last = buzzFor({ type: 'playerHit', ...at }, true)!;
+    const kill = buzzFor({ type: 'ghostKilled', ...at, round: 1 }, false)!;
+    expect(last.strength).toBeGreaterThan(hit.strength);
+    expect(hit.strength).toBeGreaterThan(kill.strength);
+    expect(buzzFor({ type: 'quotaMissed' }, false)).not.toBeNull();
+    expect(buzzFor({ type: 'coreHit', ...at }, false)).toBeNull();
+    // A ghost's shield breaking is not yours breaking.
+    expect(buzzFor({ type: 'shieldBroken', ...at, round: 3 }, false)).toBeNull();
+  });
+});
+
+describe('a saved button layout', () => {
+  const good = Object.fromEntries(CONTROLS.map((id, i) => [id, { x: i / 10, y: 0.5, size: 1.2 }]));
+
+  it('comes back as it was', () => {
+    expect(parseLayout(JSON.stringify(good))).toEqual(good);
+  });
+
+  it('is pulled back on screen and to a usable size', () => {
+    const wild = { ...good, fire: { x: 7, y: -2, size: 99 }, dash: { x: 0, y: 1, size: 0 } };
+    expect(parseLayout(JSON.stringify(wild))).toMatchObject({
+      fire: { x: 1, y: 0, size: SIZE.max }, dash: { size: SIZE.min },
+    });
+  });
+
+  it('falls back to the standard one if anything is missing or broken', () => {
+    const { fire: _, ...missing } = good;
+    const broken = { ...good, ult: { x: 'left', y: 0.5, size: 1 } };
+    for (const text of [null, '', 'null', '{', '[]', '7', JSON.stringify(missing), JSON.stringify(broken)]) {
+      expect(parseLayout(text), String(text)).toBeNull();
+    }
   });
 });
 

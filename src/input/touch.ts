@@ -1,5 +1,6 @@
 import { AIM_STEPS } from '../sim/math';
 import { BTN } from '../sim/command';
+import { CONTROLS, type Control, type Layout } from './layout';
 
 const el = (id: string): HTMLElement => document.getElementById(id)!;
 
@@ -38,6 +39,13 @@ interface Thumb {
  */
 export class TouchControls {
   active = false;
+  /** While the player moves the buttons around, they do nothing else. */
+  arranging = false;
+  readonly elements: Record<Control, HTMLElement> = {
+    stick: el('touch-stick'), fire: el('touch-fire-button'), dash: el('touch-dash'),
+    ult: el('touch-ult'), pause: el('touch-pause'),
+  };
+  private stickReach = REACH;
   private move: Thumb | null = null;
   private fire: Thumb | null = null;
   private tapped = 0;
@@ -52,15 +60,18 @@ export class TouchControls {
       else if (e.pointerType === 'mouse') this.setActive(false);
     }, { capture: true });
 
-    this.track('touch-move', () => this.move, (t) => {
+    this.track('touch-move', () => this.stickReach, () => this.move, (t) => {
       this.move = t;
       this.drawStick();
     });
-    this.track('touch-fire', () => this.fire, (t) => {
-      if (t && !this.fire) this.tapped |= BTN.fire;
-      this.fire = t;
-      this.drawFire();
-    });
+    // The space around the button fires too. The button itself counts wherever it is moved.
+    for (const id of ['touch-fire', 'touch-fire-button']) {
+      this.track(id, () => REACH, () => this.fire, (t) => {
+        if (t && !this.fire) this.tapped |= BTN.fire;
+        this.fire = t;
+        this.drawFire();
+      });
+    }
     this.press('touch-dash', () => { this.tapped |= BTN.dash; });
     this.press('touch-ult', () => { this.tapped |= BTN.ultimate; });
     el('touch-pause').addEventListener('click', onPause);
@@ -68,9 +79,31 @@ export class TouchControls {
   }
 
   setActive(active: boolean): void {
+    if (this.arranging) return;
     if (active !== this.active) this.clear();
     this.active = active;
     document.body.classList.toggle('touch', active);
+  }
+
+  setArranging(on: boolean): void {
+    this.arranging = on;
+    document.body.classList.toggle('arranging', on);
+    this.clear();
+  }
+
+  /** Null puts everything back where style.css has it. */
+  setLayout(layout: Layout | null): void {
+    for (const id of CONTROLS) {
+      const e = this.elements[id];
+      const p = layout?.[id];
+      e.classList.toggle('placed', !!p);
+      e.style.setProperty('--x', `${(p?.x ?? 0) * 100}%`);
+      e.style.setProperty('--y', `${(p?.y ?? 0) * 100}%`);
+      e.style.setProperty('--size', String(p?.size ?? 1));
+    }
+    this.stickReach = REACH * (layout?.stick.size ?? 1);
+    // The thumb that steers gets the half of the screen the stick is on.
+    el('touch').classList.toggle('swapped', (layout?.stick.x ?? 0) > 0.5);
   }
 
   clear(): void {
@@ -103,7 +136,7 @@ export class TouchControls {
     el('touch-dash').classList.toggle('waiting', !dashReady);
   }
 
-  private track(id: string, get: () => Thumb | null, set: (t: Thumb | null) => void): void {
+  private track(id: string, reach: () => number, get: () => Thumb | null, set: (t: Thumb | null) => void): void {
     const zone = el(id);
     zone.addEventListener('pointerdown', (e) => {
       e.preventDefault();
@@ -118,7 +151,7 @@ export class TouchControls {
       let dx = e.clientX - x;
       let dy = e.clientY - y;
       // Past its reach the stick follows, so turning back always answers at once.
-      const over = Math.hypot(dx, dy) / REACH;
+      const over = Math.hypot(dx, dy) / reach();
       if (over > 1) {
         x += dx - dx / over;
         y += dy - dy / over;

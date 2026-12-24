@@ -31,7 +31,8 @@ finish you off.
 | Ultimate | E or Q | Ultimate |
 | Pause | Esc or P | Pause button |
 
-You can also pick a keyboard key for shooting on the title screen.
+Under **Controls**, on the title and pause screens, you can pick a keyboard key for shooting or,
+on a phone, move and resize the buttons.
 
 ![The touch controls](docs/phone.png)
 

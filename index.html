@@ -38,13 +38,25 @@
         <div id="cards" hidden></div>
         <div id="buttons"></div>
         <p id="panel-note"></p>
-        <div id="help" hidden>
+        <nav id="menu-links" aria-label="Settings" hidden>
+          <button id="open-controls" type="button">Controls</button>
+          <button id="open-sound" type="button">Sound</button>
+          <button id="open-screen" type="button">Screen</button>
+        </nav>
+      </section>
+      <section id="settings" role="dialog" aria-label="Settings" hidden>
+        <div id="settings-tabs" role="tablist">
+          <button id="tab-controls" type="button" role="tab" aria-controls="page-controls">Controls</button>
+          <button id="tab-sound" type="button" role="tab" aria-controls="page-sound">Sound</button>
+          <button id="tab-screen" type="button" role="tab" aria-controls="page-screen">Screen</button>
+        </div>
+        <div id="page-controls" class="page" role="tabpanel" aria-labelledby="tab-controls">
           <dl class="keys">
             <div><dt>WASD</dt><dd>Move</dd></div>
             <div><dt>Mouse</dt><dd>Aim, hold to shoot</dd></div>
             <div id="help-fire" hidden><dt id="help-fire-key"></dt><dd>Shoot, tap for auto-fire</dd></div>
             <div><dt>Space</dt><dd>Dash through danger</dd></div>
-            <div><dt>E</dt><dd>Ultimate, charged by near misses and kills</dd></div>
+            <div><dt>E</dt><dd>Ultimate, when charged</dd></div>
             <div><dt>Esc</dt><dd>Pause</dd></div>
             <div><dt>M</dt><dd>Mute</dd></div>
           </dl>
@@ -52,27 +64,50 @@
             <div><dt>Left thumb</dt><dd>Move</dd></div>
             <div><dt>Fire</dt><dd>Hold to shoot, drag to aim</dd></div>
             <div><dt>Dash</dt><dd>Dash through danger</dd></div>
-            <div><dt>Ultimate</dt><dd>Charged by near misses and kills</dd></div>
+            <div><dt>Ultimate</dt><dd>Tap when charged</dd></div>
           </dl>
-          <div class="settings">
+          <p class="hint">Near misses and ghost kills charge your ultimate.</p>
           <div class="setting keys">
             <span id="fire-key-label">Shoot with a key</span>
             <button id="fire-key" type="button" aria-describedby="fire-key-label fire-key-note"></button>
             <button id="fire-key-remove" type="button" hidden>Remove</button>
             <span id="fire-key-note" role="status"></span>
           </div>
-          <div id="sound" class="setting">
+          <div class="setting thumbs">
+            <span>Button layout</span>
+            <button id="arrange-open" type="button">Move and resize</button>
+          </div>
+          <div class="setting thumbs" id="vibration-row">
+            <span id="vibration-label">Vibration</span>
+            <button id="vibration" type="button" aria-labelledby="vibration-label vibration"></button>
+          </div>
+        </div>
+        <div id="page-sound" class="page" role="tabpanel" aria-labelledby="tab-sound">
+          <div class="setting">
             <label for="volume">Volume</label>
             <input id="volume" type="range" min="0" max="100" step="5" />
+            <output id="volume-value" for="volume"></output>
+          </div>
+          <div class="setting">
+            <span id="music-label">Music</span>
+            <button id="music" type="button" aria-labelledby="music-label music"></button>
+          </div>
+          <div class="setting">
+            <span>All sound</span>
             <button id="mute" type="button">Mute</button>
           </div>
+        </div>
+        <div id="page-screen" class="page" role="tabpanel" aria-labelledby="tab-screen">
           <div class="setting">
             <span id="shake-label">Screen shake</span>
             <button id="shake" type="button" aria-labelledby="shake-label shake"></button>
-            <button id="fullscreen" type="button">Full screen</button>
           </div>
+          <div class="setting" id="fullscreen-row">
+            <span>Full screen</span>
+            <button id="fullscreen" type="button">Turn on</button>
           </div>
         </div>
+        <button id="settings-back" class="action" type="button">Back</button>
       </section>
     </main>
     <div id="touch">
@@ -83,6 +118,18 @@
       <button id="touch-dash" type="button">Dash</button>
       <button id="touch-ult" type="button">Ultimate</button>
       <button id="touch-pause" type="button" aria-label="Pause"></button>
+    </div>
+    <div id="arrange" role="dialog" aria-label="Button layout">
+      <p>Drag a button to move it. Tap one to choose it, then change its size.</p>
+      <div>
+        <button id="arrange-smaller" type="button" aria-label="Smaller">−</button>
+        <strong id="arrange-name" role="status"></strong>
+        <button id="arrange-bigger" type="button" aria-label="Bigger">+</button>
+      </div>
+      <div>
+        <button id="arrange-reset" type="button">Reset all</button>
+        <button id="arrange-done" type="button">Done</button>
+      </div>
     </div>
     <div id="rotate" role="status"><strong>Turn your phone sideways</strong><span>If nothing happens, turn off rotation lock.</span></div>
     <script type="module" src="/src/main.ts"></script>

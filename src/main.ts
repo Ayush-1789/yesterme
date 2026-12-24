@@ -6,6 +6,7 @@ import { autoAim } from './input/autoAim';
 import { Input } from './input/input';
 import { TouchControls } from './input/touch';
 import { Renderer, ghostColor } from './render/renderer';
+import { SLOW_MOTION, SlowMotion } from './render/slowMotion';
 import {
   createRunLog, hashGame, recordCommand, recordRound, replayRun, type RunLog,
 } from './replay/runLog';
@@ -13,6 +14,7 @@ import { Game } from './sim/game';
 import { Practice } from './sim/practice';
 import { challengeCode, dailySeed, dayName, dayOf, parseChallenge } from './ui/challenge';
 import { bindFullscreen, bindShake } from './ui/display';
+import { Haptics } from './ui/haptics';
 import { bindFireKey } from './ui/keybind';
 import { LessonView } from './ui/lesson';
 import {
@@ -21,6 +23,8 @@ import {
 import { points } from './ui/dom';
 import { howItWorks, roundRecap } from './ui/recap';
 import { causeOfDeath, copyText, shareText, summary } from './ui/summary';
+import { bindArrange } from './ui/arrange';
+import { SettingsMenu } from './ui/settings';
 import { Ui, ghostCard, upgradeCard, upgradeChips } from './ui/ui';
 
 const TICK = 1 / TICK_RATE;
@@ -46,6 +50,10 @@ async function start(): Promise<void> {
   const ui = new Ui();
   const audio = new Audio();
   ui.bindSound(audio);
+  const haptics = new Haptics();
+  const slowMotion = new SlowMotion();
+  bindArrange(touch);
+  const settings = new SettingsMenu();
   bindShake(renderer);
   bindFullscreen(() => pause());
 
@@ -64,6 +72,8 @@ async function start(): Promise<void> {
   let countdown = 0;
   let countShown = 0;
   let owed = 0;
+  /** Real seconds left to watch a round that ended with a lost heart. */
+  let ending = 0;
   let practice = false;
   let resumeTo: 'countdown' | 'playing' = 'playing';
 
@@ -78,6 +88,8 @@ async function start(): Promise<void> {
   const beginCountdown = () => {
     ui.hide();
     owed = 0;
+    ending = 0;
+    slowMotion.stop();
     countdown = COUNTDOWN;
     renderer.reset(game!);
     audio.startRound(game!.ghosts.length, !!game!.boss);
@@ -259,6 +271,8 @@ async function start(): Promise<void> {
     const p = new Practice(crypto.getRandomValues(new Uint32Array(1))[0]!);
     game = p;
     owed = 0;
+    ending = 0;
+    slowMotion.stop();
     ui.hide();
     ui.hideHud();
     renderer.reset(p);
@@ -302,7 +316,7 @@ async function start(): Promise<void> {
           ? [{ label: 'Skip tutorial', quiet: true, action: () => leaveTutorial(false) }]
           : []),
       ],
-      showHelp: true,
+      showSettings: true,
     });
   };
   const resume = () => {
@@ -318,6 +332,10 @@ async function start(): Promise<void> {
   });
   document.addEventListener('visibilitychange', () => document.hidden && pause());
   addEventListener('keydown', (e) => {
+    if (settings.isOpen) {
+      if (e.code === 'Escape' && !e.repeat && !touch.arranging) settings.close();
+      return;
+    }
     if (e.repeat || (e.code !== 'Escape' && e.code !== 'KeyP')) return;
     if (mode === 'paused') resume();
     else pause();
@@ -327,8 +345,10 @@ async function start(): Promise<void> {
   const frame = (now: number) => {
     requestAnimationFrame(frame);
     // Capped, so a long stall slows the game down instead of skipping ahead.
-    const dt = Math.min((now - last) / 1000, 0.1);
+    const realDt = Math.min((now - last) / 1000, 0.1);
     last = now;
+    const dt = mode === 'playing' ? slowMotion.pass(realDt) : realDt;
+    ui.hurt(mode === 'playing' && slowMotion.active);
 
     if (mode === 'countdown') {
       countdown -= dt;
@@ -355,6 +375,11 @@ async function start(): Promise<void> {
         game.step(cmd);
         renderer.onEvents(game, game.events);
         audio.onEvents(game, game.events);
+        haptics.onEvents(game, game.events);
+        if (game.events.some((e) => e.type === 'playerHit' || e.type === 'quotaMissed')) {
+          slowMotion.start();
+          if (game.status !== 'playing') ending = SLOW_MOTION.ending;
+        }
         if (game instanceof Practice) {
           if (game.lesson !== lessonBefore) {
             audio.menu('pick');
@@ -364,11 +389,11 @@ async function start(): Promise<void> {
           if (game.lesson === 'done') break;
         } else audio.tick(game);
       }
-      audio.setMood(game.slowTicks > 0 ? 'slow' : 'play');
+      audio.setMood(game.slowTicks > 0 || slowMotion.active ? 'slow' : 'play');
     }
     const live = mode === 'playing' && game.status === 'playing';
     const smooth = live || mode === 'paused' || (mode === 'countdown' && game.tick > 0);
-    renderer.draw(game, smooth ? owed / TICK : 1, mode === 'paused' ? 0 : dt);
+    renderer.draw(game, smooth ? owed / TICK : 1, mode === 'paused' ? 0 : dt, realDt);
     const autoFireKey = input.autoFire && !touch.active ? fireKeyName : null;
     touch.show(game.charge / ULTIMATE.charge, player.dashCooldown === 0);
     if (game instanceof Practice) {
@@ -379,6 +404,8 @@ async function start(): Promise<void> {
     }
     ui.hud(game, autoFireKey);
     if (mode === 'playing' && !live) {
+      ending -= realDt;
+      if (ending > 0) return;
       setMode('menu');
       if (game.status !== 'roundOver') runOver(game);
       else if (game.mustErase) bossBeaten(game);
@@ -420,7 +447,7 @@ async function start(): Promise<void> {
           { label: challenge ? 'Learn to play first' : 'Play', action: startTutorial },
           ...(challenge ? [{ ...accept, quiet: true }] : []),
         ],
-      showHelp: true,
+      showSettings: true,
     });
   };
   showTitle();

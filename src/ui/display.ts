@@ -21,7 +21,7 @@ export function bindShake(renderer: { shakes: boolean }): void {
 export function bindFullscreen(onLeave: () => void): void {
   const button = el('fullscreen');
   // iPhones, and pages embedded without permission, cannot do this at all.
-  button.hidden = !document.fullscreenEnabled;
+  el('fullscreen-row').hidden = !document.fullscreenEnabled;
   button.addEventListener('click', () => {
     if (document.fullscreenElement) {
       void document.exitFullscreen();
@@ -36,7 +36,7 @@ export function bindFullscreen(onLeave: () => void): void {
       .catch(() => {});
   });
   document.addEventListener('fullscreenchange', () => {
-    button.textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen';
+    button.textContent = document.fullscreenElement ? 'Turn off' : 'Turn on';
     if (!document.fullscreenElement) onLeave();
   });
 }

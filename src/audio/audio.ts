@@ -5,6 +5,7 @@ import { STEP_SECONDS, playStep, type MusicOut } from './music';
 import { Synth } from './synth';
 
 const LOOKAHEAD = 0.15;
+const MUSIC_LEVEL = 0.95;
 const PENTATONIC = [0, 3, 5, 7, 10];
 /** Smashing cores climbs this scale, so you hear yourself approach the quota. */
 const climb = (n: number): number => 69 + PENTATONIC[n % 5]! + 12 * Math.min(2, Math.floor(n / 5));
@@ -32,7 +33,7 @@ export function createMix(ctx: BaseAudioContext): MixOut {
   tone.type = 'lowpass';
   tone.frequency.value = 18000;
   const music = ctx.createGain();
-  music.gain.value = 0.95;
+  music.gain.value = MUSIC_LEVEL;
   music.connect(tone).connect(limiter);
   const sfx = ctx.createGain();
   sfx.gain.value = 2.4;
@@ -67,6 +68,9 @@ export class Audio {
   get muted(): boolean {
     return this.settings.muted;
   }
+  get music(): boolean {
+    return this.settings.music;
+  }
 
   /** Browsers only allow sound after a click or key press, so call this from one. */
   unlock(): void {
@@ -90,13 +94,19 @@ export class Audio {
   }
 
   setVolume(volume: number): void {
-    this.settings = { volume, muted: false };
+    this.settings = { ...this.settings, volume, muted: false };
     this.applyVolume();
     saveSettings(this.settings);
   }
 
   toggleMute(): void {
     this.settings = { ...this.settings, muted: !this.settings.muted };
+    this.applyVolume();
+    saveSettings(this.settings);
+  }
+
+  toggleMusic(): void {
+    this.settings = { ...this.settings, music: !this.settings.music };
     this.applyVolume();
     saveSettings(this.settings);
   }
@@ -256,6 +266,8 @@ export class Audio {
     // Squared, because loudness is not heard linearly.
     const v = this.settings.muted ? 0 : this.settings.volume ** 2;
     this.mix.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.02);
+    const music = this.settings.music ? MUSIC_LEVEL : 0;
+    this.mix.music.gain.setTargetAtTime(music, this.ctx.currentTime, 0.05);
   }
 
   private schedule(): void {

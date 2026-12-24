@@ -238,8 +238,8 @@ export class Renderer {
     if (game.player.dashTicks > 0) this.trail(game.player.x, game.player.y, COLOR.player);
   }
 
-  /** alpha: how far we are between the previous tick and the current one, 0 to 1. */
-  draw(game: Game, alpha: number, dt: number): void {
+  /** dt runs slow in slow motion, realDt never does. alpha: how far we are between the previous tick and the current one, 0 to 1. */
+  draw(game: Game, alpha: number, dt: number, realDt = dt): void {
     const mix = (a: number, b: number) => a + (b - a) * alpha;
     const pools = Object.values(this.pools);
     pools.forEach((p) => p.begin());
@@ -346,7 +346,7 @@ export class Renderer {
 
     pools.forEach((pool) => pool.end());
 
-    this.shake *= Math.pow(0.001, dt);
+    this.shake *= Math.pow(0.001, realDt);
     const amount = !this.shakes || this.calm.matches || this.shake < 0.2 ? 0 : this.shake;
     this.world.position.set((Math.random() - 0.5) * amount, (Math.random() - 0.5) * amount);
     this.app.render();

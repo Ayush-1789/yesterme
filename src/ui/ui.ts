@@ -88,8 +88,8 @@ export interface Panel {
   }[];
   /** Small print under the buttons. */
   note?: string;
-  /** Controls and volume. */
-  showHelp?: boolean;
+  /** The buttons that lead to controls, sound and screen settings. */
+  showSettings?: boolean;
   /**
    * Set when the panel interrupts play: ignores input for a moment and leaves the
    * buttons unfocused, so mashing dash or fire cannot choose for you.
@@ -112,19 +112,31 @@ export class Ui {
     });
     addEventListener('keydown', (e) => {
       const i = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code);
-      if (!this.panel.hidden && i >= 0 && !e.repeat && this.cards[i]?.querySelector('.card-key')) {
+      if (!this.panel.hidden && !this.panel.inert && i >= 0 && !e.repeat && this.cards[i]?.querySelector('.card-key')) {
         this.cards[i]!.click();
       }
     });
   }
 
-  bindSound(sound: { volume: number; muted: boolean; setVolume(v: number): void; toggleMute(): void }): void {
+  bindSound(sound: {
+    volume: number; muted: boolean; music: boolean;
+    setVolume(v: number): void; toggleMute(): void; toggleMusic(): void;
+  }): void {
     const slider = el<HTMLInputElement>('volume');
     const mute = el<HTMLButtonElement>('mute');
+    const music = el<HTMLButtonElement>('music');
     const sync = () => {
       slider.value = String(Math.round((sound.muted ? 0 : sound.volume) * 100));
+      el('volume-value').textContent = `${slider.value}%`;
       mute.textContent = sound.muted ? 'Unmute' : 'Mute';
+      music.textContent = sound.music ? 'On' : 'Off';
+      music.setAttribute('aria-pressed', String(sound.music));
+      this.set('hud-muted', sound.muted ? 'Muted (M)' : '');
     };
+    music.addEventListener('click', () => {
+      sound.toggleMusic();
+      sync();
+    });
     slider.addEventListener('input', () => {
       sound.setVolume(Number(slider.value) / 100);
       sync();
@@ -132,13 +144,11 @@ export class Ui {
     const toggle = () => {
       sound.toggleMute();
       sync();
-      this.set('hud-muted', sound.muted ? 'Muted (M)' : '');
     };
     mute.addEventListener('click', toggle);
     addEventListener('keydown', (e) => {
       if (e.code === 'KeyM' && !e.repeat) toggle();
     });
-    this.set('hud-muted', sound.muted ? 'Muted (M)' : '');
     sync();
   }
 
@@ -151,7 +161,7 @@ export class Ui {
     el('panel-body').textContent = p.body;
     el('panel-prompt').textContent = p.prompt ?? '';
     el('panel-note').textContent = p.note ?? '';
-    el('help').hidden = !p.showHelp;
+    el('menu-links').hidden = !p.showSettings;
     this.armedAt = performance.now() + (p.afterPlay ? GUARD_MS : 0);
     this.panel.classList.toggle('guarded', !!p.afterPlay);
 
@@ -203,6 +213,11 @@ export class Ui {
   hide(): void {
     this.panel.hidden = true;
     (document.activeElement as HTMLElement | null)?.blur();
+  }
+
+  /** Red edges, while time is slow after losing a heart. */
+  hurt(on: boolean): void {
+    el('frame').classList.toggle('hurting', on);
   }
 
   countdown(text: string): void {
