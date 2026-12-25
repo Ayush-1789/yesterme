@@ -14,13 +14,16 @@ after that. Play aggressively and you score more, but you also build the enemies
 finish you off.
 
 - **Meet the quota.** Smash glowing cores, or kill a ghost for the price of three.
-- **Choose an upgrade.** There are 13. From then on your ghosts have it too.
+- **Build your ship.** There are 14 upgrades with three levels each. Your first pick is your Origin:
+  it makes some later upgrades stronger and others weaker. The right two or three unlock one of
+  8 combos, such as Railgun or Boomerang. From then on your ghosts have it all too.
 - **Bank or risk.** Bank your score and leave, or play on. If you die, you keep a quarter.
-- **Beat the bosses.** In rounds 5 and 10 your ghosts fight as one. After that, it's endless.
+- **Beat the bosses.** In rounds 5 and 10 your ghosts fight as one. In round 10, breaking one
+  teleports you to where it was. After that, it's endless.
 - **Choose a difficulty.** Easy, Medium or Hard: how fast ghost bullets fly, how big the quotas
   are, how long you get for a boss, and how much you score.
 - **Challenge a friend.** The link on the end screen gives them the same difficulty, the same cores to start with,
-  the same upgrades on offer, and your score to beat.
+  the same first upgrades on offer, and your score to beat.
 - **Play the daily challenge.** One run a day, the same for everyone, with as many tries as you like.
 
 ## Controls
@@ -63,7 +66,7 @@ can therefore be stored as a seed and a list of inputs, and replayed exactly.
 
 | Folder | What is in it |
 |---|---|
-| `src/config` | Every gameplay number, the difficulties and the list of upgrades |
+| `src/config` | Every gameplay number, the difficulties, and the lists of upgrades and combos |
 | `src/sim` | The rules. Knows nothing about screens, sound or input |
 | `src/replay` | Recording and replaying runs |
 | `src/render`, `src/audio`, `src/ui`, `src/input` | Drawing, sound, menus and controls |

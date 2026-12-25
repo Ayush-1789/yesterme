@@ -14,6 +14,9 @@ export function causeOfDeath(game: Game): string {
     case 'touch': return `You flew into ${who.replace(/^(Your|The)/, (w) => w.toLowerCase())}`;
     case 'blade': return `${who}’s blade cut you`;
     case 'mine': return `${who}’s mine blew you up`;
+    case 'beam': return `${who}’s railgun hit you`;
+    case 'saws': return `${who}’s flying blade cut you`;
+    case 'storm': return `${who}’s bullet storm hit you`;
     case 'blast': return `${who}’s blast dash caught you`;
     case 'ultimate': return `${who}’s ultimate caught you`;
   }
@@ -136,7 +139,7 @@ export function shareText(game: Game, link: string | null, day: string | null): 
     day ? `Yesterme daily challenge, ${day}` : 'Yesterme',
     how,
     `Score ${points(game.finalScore)} on ${game.difficulty.name}, ${plural(game.stats.cores, 'core')}, ${plural(game.stats.ghosts, 'ghost')} killed`,
-    link ? 'Can you beat me? Same cores to start, same upgrades on offer:' : 'Can you beat me?',
+    link ? 'Can you beat me? Same cores and same first upgrades:' : 'Can you beat me?',
   ];
   if (link) lines.push(link);
   return lines.join('\n');

@@ -6,10 +6,14 @@ export const TRACK_DASHING = 2;
 export const TRACK_DASH_START = 4;
 export const TRACK_DASH_END = 8;
 export const TRACK_ULTIMATE = 16;
+/** Instead of a shot: every fifth one with Railgun. */
+export const TRACK_BEAM = 32;
+/** A ring of bullets on top of the shot, with Bullet storm. */
+export const TRACK_STORM = 64;
 
 export interface Track {
   round: number;
-  /** The upgrades you had in that round. */
+  /** Your picks up to that round, in order. */
   upgrades: readonly UpgradeId[];
   x: Float64Array;
   y: Float64Array;

@@ -25,12 +25,12 @@ export function botCommand(game: Game): number {
       if (d < safe) cost += weight * (1.2 - d / safe);
     };
     for (const b of game.bullets) {
-      if (b.hostile && b.ticksLeft > t) near(b.x + b.vx * t, b.y + b.vy * t, 34, 10);
+      if (b.hostile && b.ticksLeft > t) near(b.x + b.vx * t, b.y + b.vy * t, 29 + b.radius, 10);
     }
     for (const g of enemies) {
       const at = Math.min(ROUND.ticks - 1, Math.floor(game.ghostTime + t));
       const pos = g.role === 'ghost' ? { x: g.track!.x[at]!, y: g.track!.y[at]! } : g;
-      if (!g.flying) near(pos.x, pos.y, g.radius + (g.upgrades.includes('orbital') ? 105 : 45), 10);
+      if (!g.flying) near(pos.x, pos.y, g.radius + (g.build.blades > 0 ? 105 : 45), 10);
     }
     const { boss } = game;
     if (boss && !boss.shadow && boss.move === 'charge' && boss.stunnedAt < 0) {
@@ -44,8 +44,14 @@ export function botCommand(game: Game): number {
     }
     for (const b of game.bombs) {
       if (b.owner === 0) continue;
-      const radius = b.kind === 'mine' && b.fuse === null ? UPGRADE.mines.trigger : 175;
+      const radius = b.kind === 'mine' && b.fuse === null ? UPGRADE.mines.trigger : b.radius || 90;
       near(b.x, b.y, radius + 20, 6);
+    }
+    for (const b of game.beams) {
+      const a = (b.aim / 1024) * Math.PI * 2;
+      const [rx, ry] = [x - b.x, y - b.y];
+      const off = Math.abs(ry * Math.cos(a) - rx * Math.sin(a));
+      if (rx * Math.cos(a) + ry * Math.sin(a) > 0 && off < 40) cost += 10 * (1.2 - off / 40);
     }
     return cost;
   };

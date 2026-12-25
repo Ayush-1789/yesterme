@@ -1,6 +1,9 @@
 import { ARENA, PLAYER, TICK_RATE, ULTIMATE } from '../config/balance';
 import type { Difficulty, DifficultyId } from '../config/difficulty';
-import { UPGRADES, type UpgradeId, type UpgradeKind } from '../config/upgrades';
+import {
+  comboHints, combosOf, levelOf, originEffect, upgradeOf, type Combo, type Picks, type UpgradeId,
+  type UpgradeKind,
+} from '../config/upgrades';
 import type { Track } from '../replay/track';
 import type { Game } from '../sim/game';
 import { el, make, points, svg } from './dom';
@@ -23,8 +26,6 @@ export function difficultyCard(d: Difficulty, best: number, action: () => void):
   };
 }
 
-const upgrade = (id: UpgradeId) => UPGRADES.find((u) => u.id === id)!;
-
 /** Matches the fade-in of .guarded in style.css. */
 const GUARD_MS = 800;
 
@@ -42,19 +43,40 @@ const ICONS: Record<UpgradeId, string> = {
   seeker: 'M3 20C3 11 9 7 16 7M12 3l4 4-4 4M20 5v4M18 7h4',
   tail: 'M12 12h10M18 8l4 4-4 4M12 12H2M6 8l-4 4 4 4',
   shield: 'M12 3 20 6v6c0 5-4 8-8 9-4-1-8-4-8-9V6Z',
+  heavy: 'M13 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12M2 8h3M1 12h4M2 16h3',
   glass: 'M12 3 21 12 12 21 3 12ZM12 3 9 11l4 3-1 7',
 };
 
 const KIND_NAMES = { weapon: 'Weapon', dash: 'Dash', defence: 'Defence' } as const;
 
-/** Icon and name in the colour of its kind. */
-const upgradeChip = (id: UpgradeId): HTMLElement => {
-  const u = upgrade(id);
-  return make('span', `chip ${u.kind}`, svg('0 0 24 24', ICONS[id]), make('span', 'chip-name', u.name));
+const LEVELS = ['', 'I', 'II', 'III'] as const;
+
+/** Icon and name in the colour of its kind, with its level once that is more than one. */
+const upgradeChip = (picks: Picks, id: UpgradeId): HTMLElement => {
+  const u = upgradeOf(id);
+  const level = levelOf(picks, id);
+  const origin = id === picks[0];
+  const chip = make('span', `chip ${u.kind}${origin ? ' origin' : ''}`,
+    svg('0 0 24 24', ICONS[id]), make('span', 'chip-name', u.name),
+    ...(level > 1 ? [make('span', 'chip-level', LEVELS[level]!)] : []));
+  chip.title = `${u.name}, level ${level}${origin ? ', your Origin' : ''}`;
+  return chip;
 };
 
-export const upgradeChips = (ids: readonly UpgradeId[]): HTMLElement =>
-  make('div', 'chips', ...ids.map(upgradeChip));
+const comboChip = (c: Combo): HTMLElement => {
+  const chip = make('span', 'chip combo', '★', make('span', 'chip-name', c.name));
+  chip.title = `${c.name}: ${c.help}`;
+  return chip;
+};
+
+/** Every upgrade once, Origin first. */
+const chipsFor = (picks: Picks): HTMLElement[] => [...new Set(picks)].map((id) => upgradeChip(picks, id));
+
+/** For the pause screen: what you have, and what your combos do. */
+export const upgradeChips = (picks: Picks): HTMLElement =>
+  make('div', 'loadout',
+    make('div', 'chips', ...chipsFor(picks)),
+    ...combosOf(picks).map((c) => make('div', 'combo-line', make('strong', '', `★ ${c.name}`), ` ${c.help} ${c.ghost}`)));
 
 /** A big choice with a picture. */
 export interface Card {
@@ -62,6 +84,10 @@ export interface Card {
   name: string;
   help: Node | string;
   kind?: UpgradeKind;
+  /** The level this would bring it to. */
+  level?: number;
+  /** What your Origin and combos have to do with it. */
+  notes?: HTMLElement[];
   /** What your ghosts gain. Null: nothing. Left out: not about ghosts. */
   ghost?: string | null;
   color?: string;
@@ -70,11 +96,44 @@ export interface Card {
   action: () => void;
 }
 
-export function upgradeCard(id: UpgradeId, action: () => void): Card {
-  const u = upgrade(id);
+const names = (ids: readonly UpgradeId[]): string => ids.map((id) => upgradeOf(id).name).join(', ');
+
+/** What gets stronger or weaker, and which combos this completes or brings within one pick. */
+function pickNotes(picks: Picks, id: UpgradeId): HTMLElement[] {
+  const notes: HTMLElement[] = [];
+  const note = (tone: string, text: string) => notes.push(make('span', `note ${tone}`, text));
+  if (picks.length === 0) {
+    const { stronger, weaker, reshapes = {} } = upgradeOf(id).origin;
+    note('up', `▲ Boosts ${names(stronger)}`);
+    for (const [other, how] of Object.entries(reshapes)) note('up', `▲ ${names([other as UpgradeId])} ${how}`);
+    note('down', `▼ Weakens ${names(weaker)}`);
+  } else {
+    const origin = upgradeOf(picks[0]!);
+    const effect = originEffect(picks, id);
+    if (effect > 0) note('up', `▲ 25% stronger with your Origin`);
+    if (effect < 0) note('down', `▼ 25% weaker with your Origin`);
+    const reshaped = origin.origin.reshapes?.[id];
+    if (reshaped) note('up', `▲ With your Origin it ${reshaped}`);
+  }
+  const { unlocks, near } = comboHints(picks, id);
+  for (const c of unlocks) note('unlocks', `★ ${c.name}: ${c.help}`);
+  // The rarer the combo, the more a hint is worth. More than two would not fit.
+  const hints = [...near].sort((a, b) => b.combo.needs.length - a.combo.needs.length);
+  for (const { combo, missing } of hints.slice(0, unlocks.length ? 1 : 2)) {
+    note('near', `☆ Add ${names([missing])} for ${combo.name}`);
+  }
+  return notes;
+}
+
+export function upgradeCard(id: UpgradeId, picks: Picks, action: () => void): Card {
+  const u = upgradeOf(id);
+  const level = levelOf(picks, id) + 1;
+  const { unlocks } = comboHints(picks, id);
+  const combos = unlocks.length ? `They get ${unlocks.map((c) => c.name).join(' and ')} too.` : null;
+  const ghost = [u.ghost[level - 1], combos].filter(Boolean);
   return {
-    picture: svg('0 0 24 24', ICONS[id]), name: u.name, help: u.help, kind: u.kind,
-    ghost: u.ghost, keyed: true, action,
+    picture: svg('0 0 24 24', ICONS[id]), name: u.name, help: u.help[level - 1]!, kind: u.kind, level,
+    notes: pickNotes(picks, id), ghost: ghost.join(' ') || null, keyed: true, action,
   };
 }
 
@@ -87,7 +146,11 @@ export function ghostCard(track: Track, color: number, action: () => void): Card
   const picture = svg(`0 0 ${ARENA.w} ${ARENA.h}`, d, 'path');
   return {
     picture, name: `Ghost ${track.round}`, color: `#${color.toString(16).padStart(6, '0')}`,
-    help: track.upgrades.map((id) => upgrade(id).name).join(', ') || 'No upgrades', action,
+    help: [...new Set(track.upgrades)]
+      .map((id) => `${upgradeOf(id).name} ${LEVELS[levelOf(track.upgrades, id)]!}`.replace(/ I$/, ''))
+      .concat(combosOf(track.upgrades).map((c) => `★ ${c.name}`))
+      .join(', ') || 'No upgrades',
+    action,
   };
 }
 
@@ -197,11 +260,13 @@ export class Ui {
       card.append(
         c.picture,
         make('span', 'card-name', c.name),
-        ...(c.kind ? [make('span', 'card-kind', KIND_NAMES[c.kind])] : []),
+        ...(c.kind ? [make('span', 'card-kind',
+          `${KIND_NAMES[c.kind]} · ${c.level === 1 ? 'New' : `Level ${LEVELS[c.level ?? 1]!}`}`)] : []),
         make('span', 'card-help', c.help),
+        ...(c.notes?.length ? [make('span', 'card-notes', ...c.notes)] : []),
         ...(c.ghost === undefined ? [] : [
           make('span', c.ghost ? 'card-ghost' : 'card-ghost none',
-            make('span', 'card-label', 'Your ghosts'), c.ghost ?? 'Gain nothing from it.'),
+            make('span', 'card-label', 'Your ghosts'), c.ghost ?? 'Gain nothing from this.'),
         ]),
         ...(c.keyed ? [make('span', 'card-key', String(i + 1))] : []),
       );
@@ -252,11 +317,11 @@ export class Ui {
     el('frame').classList.remove('boss');
   }
 
-  private showUpgrades(ids: readonly UpgradeId[]): void {
+  private showUpgrades(ids: Picks): void {
     const key = ids.join();
     if (this.shown.get('upgrades') === key) return;
     this.shown.set('upgrades', key);
-    el('hud-upgrades').replaceChildren(...ids.map(upgradeChip));
+    el('hud-upgrades').replaceChildren(...chipsFor(ids), ...combosOf(ids).map(comboChip));
   }
 
   /** The tutorial has no HUD, only this one reminder of why you keep shooting. */
