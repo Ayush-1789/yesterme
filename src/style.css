@@ -574,3 +574,97 @@ svg.enemy .eyes { stroke: #fff; stroke-width: 5; }
 .touch #panel .pair .card { padding: 6px 10px; }
 .touch #panel .pair .card-help { margin: 0.2em 0 0; }
 .touch #panel .pair .card-name { font-size: 1.2em; }
+
+/* Credits: green, so they never look like points or cores. */
+.credits { display: inline-flex; align-items: center; gap: 0.4em; color: var(--good); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.credits svg { width: 1.1em; height: 1.1em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+.summary-credits { margin-top: 0.4em; color: var(--soft); }
+#panel .summary-credits svg { width: 1.1em; background: none; border: 0; }
+.summary-credits path { stroke-width: 2; opacity: 1; }
+#hud-streak { color: var(--text); font-variant-numeric: tabular-nums; }
+:is(#panel, #settings) .action:disabled { opacity: 0.45; cursor: default; }
+#panel .action.quiet:disabled:hover { background: none; border-color: #40507a; }
+
+/* The shop. */
+.shop { display: grid; justify-items: center; gap: 1.4cqw; width: 88cqw; font-size: max(12px, 1.35cqw); }
+.shop-top { display: flex; align-items: center; justify-content: space-between; gap: 2cqw; width: 100%; }
+.shop-top .credits { font-size: 1.25em; }
+.shop-tabs { display: flex; gap: 0.2em; padding: 0.3em; border-radius: 6px; background: var(--card); }
+.shop-tabs button { padding: 0.45em 1em; border: 1px solid transparent; background: none; color: var(--soft); }
+.shop-tabs button:hover { color: var(--text); }
+.shop-tabs [aria-selected='true'] { border-color: var(--line); background: #1d2744; color: var(--text); }
+.items { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.2cqw; width: 100%; min-height: 19cqw; }
+.items.n2 { grid-template-columns: repeat(2, 24cqw); justify-content: center; }
+.items.n5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+#panel .item { display: flex; flex-direction: column; align-items: flex-start; gap: 0.45em; padding: 1.3em; border: 1px solid var(--line); background: var(--card); color: var(--text); line-height: 1.4; text-align: left; }
+#panel .item:hover { border-color: var(--you); background: #142039; }
+#panel .item.on { border-color: var(--good); }
+#panel .item.asking { border-color: var(--core); }
+.item svg { width: 2.8em; height: 2.8em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; color: var(--you); }
+.item-name { font-size: 1.35em; }
+.item-help { display: grid; gap: 0.4em; color: var(--soft); }
+.item-help strong { color: var(--text); }
+.ship-facts { color: var(--text); }
+.item-state { margin-top: auto; padding-top: 0.5em; color: var(--you); font-weight: 600; }
+.item.on .item-state { color: var(--good); }
+.item.asking .item-state { color: var(--core); }
+.item.locked .item-state { color: var(--soft); font-weight: 400; }
+#panel .shop-note { font-size: 1em; color: var(--soft); }
+.backup { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3cqw; width: 100%; min-height: 19cqw; text-align: left; }
+.backup > div { display: grid; align-content: start; justify-items: start; gap: 0.7em; }
+#panel .backup p { font-size: 1em; color: var(--soft); }
+.backup-code { width: 100%; padding: 0.6em; border: 1px solid var(--line); border-radius: 4px; background: #070a14; color: var(--text); font: 0.85em ui-monospace, monospace; resize: none; word-break: break-all; user-select: text; -webkit-user-select: text; }
+.backup-note { min-height: 1.4em; color: var(--core); line-height: 1.4; }
+#panel .backup .action { font-size: 1em; }
+
+/* Ship and booster, above the difficulties. */
+.loadout-picker { display: grid; gap: 0.6em; padding: 0.9em 1.3em; border-radius: 6px; background: var(--card); font-size: max(12px, 1.35cqw); text-align: left; }
+.pack-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5em; }
+.pack-label { min-width: 4.6em; color: var(--soft); }
+.pack-row button { padding: 0.35em 0.9em; border: 1px solid #40507a; background: none; color: var(--text); }
+.pack-row button:hover:enabled { border-color: var(--text); }
+.pack-row button.on { border-color: var(--you); background: rgb(125 249 255 / 0.14); color: var(--you); }
+.pack-row button:disabled { opacity: 0.45; cursor: default; }
+.pack-row .to-shop { border-color: transparent; color: var(--soft); text-decoration: underline; text-underline-offset: 0.3em; }
+.pack-row .credits { margin-left: auto; padding-left: 1em; }
+#panel .pack-note { max-width: 62cqw; min-height: 2.8em; font-size: 1em; line-height: 1.4; color: var(--soft); }
+.pack-booster { color: var(--text); }
+
+/* Someone you have not met yet. */
+.meet { display: flex; flex-wrap: wrap; justify-content: center; gap: 1.6cqw; margin: 0; padding: 0; list-style: none; font-size: max(13px, 1.5cqw); }
+.meet li { display: grid; justify-items: center; align-content: start; gap: 0.5em; width: 24cqw; padding: 1.6em 1.3em; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--soft); line-height: 1.4; }
+#panel .meet svg.enemy { width: 5em; height: 5em; stroke-width: 1.8; }
+.meet strong { color: var(--text); font-size: 1.35em; }
+
+/* All twists at once. */
+.twist-menu { display: grid; gap: 1.4cqw; width: 86cqw; font-size: max(12px, 1.35cqw); }
+.twist-tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.8cqw; }
+#panel .twist-tile { display: flex; align-items: center; gap: 0.7em; padding: 0.75em 0.8em; border: 1px solid var(--line); background: var(--card); color: var(--text); text-align: left; line-height: 1.2; }
+#panel .twist-tile:hover { border-color: var(--path); }
+#panel .twist-tile[aria-pressed='true'] { border-color: var(--path); background: #1d2744; }
+.twist-tile svg { flex: none; width: 1.8em; height: 1.8em; fill: none; stroke: var(--path); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.twist-detail { display: grid; align-content: start; gap: 0.5em; min-height: 8.6em; padding: 1em 1.3em; border-radius: 6px; background: var(--card); text-align: left; color: var(--soft); }
+.twist-title { display: flex; align-items: center; gap: 1em; }
+.twist-title strong { color: var(--text); font-size: 1.3em; }
+.twist-best { margin-left: auto; }
+#panel .twist-detail p { max-width: none; font-size: 1.05em; color: var(--text); }
+#install-note { flex: 0 1 auto; max-width: 26em; text-align: right; font-size: 0.92em; }
+/* Five Origins to choose from. */
+#cards.crowded:has(.card-kind) { grid-template-columns: repeat(5, minmax(0, 18.4cqw)); gap: 0.8cqw; }
+#panel .crowded .card:has(.card-kind) { padding: 1cqw; font-size: max(11px, 1.15cqw); }
+
+.touch .shop { gap: 6px; width: 94cqw; }
+.touch .items { min-height: 0; gap: 6px; }
+.touch #panel .item { padding: 7px 9px; gap: 2px; line-height: 1.25; }
+.touch .item svg { width: 1.9em; height: 1.9em; }
+.touch .shop-tabs button { padding: 0.45em 0.8em; }
+.touch #panel :is(.shop-note, .pack-note, .twist-detail p) { font-size: 12px; line-height: 1.3; }
+.touch .backup { min-height: 0; gap: 16px; }
+.touch .backup > div { gap: 5px; }
+.touch .loadout-picker { gap: 4px; padding: 5px 10px; }
+.touch #panel .pack-note { max-width: 88cqw; min-height: 0; }
+.touch .meet li { width: 27cqw; padding: 8px 10px; gap: 3px; }
+.touch #panel .meet svg.enemy { width: 3.6em; height: 3.6em; }
+.touch .twist-menu { gap: 6px; width: 95cqw; }
+.touch #panel .twist-tile { padding: 5px 7px; min-height: 34px; }
+.touch .twist-detail { min-height: 86px; padding: 6px 10px; gap: 3px; }

@@ -4,13 +4,13 @@ const sec = (s: number) => Math.round(s * TICK_RATE);
 const perSec = (v: number) => v / TICK_RATE;
 
 /** Bump whenever a change here or in sim/ would make old run logs replay differently. */
-export const RULES_VERSION = 9;
+export const RULES_VERSION = 10;
 
 export const ARENA = { w: 1280, h: 720 } as const;
 
 export const ROUND = {
   ticks: sec(25),
-  /** In Classic and Endless every fifth round is a boss. The final one ends Classic and Twist. */
+  /** In Classic every fifth round is a boss, and in Endless every fifth stretch. The final one ends all but Endless. */
   bossEvery: 5,
   final: 10,
   maxGhosts: 8, // after this the oldest ghost makes way
@@ -66,6 +66,8 @@ export const BOSS = {
   heartRadius: 30,
   selfHp: (round: number) => 20 + round * 3,
   heartHp: (round: number) => round * 32 - 50,
+  /** Past the final boss of the other modes, each round makes Endless bosses this much tougher. */
+  lateHp: 0.25,
   /** More of you to break means more time to do it. */
   roundTicks: (selves: number) => sec(30 + 5 * selves),
   orbit: 78,
@@ -109,6 +111,23 @@ export const ULTIMATE = {
   // A ghost's copy is smaller and warns first.
   ghostRadius: 160,
   ghostFuse: sec(0.75),
+  /** Every enemy goes for a fake you, which takes their bullets and then blows up. */
+  decoy: { ticks: sec(4), radius: 20, blast: 170, damage: 6, safe: sec(0.4) },
+  /** Everything but you stands still. */
+  stop: { ticks: sec(3), safeAfter: sec(0.4) },
+  /** The nearest enemy shoots at the others. Its shots are as strong as yours. */
+  betrayal: { ticks: sec(5), every: 9, range: 480, near: 170, speed: perSec(190), safe: sec(0.4) },
+} as const;
+
+/** Close dodges in a row. Every few of them make all points worth more, until you lose a heart. */
+export const STREAK = { every: 3, bonus: 0.1, most: 1 } as const;
+
+/** Endless has no clock. Instead, whoever takes their time faces ever more. */
+export const PRESSURE = {
+  /** Without a new upgrade for this long, the crowd grows by one and gets a step tougher. */
+  every: sec(25),
+  /** A boss leaves you alone with that for a while. Then its bullets get faster and faster. */
+  boss: { after: sec(50), every: sec(10), faster: 0.1, most: 1 },
 } as const;
 
 export const SCORE = {

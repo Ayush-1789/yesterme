@@ -4,6 +4,7 @@ import {
   comboHints, combosOf, levelOf, originEffect, upgradeOf, type Combo, type Picks, type UpgradeId,
   type UpgradeKind,
 } from '../config/upgrades';
+import { ULTIMATES } from '../config/ships';
 import type { TwistId } from '../config/twists';
 import type { Track } from '../replay/track';
 import type { Game } from '../sim/game';
@@ -103,7 +104,7 @@ export interface Card {
 const names = (ids: readonly UpgradeId[]): string => ids.map((id) => upgradeOf(id).name).join(', ');
 
 /** What gets stronger or weaker, and which combos this completes or brings within one pick. */
-function pickNotes(picks: Picks, id: UpgradeId): HTMLElement[] {
+function pickNotes(picks: Picks, id: UpgradeId, useless: readonly UpgradeId[]): HTMLElement[] {
   const notes: HTMLElement[] = [];
   const note = (tone: string, text: string) => notes.push(make('span', `note ${tone}`, text));
   if (picks.length === 0) {
@@ -122,14 +123,15 @@ function pickNotes(picks: Picks, id: UpgradeId): HTMLElement[] {
   const { unlocks, near } = comboHints(picks, id);
   for (const c of unlocks) note('unlocks', `★ ${c.name}: ${c.help}`);
   // The rarer the combo, the more a hint is worth. More than two would not fit.
-  const hints = [...near].sort((a, b) => b.combo.needs.length - a.combo.needs.length);
+  const hints = near.filter((n) => !useless.includes(n.missing)).sort((a, b) => b.combo.needs.length - a.combo.needs.length);
   for (const { combo, missing } of hints.slice(0, unlocks.length ? 1 : 2)) {
     note('near', `☆ Add ${names([missing])} for ${combo.name}`);
   }
   return notes;
 }
 
-export function upgradeCard(id: UpgradeId, picks: Picks, action: () => void): Card {
+/** useless: upgrades that cannot turn up in this run. */
+export function upgradeCard(id: UpgradeId, picks: Picks, useless: readonly UpgradeId[], action: () => void): Card {
   const u = upgradeOf(id);
   const level = levelOf(picks, id) + 1;
   const { unlocks } = comboHints(picks, id);
@@ -137,7 +139,7 @@ export function upgradeCard(id: UpgradeId, picks: Picks, action: () => void): Ca
   const ghost = [u.ghost[level - 1], combos].filter(Boolean);
   return {
     picture: svg('0 0 24 24', ICONS[id]), name: u.name, help: u.help[level - 1]!, kind: u.kind, level,
-    notes: pickNotes(picks, id), ghost: ghost.join(' ') || null, keyed: true, action,
+    notes: pickNotes(picks, id, useless), ghost: ghost.join(' ') || null, keyed: true, action,
   };
 }
 
@@ -173,6 +175,7 @@ export interface Panel {
   /** The first is the main one unless it says otherwise. Gold is for banking. */
   buttons: {
     label: string; action: (button: HTMLButtonElement) => void; quiet?: boolean; gold?: boolean;
+    disabled?: boolean;
   }[];
   /** Small print under the buttons. */
   note?: string;
@@ -184,6 +187,12 @@ export interface Panel {
    */
   afterPlay?: boolean;
 }
+
+/** How much is left of an ultimate that lasts, 0 to 1. */
+export const ultimateRunning = (game: Game): number => {
+  const { ultimate } = game.model;
+  return ultimate === 'nova' ? 0 : game.ultimateLeft / ULTIMATE[ultimate].ticks;
+};
 
 /** HUD and menus in plain HTML. Only touches the DOM when a value changes. */
 export class Ui {
@@ -199,7 +208,7 @@ export class Ui {
       if (performance.now() < this.armedAt) e.preventDefault();
     });
     addEventListener('keydown', (e) => {
-      const i = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code);
+      const i = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'].indexOf(e.code);
       if (!this.panel.hidden && !this.panel.inert && i >= 0 && !e.repeat && this.cards[i]?.querySelector('.card-key')) {
         this.cards[i]!.click();
       }
@@ -286,11 +295,12 @@ export class Ui {
 
     el('panel-content').replaceChildren(...(p.content ? [p.content] : []));
 
-    const buttons = p.buttons.map(({ label, action, quiet, gold }) => {
+    const buttons = p.buttons.map(({ label, action, quiet, gold, disabled }) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = gold ? 'action gold' : quiet ? 'action quiet' : 'action';
       b.textContent = label;
+      b.disabled = !!disabled;
       b.addEventListener('click', once(() => action(b)));
       return b;
     });
@@ -333,6 +343,7 @@ export class Ui {
   autoFire(key: string | null): void {
     this.set('hud-auto', key ? `Auto-fire on (${key})` : '');
     this.showUpgrades([]);
+    this.set('hud-streak', '');
     el('hud-ult').hidden = true;
     el('hud-foot').hidden = false;
   }
@@ -345,9 +356,14 @@ export class Ui {
     const seconds = Math.ceil((game.roundTicks - game.tick) / TICK_RATE);
     if (this.set('hearts-left', '♥'.repeat(hearts))) el('hud-hearts').ariaLabel = `${hearts} hearts`;
     this.set('hearts-lost', '♥'.repeat(Math.max(0, PLAYER.hearts - hearts)));
-    this.set('hud-round', game.boss ? `Round ${game.round}: boss` : `Round ${game.round}`);
+    const { timed } = game.mode;
+    this.set('hud-round', !timed ? (game.boss ? 'Boss fight' : 'Cores smashed')
+      : game.boss ? `Round ${game.round}: boss` : `Round ${game.round}`);
     el('frame').classList.toggle('boss', !!game.boss);
-    this.set('hud-time', String(seconds));
+    // Endless counts up what you have done, not down what is left.
+    this.set('hud-time', timed ? String(seconds) : game.boss ? '' : points(game.depth));
+    this.set('hud-streak', game.streak >= 2
+      ? `Streak ${game.streak}${game.streakBonus ? `: +${Math.round(game.streakBonus * 100)}% points` : ''}` : '');
     this.set('hud-points', points(game.score));
     this.set('hud-mult', `×${game.multiplier}`);
     const selves = game.ghosts.filter((g) => g.role === 'self' && g.alive).length;
@@ -357,7 +373,7 @@ export class Ui {
     const done = boss ? boss.defeated : reached && !reversed;
     this.set(
       'hud-cores',
-      !boss ? `${reversed ? 'Past self: ' : ''}${game.progress} / ${game.quota}${reversed ? '' : ' cores'}`
+      !boss ? `${reversed ? 'Past self: ' : ''}${game.progress} / ${game.quota}${reversed ? '' : timed ? ' cores' : ' to upgrade'}`
         : boss.defeated ? 'Beaten!'
         : boss.shadow ? 'Outlive your shadow!'
         : game.bossStunned ? 'Stunned: hit it now!'
@@ -368,14 +384,16 @@ export class Ui {
     el('goal-fill').style.transform = `scaleX(${boss ? 0 : Math.min(1, game.progress / game.quota)})`;
     const ready = game.charge >= ULTIMATE.charge;
     el('hud-ult').hidden = false;
-    this.set('ult-label', ready ? 'Press E' : 'Ultimate');
-    el('hud-ult').classList.toggle('ready', ready);
-    el('ult-fill').style.transform = `scaleX(${game.charge / ULTIMATE.charge})`;
+    const { name } = ULTIMATES[game.model.ultimate];
+    const running = game.ultimateLeft > 0;
+    this.set('ult-label', ready ? `Press E: ${name}` : name);
+    el('hud-ult').classList.toggle('ready', ready || running);
+    el('ult-fill').style.transform = `scaleX(${running ? ultimateRunning(game) : game.charge / ULTIMATE.charge})`;
     this.showUpgrades(game.player.upgrades, game.twists.map((t) => t.id));
     el('hud-goal').classList.toggle('theirs', reversed);
     el('hud-goal').classList.toggle('met', done);
     el('hud-time').classList.toggle('low', seconds <= (boss ? 10 : 5) && !done);
-    el('arena').classList.toggle('slow', game.status === 'playing' && (game.slowTicks > 0 || game.ownRate === 0));
+    el('arena').classList.toggle('slow', game.status === 'playing' && (game.slowTicks > 0 || game.ownRate === 0 || game.stopped));
   }
 
   /** True if the text changed. */

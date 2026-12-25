@@ -224,7 +224,25 @@ export class Audio {
         case 'ultimateReady':
           [76, 83, 88].forEach((m, i) => this.blip(m, 0.18, 0.12, 'triangle', i * 0.06));
           break;
+        case 'ultimateOver':
+          synth.note(out, { at, midi: 81, slideTo: 57, length: 0.2, gain: 0.14, wave: 'triangle' });
+          break;
+        case 'streak':
+          // Higher with each step, like cores on the way to a quota.
+          [0, 7].forEach((up, i) => this.blip(74 + Math.round(e.bonus * 10) + up, 0.14, 0.13, 'triangle', i * 0.05));
+          break;
+        case 'pressure':
+          [52, 53].forEach((m, i) => this.blip(m, 0.22, 0.12, 'sawtooth', i * 0.16));
+          break;
         case 'ultimate':
+          if (e.kind === 'stop') {
+            synth.note(out, { at, midi: 81, slideTo: 21, length: 0.7, gain: 0.26, wave: 'sine' });
+            break;
+          }
+          if (e.kind !== 'nova') {
+            [64, 71, 76].forEach((m, i) => this.blip(m, 0.24, 0.13, 'triangle', i * 0.07));
+            break;
+          }
           synth.note(out, { at, midi: 33, slideTo: 69, length: 0.25, gain: 0.2, bright: 3000 });
           synth.note(out, { at, midi: 57, slideTo: 21, length: 0.8, gain: 0.28, wave: 'sine' });
           synth.hiss(out, { at, length: 0.7, gain: 0.3, type: 'lowpass', freq: 6000, sweepTo: 120 });
