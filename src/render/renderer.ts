@@ -1,21 +1,16 @@
 import { Application, Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
 import {
-  ARENA, BOSS, BULLET, COMBO, CORE, PLAYER, GHOST, ROUND, ULTIMATE, UPGRADE,
+  ARENA, BOSS, BULLET, COMBO, CORE, PLAYER, GHOST, ULTIMATE, UPGRADE,
 } from '../config/balance';
+import { ENEMIES, ENEMY_IDS, type EnemyId } from '../config/enemies';
 import { bladeAngle, type Beam, type Game, type GameEvent, type Ghost, type Ship } from '../sim/game';
+import { ENEMY_LOOKS, SHADOW_COLOR, ghostColor, labelOf } from './looks';
 import { createTextures, type Textures } from './textures';
+import { TWIN_COLOR, TwistView } from './twistView';
+
+export { ghostColor };
 
 const COLOR = { player: 0x7df9ff, core: 0xffd166, dim: 0x24304f, floor: 0x090c18, hurt: 0xff4d5e };
-/** One for each ghost that can be alive. No cyan or gold: those are you and the cores. */
-const GHOST_COLORS = [
-  0xff5fa2, 0x6f8fff, 0xff8a3d, 0x62f08c, 0xa974ff, 0xff4f4f, 0xb4e643, 0xf56bff,
-];
-const SHADOW_COLOR = 0xf4f0ff;
-/** The shadow has round -1. Boss rounds leave no ghost, so they use up no colour. */
-export const ghostColor = (round: number): number =>
-  round < 1
-    ? SHADOW_COLOR
-    : GHOST_COLORS[(round - 1 - Math.floor(round / ROUND.bossEvery)) % GHOST_COLORS.length]!;
 /** A hostile bullet looks like whoever fired it. Owner 0 is the boss's heart. */
 const bulletColor = (owner: number): number => (owner === 0 ? 0xff7a8a : ghostColor(owner));
 
@@ -29,14 +24,17 @@ const RING_RADIUS = 56;
 class SpritePool {
   private sprites: Sprite[] = [];
   private used = 0;
-  constructor(private readonly parent: Container, private readonly texture: Texture) {}
+  constructor(
+    private readonly parent: Container, private readonly texture: Texture,
+    private readonly blendMode: 'add' | 'normal' = 'add',
+  ) {}
   begin(): void {
     this.used = 0;
   }
   next(): Sprite {
     let s = this.sprites[this.used];
     if (!s) {
-      s = new Sprite({ texture: this.texture, anchor: 0.5, blendMode: 'add' });
+      s = new Sprite({ texture: this.texture, anchor: 0.5, blendMode: this.blendMode });
       this.sprites.push(s);
       this.parent.addChild(s);
     }
@@ -59,12 +57,17 @@ export class Renderer {
   private readonly app = new Application();
   private readonly world = new Container();
   private tex!: Textures;
-  private pools!: Record<'core' | 'streak' | 'ball' | 'spark' | 'ring' | 'ship' | 'blade' | 'mine' | 'heart', SpritePool>;
+  private pools!: Record<'core' | 'orb' | 'streak' | 'ball' | 'spark' | 'ring' | 'ship' | 'blade' | 'mine' | 'heart', SpritePool>;
+  private enemies!: Record<EnemyId, SpritePool>;
+  private twists!: TwistView;
+  /** Enemies you already know need no name above them. */
+  met: ReadonlySet<EnemyId> = new Set();
   private labels: Text[] = [];
   private bars = new Graphics();
   private warnings = new Graphics();
   private particles: Particle[] = [];
-  private prev = { x: 0, y: 0, ghosts: [] as { x: number; y: number }[] };
+  private alertLayers!: { light: Container; dark: Container };
+  private prev = { x: 0, y: 0, ghosts: new Map<Ghost, { x: number; y: number }>(), twin: null as { x: number; y: number } | null };
   private popups: { text: Text; life: number }[] = [];
   private banner: Text | null = null;
   private bannerLife = 0;
@@ -97,8 +100,12 @@ export class Renderer {
     const layer = () => this.world.addChild(new Container());
     this.app.stage.addChild(this.world);
     this.world.addChild(grid);
-    const [fx, things, ships, shots, text] = [layer(), layer(), layer(), layer(), layer()];
+    const [floor, fx, things, ships, dark, alerts, shots, over, text] = Array.from({ length: 9 }, layer) as [
+      Container, Container, Container, Container, Container, Container, Container, Container, Container,
+    ];
+    this.twists = new TwistView(floor, dark, over);
     fx.addChild(this.warnings);
+    this.alertLayers = { light: fx, dark: alerts };
     this.pools = {
       spark: new SpritePool(fx, this.tex.spark),
       ring: new SpritePool(fx, this.tex.ring),
@@ -106,10 +113,14 @@ export class Renderer {
       heart: new SpritePool(ships, this.tex.heart),
       blade: new SpritePool(ships, this.tex.blade),
       core: new SpritePool(things, this.tex.core),
+      orb: new SpritePool(things, this.tex.orb),
       ship: new SpritePool(ships, this.tex.ship),
       streak: new SpritePool(shots, this.tex.streak),
       ball: new SpritePool(shots, this.tex.ball),
     };
+    this.enemies = Object.fromEntries(ENEMY_IDS.map((id) => [
+      id, new SpritePool(ships, this.tex.enemies[id], id === 'lurker' ? 'normal' : 'add'),
+    ])) as Record<EnemyId, SpritePool>;
     text.addChild(this.bars);
     this.labelLayer = text;
 
@@ -129,7 +140,8 @@ export class Renderer {
     this.prev = {
       x: game.player.x,
       y: game.player.y,
-      ghosts: game.ghosts.map((g) => ({ x: g.x, y: g.y })),
+      ghosts: new Map(game.ghosts.map((g) => [g, { x: g.x, y: g.y }])),
+      twin: game.twin && { x: game.twin.x, y: game.twin.y },
     };
   }
 
@@ -238,8 +250,31 @@ export class Renderer {
         case 'ghostKilled':
           this.burst(e.x, e.y, ghostColor(e.round), 34, 8);
           this.ring(e.x, e.y, ghostColor(e.round), 1.2);
-          if (!game.boss) this.popup(e.x, e.y, `+${GHOST.coreValue}`);
+          if (e.worth > 0) this.popup(e.x, e.y, `+${e.worth}`);
           this.shake = Math.max(this.shake, 8);
+          break;
+        case 'arrived':
+          this.ring(e.x, e.y, ghostColor(e.round), 0.9);
+          this.burst(e.x, e.y, ghostColor(e.round), 12, 4);
+          break;
+        case 'grabbed':
+          this.ring(e.x, e.y, ENEMY_LOOKS.thief.color, 0.7);
+          break;
+        case 'stolen':
+          this.popup(e.x, e.y, 'Stolen!', ENEMY_LOOKS.thief.color);
+          break;
+        case 'coreLost':
+          this.burst(e.x, e.y, COLOR.hurt, 10, 4);
+          break;
+        case 'coreTaken':
+          this.burst(e.x, e.y, ghostColor(game.laws.rival), 16, 5);
+          this.ring(e.x, e.y, ghostColor(game.laws.rival), 0.6);
+          break;
+        case 'stunned':
+          this.popup(e.x, e.y - 20, 'Stunned!', 0xffffff);
+          break;
+        case 'caught':
+          this.ring(e.x, e.y, COLOR.player, 0.5);
           break;
         case 'shieldBroken': {
           const color = e.round === 0 ? COLOR.player : ghostColor(e.round);
@@ -260,7 +295,7 @@ export class Renderer {
     }
     if (game.tick % 3 === 0) {
       for (const g of game.ghosts) {
-        if (g.alive && (g.role !== 'heart' && (g.role !== 'self' || game.boss?.move === 'scatter'))) this.trail(g.x, g.y, ghostColor(g.round));
+        if (g.alive && g.npc?.kind !== 'lurker' && (g.role !== 'heart' && (g.role !== 'self' || game.boss?.move === 'scatter'))) this.trail(g.x, g.y, ghostColor(g.round));
       }
     }
     if (game.player.dashTicks > 0) this.trail(game.player.x, game.player.y, COLOR.player);
@@ -269,7 +304,7 @@ export class Renderer {
   /** dt runs slow in slow motion, realDt never does. alpha: how far we are between the previous tick and the current one, 0 to 1. */
   draw(game: Game, alpha: number, dt: number, realDt = dt): void {
     const mix = (a: number, b: number) => a + (b - a) * alpha;
-    const pools = Object.values(this.pools);
+    const pools = [...Object.values(this.pools), ...Object.values(this.enemies)];
     pools.forEach((p) => p.begin());
     const time = game.tick + alpha;
 
@@ -277,15 +312,18 @@ export class Renderer {
     this.drawPopups(dt);
 
     for (const c of game.cores) {
-      const s = this.pools.core.next();
+      const s = (c.team === 1 ? this.pools.orb : this.pools.core).next();
       const grow = Math.min(1, (time - c.bornTick) / 10 + (game.tick === 0 ? 1 : 0.2));
       s.position.set(c.x, c.y);
       s.rotation = Math.sin((time + c.x) / 40) * 0.25;
       s.scale.set((grow * (1 + Math.sin((time + c.y) / 12) * 0.06)) / 2);
-      s.tint = c.hp > CORE.hp / 2 ? COLOR.core : 0xffffff;
+      s.tint = c.hp <= CORE.hp / 2 ? 0xffffff : c.team === 1 ? TWIN_COLOR : c.team === 0 ? COLOR.player : COLOR.core;
     }
 
     this.drawBombs(game);
+    // Behind the ships, but never lost in the dark.
+    const alerts = game.twists.some((t) => t.id === 'blackout') ? this.alertLayers.dark : this.alertLayers.light;
+    if (this.warnings.parent !== alerts) alerts.addChild(this.warnings, ...(this.banner ? [this.banner] : []));
     this.drawBossWarnings(game);
     this.drawBeams(game, dt);
 
@@ -298,16 +336,26 @@ export class Renderer {
     for (const l of this.labels.slice(game.ghosts.length)) l.visible = false;
     game.ghosts.forEach((g, i) => {
       const label = this.label(i);
-      label.visible = g.alive && g.round > 0;
+      const name = labelOf(g.round, this.met);
+      const seen = game.sees(g.x, g.y);
+      label.visible = g.alive && name !== '' && seen;
       if (!g.alive) return;
-      const from = this.prev.ghosts[i] ?? g;
+      const from = this.prev.ghosts.get(g) ?? g;
       const x = mix(from.x, g.x);
       const y = mix(from.y, g.y);
       if (g.role === 'heart') {
         this.drawHeart(g, x, y, time, game.bossStunned);
+        if (!seen) this.bars.circle(x, y, 9 + Math.sin(time / 10) * 2).fill({ color: COLOR.hurt });
         return;
       }
       const color = ghostColor(g.round);
+      if (label.text !== name) label.text = name;
+      label.tint = color;
+      label.position.set(x, y - 36);
+      if (g.npc) {
+        this.drawEnemy(g, x, y, time, seen);
+        return;
+      }
       const s = this.pools.ship.next();
       s.position.set(x, y);
       s.rotation = (g.aim / 1024) * Math.PI * 2;
@@ -316,19 +364,23 @@ export class Renderer {
       // In a boss round, the bright one is the one attacking.
       const resting = g.role === 'self' && game.boss?.move === 'turns' && game.boss.active !== g;
       s.alpha = g.dashing || g.flying ? 0.35 : resting ? 0.55 : 1;
+      if (!seen) {
+        // Only its eyes show in the dark.
+        for (const side of [-1, 1]) this.bars.circle(x + side * 6, y - 2, 3).fill({ color });
+        return;
+      }
       if (g.role === 'self' && game.bossStunned) s.rotation += Math.sin(time / 2) * 0.4;
-      label.text = String(g.round);
-      label.tint = color;
-      label.position.set(x, y - 36);
       const wide = g.role === 'shadow' ? 80 : 32;
       this.bars.rect(x - wide / 2, y - 26, wide, 4).fill({ color: COLOR.dim });
       this.bars.rect(x - wide / 2, y - 26, (wide * g.hp) / g.maxHp, 4).fill({ color });
-      if (g.guard) this.drawGuard(x, y, color);
+      // Nothing you do to an echo sticks.
+      if (g.guard || (g.role === 'double' && g.shielded)) this.drawGuard(x, y, color);
       if (g.rage > 0) this.drawRage(x, y, time, COLOR.hurt);
       this.drawBlades(g, x, y, ghostBlades, COLOR.hurt);
     });
 
     const p = game.player;
+    const ships: { x: number; y: number }[] = [];
     if (game.status !== 'dead') {
       const x = mix(this.prev.x, p.x);
       const y = mix(this.prev.y, p.y);
@@ -357,6 +409,20 @@ export class Renderer {
       if (p.guard) this.drawGuard(x, y, COLOR.player);
       if (p.rage > 0) this.drawRage(x, y, time, COLOR.core);
       this.drawBlades(p, x, y, ownBlades, COLOR.player);
+      ships.push({ x, y });
+      const { twin } = game;
+      if (twin) {
+        const from = this.prev.twin ?? twin;
+        const other = { x: mix(from.x, twin.x), y: mix(from.y, twin.y) };
+        const t = this.pools.ship.next();
+        t.position.set(other.x, other.y);
+        t.rotation = (twin.aim / 1024) * Math.PI * 2;
+        t.scale.set(0.55);
+        t.tint = TWIN_COLOR;
+        t.alpha = s.alpha;
+        this.bars.circle(other.x, other.y, 20).stroke({ width: 1.5, color: TWIN_COLOR, alpha: 0.7 });
+        ships.push(other);
+      }
       if (p.dashCooldown > 0) {
         const ready = 1 - p.dashCooldown / PLAYER.dashCooldown;
         this.bars.rect(x - 14, y + 22, 28, 3).fill({ color: COLOR.dim });
@@ -366,21 +432,68 @@ export class Renderer {
 
     for (const b of game.bullets) {
       const s = (b.blade ? this.pools.blade : b.hostile ? this.pools.ball : this.pools.streak).next();
-      const behind = (1 - alpha) * (b.hostile ? game.rate : 1);
+      const behind = (1 - alpha) * (b.hostile ? game.rate : game.ownRate);
       s.position.set(b.x - b.vx * behind, b.y - b.vy * behind);
       s.rotation = b.blade ? time / 3 : (b.aim / 1024) * Math.PI * 2;
       s.scale.set(b.blade ? 0.5 : (0.5 * b.radius) / BULLET.radius);
-      s.tint = b.blade && b.hostile ? COLOR.hurt : b.hostile ? bulletColor(b.owner) : COLOR.player;
+      s.tint = b.blade && b.hostile ? COLOR.hurt : b.hostile ? bulletColor(b.owner)
+        : b.wild ? COLOR.hurt : b.twin ? TWIN_COLOR : COLOR.player;
       // Fade at the end of the range, but keep hostile shots readable.
       s.alpha = Math.max(b.hostile ? 0.6 : 0.2, Math.min(1, (b.ticksLeft * Math.abs(BULLET.speed)) / 60));
     }
 
+    this.twists.draw(game, time, ships.length ? ships : [p], (g) => {
+      const from = this.prev.ghosts.get(g) ?? g;
+      return { x: mix(from.x, g.x), y: mix(from.y, g.y) };
+    });
     pools.forEach((pool) => pool.end());
 
     this.shake *= Math.pow(0.001, realDt);
     const amount = !this.shakes || this.calm.matches || this.shake < 0.2 ? 0 : this.shake;
     this.world.position.set((Math.random() - 0.5) * amount, (Math.random() - 0.5) * amount);
     this.app.render();
+  }
+
+  private drawEnemy(g: Ghost, x: number, y: number, time: number, seen: boolean): void {
+    const { kind, small, phase, carrying, tough } = g.npc!;
+    const look = ENEMY_LOOKS[kind];
+    const s = this.enemies[kind].next();
+    const size = g.radius / ENEMIES[small ? 'chaser' : kind].radius;
+    s.position.set(x, y);
+    s.scale.set(size / 2);
+    s.rotation = look.turns ? (g.aim / 1024) * Math.PI * 2 : 0;
+    s.tint = kind === 'lurker' ? 0xffffff : look.color;
+    s.alpha = 1;
+    if (kind === 'lurker') {
+      // Hidden: little more than a pair of eyes. It rears up before it lunges.
+      s.alpha = phase === 'roam' ? 0.7 : 1;
+      if (phase === 'aim') s.scale.set(0.5 + Math.abs(Math.sin(time / 3)) * 0.12);
+    }
+    if (kind === 'hunter') {
+      s.scale.set(0.58 + Math.sin(time / 6) * 0.03);
+      if (phase === 'stunned') {
+        s.alpha = 0.45;
+        s.rotation = Math.sin(time / 3) * 0.3;
+      }
+    }
+    if (carrying === 'core') {
+      const c = this.pools.core.next();
+      c.position.set(x, y - 24);
+      c.rotation = 0;
+      c.scale.set(0.34);
+      c.alpha = 1;
+      c.tint = COLOR.core;
+    }
+    if (!seen) return;
+    if (g.hp < g.maxHp) {
+      this.bars.rect(x - 16, y + g.radius + 10, 32, 4).fill({ color: COLOR.dim });
+      this.bars.rect(x - 16, y + g.radius + 10, (32 * g.hp) / g.maxHp, 4).fill({ color: look.color });
+    }
+    // One pip for every two steps, so you can see how tough the tougher ones are.
+    const pips = Math.min(5, Math.floor(tough / 2));
+    for (let i = 0; i < pips && !small; i++) {
+      this.bars.circle(x + (i - (pips - 1) / 2) * 7, y + g.radius + 18, 2).fill({ color: look.color });
+    }
   }
 
   /** The line a charge will take, and where scattering ghosts are headed. */
@@ -514,19 +627,19 @@ export class Renderer {
       const radius = b.radius || 46;
       if (b.kind === 'mine') {
         const armed = b.age >= UPGRADE.mines.armTicks;
-        const fading = UPGRADE.mines.life - b.age < 45;
-        const s = this.pools.mine.next();
+        const fading = !b.lasting && UPGRADE.mines.life - b.age < 45;
+        const s = (b.lasting ? this.enemies.mine : this.pools.mine).next();
         s.position.set(b.x, b.y);
         s.scale.set(0.5);
-        s.rotation = Math.PI / 4;
-        s.tint = color;
+        s.rotation = b.lasting ? 0 : Math.PI / 4;
+        s.tint = b.lasting && b.age % 40 < 8 ? 0xffffff : color;
         if (b.homes) s.rotation += b.age / 8;
         s.alpha = !armed || fading ? 0.4 : 1;
         if (b.pulls && armed) {
           const wave = 1 - (b.age % 40) / 40;
           this.warnings.circle(b.x, b.y, UPGRADE.mines.pullRadius * wave).stroke({ width: 1, color, alpha: 0.5 * (1 - wave) });
         }
-        if (hostile && armed && b.fuse === null) {
+        if (hostile && armed && b.fuse === null && game.sees(b.x, b.y)) {
           this.warnings.circle(b.x, b.y, UPGRADE.mines.trigger).stroke({ width: 1, color, alpha: 0.35 });
         }
       }
@@ -578,9 +691,9 @@ export class Renderer {
   }
 
   /** Floating text in the core colour, so it reads as progress towards the quota. */
-  private popup(x: number, y: number, message: string): void {
+  private popup(x: number, y: number, message: string, color: number = COLOR.core): void {
     const text = this.makeText(message, 30);
-    text.tint = COLOR.core;
+    text.tint = color;
     const side = text.width / 2 + 10;
     text.position.set(Math.min(ARENA.w - side, Math.max(side, x)), Math.max(y, 100));
     this.popups.push({ text, life: 1 });

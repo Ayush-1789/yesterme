@@ -1,8 +1,14 @@
 import { ARENA, BULLET, PLAYER, ROUND, ULTIMATE, UPGRADE } from '../src/config/balance';
 import type { DifficultyId } from '../src/config/difficulty';
-import { createRunLog, hashGame, recordCommand, recordRound, type RunLog } from '../src/replay/runLog';
+import type { ModeId } from '../src/config/modes';
+import { createRunLog, hashGame, recordCommand, recordRound, recordTwist, type RunLog } from '../src/replay/runLog';
 import { BTN, packCommand } from '../src/sim/command';
-import { Game } from '../src/sim/game';
+import { blocksFront } from '../src/sim/enemies';
+import { Game, type Core } from '../src/sim/game';
+import { aimAlong } from '../src/sim/math';
+import type { Twist } from '../src/sim/twist';
+import { BlackHole, Lasers, Lava, Shrink, gapAim } from '../src/sim/twistsArena';
+import { OneBullet } from '../src/sim/twistsRules';
 
 const MOVES = [
   [0, 0, 0], [1, 0, BTN.right], [-1, 0, BTN.left], [0, 1, BTN.down], [0, -1, BTN.up],
@@ -15,21 +21,54 @@ export function botCommand(game: Game): number {
   const p = game.player;
   const dist = (o: { x: number; y: number }) => Math.hypot(o.x - p.x, o.y - p.y);
   const enemies = game.ghosts.filter((g) => g.alive);
-  const targets = [...game.cores, ...enemies.filter((g) => !g.shielded && !g.dashing)];
+  const twist = <T extends Twist>(kind: new (g: Game) => T): T | undefined =>
+    game.twists.find((t): t is T => t instanceof kind);
+  const [one, lava, lasers, shrink, hole] = [twist(OneBullet), twist(Lava), twist(Lasers), twist(Shrink), twist(BlackHole)];
+  const dashes = game.twists.some((t) => t.id === 'noGuns');
+  const loose = one?.loose && !one.loose.taken ? [one.loose] : null;
+  const self = game.laws.reversed ? enemies.filter((g) => dist(g) < 600) : [];
+  const targets = loose ?? (self.length ? self : null) ?? [
+    ...game.cores.filter((c) => c.team !== 1 && game.sees(c.x, c.y)),
+    ...enemies.filter((g) => !g.shielded && !g.dashing && !blocksFront(g, aimAlong(g.x - p.x, g.y - p.y))),
+  ];
+  /** How close it wants to be. */
+  const ideal = loose ? 0 : dashes ? 95 : 210;
   const target = targets.reduce((a, b) => (dist(b) < dist(a) ? b : a), targets[0] ?? { x: 640, y: 360 });
 
   const danger = (x: number, y: number, t: number): number => {
     let cost = 0;
+    if (lava?.burns(x, y)) cost += 8;
+    if (shrink) {
+      const { x0, y0, x1, y1 } = game.field;
+      if (Math.min(x - x0, x1 - x, y - y0, y1 - y) < 30) cost += 12;
+    }
+    if (hole) {
+      const d = Math.hypot(x - hole.x, y - hole.y);
+      if (d < hole.ring + 25) cost += 14 * (1.4 - d / (hole.ring + 25));
+    }
+    for (const b of lasers?.beams ?? []) {
+      const [across, along] = b.upright ? [x, y] : [y, x];
+      const at = b.at + b.way * Math.max(0, t - b.warn) * 4;
+      if (Math.abs(across - at) < 34 && Math.abs(along - b.gap) > 60) cost += 9;
+    }
+    if (dashes) {
+      for (const c of game.cores) if (Math.hypot(x - c.x, y - c.y) < 55) cost += 9;
+    }
     const near = (ox: number, oy: number, safe: number, weight: number) => {
       const d = Math.hypot(ox - x, oy - y);
       if (d < safe) cost += weight * (1.2 - d / safe);
     };
     for (const b of game.bullets) {
-      if (b.hostile && b.ticksLeft > t) near(b.x + b.vx * t, b.y + b.vy * t, 29 + b.radius, 10);
+      if ((b.hostile || b.wild) && b.ticksLeft > t) near(b.x + b.vx * t, b.y + b.vy * t, 29 + b.radius, 10);
     }
     for (const g of enemies) {
       const at = Math.min(ROUND.ticks - 1, Math.floor(game.ghostTime + t));
-      const pos = g.role === 'ghost' ? { x: g.track!.x[at]!, y: g.track!.y[at]! } : g;
+      const pos = g.role === 'ghost' && !game.laws.backwards ? { x: g.track!.x[at]!, y: g.track!.y[at]! } : { x: g.x + g.vx * t, y: g.y + g.vy * t };
+      if (g.npc?.kind === 'sniper' && g.npc.phase === 'aim') {
+        const a = (g.aim / 1024) * Math.PI * 2;
+        const [rx, ry] = [x - g.x, y - g.y];
+        if (rx * Math.cos(a) + ry * Math.sin(a) > 0 && Math.abs(ry * Math.cos(a) - rx * Math.sin(a)) < 32) cost += 7;
+      }
       if (!g.flying) near(pos.x, pos.y, g.radius + (g.build.blades > 0 ? 105 : 45), 10);
     }
     const { boss } = game;
@@ -59,12 +98,14 @@ export function botCommand(game: Game): number {
   let best: (typeof MOVES)[number] = MOVES[0];
   let bestCost = Infinity;
   for (const move of MOVES) {
+    if (move === MOVES[0] && game.twists.some((t) => t.id === 'frozen')) continue;
     let cost = 0;
     for (const t of [3, 7, 12, 18, 25]) {
       const x = Math.min(ARENA.w - 14, Math.max(14, p.x + move[0] * PLAYER.speed * t));
       const y = Math.min(ARENA.h - 14, Math.max(14, p.y + move[1] * PLAYER.speed * t));
       cost += danger(x, y, t) * (30 / (t + 8));
-      if (t === 25) cost += Math.abs(Math.hypot(target.x - x, target.y - y) - 210) / 90;
+      if (game.twin) cost += danger(ARENA.w - x, y, t) * (30 / (t + 8));
+      if (t === 25) cost += Math.abs(Math.hypot(target.x - x, target.y - y) - ideal) / (loose ? 25 : 90);
     }
     if (cost < bestCost) {
       bestCost = cost;
@@ -74,8 +115,21 @@ export function botCommand(game: Game): number {
 
   let buttons: number = best[2];
   if (bestCost > 22 && p.invuln === 0) buttons |= BTN.dash;
+  // Nobody can run from a beam for long: go through it.
+  for (const b of lasers?.beams ?? []) {
+    const [across, along] = b.upright ? [p.x, p.y] : [p.y, p.x];
+    const ahead = (across - b.at) * b.way;
+    if (b.warn > 4 || ahead < 0 || ahead > 60 || Math.abs(along - b.gap) < 80 || p.dashCooldown > 1) continue;
+    buttons = BTN.dash | (b.upright ? (b.way > 0 ? BTN.left : BTN.right) : b.way > 0 ? BTN.up : BTN.down);
+  }
   if (dist(target) < BULLET.range) buttons |= BTN.fire;
   if (enemies.some((g) => !g.shielded && dist(g) < ULTIMATE.radius)) buttons |= BTN.ultimate;
+  if (dashes) {
+    const core = game.cores.includes(target as Core) ? (target as Core) : null;
+    const side = aimAlong(p.x - target.x, p.y - target.y);
+    const open = !core || Math.abs(((side - gapAim(core, game.tick + 6) + 1536) & 1023) - 512) < 130;
+    if (dist(target) > 140 || !open) buttons &= ~BTN.fire;
+  }
   const aim = Math.round((Math.atan2(target.y - p.y, target.x - p.x) / (Math.PI * 2)) * 1024);
   return packCommand(buttons, aim);
 }
@@ -89,10 +143,19 @@ export interface BotRun {
 }
 
 /** Plays a whole run and banks after bankAfter, if it lives that long. */
-export function playBot(seed: number, bankAfter = 12, hash = true, difficulty: DifficultyId = 'medium'): BotRun {
-  const run: BotRun = { game: new Game(seed, difficulty), log: createRunLog(seed, difficulty), hashes: [], notes: [] };
+export function playBot(
+  seed: number, bankAfter = 12, hash = true, difficulty: DifficultyId = 'medium', mode: ModeId = 'classic',
+): BotRun {
+  const run: BotRun = {
+    game: new Game(seed, difficulty, mode), log: createRunLog(seed, difficulty, mode), hashes: [], notes: [],
+  };
   const { game, log } = run;
   for (;;) {
+    if (game.status === 'choosing') {
+      const choice = seed % game.twistOffers.length;
+      game.chooseTwist(choice);
+      recordTwist(log, choice);
+    }
     while (game.status === 'playing') {
       const cmd = botCommand(game);
       recordCommand(log, cmd);
@@ -102,7 +165,8 @@ export function playBot(seed: number, bankAfter = 12, hash = true, difficulty: D
     const result = game.boss
       ? `${game.boss.defeated ? 'beat' : 'missed'} in ${Math.round(game.tick / 60)}s`
       : `${game.progress}/${game.quota}`;
-    run.notes.push(`r${game.round} ${result} h${game.player.hearts} c${game.charge}`);
+    const twists = game.twists.map((t) => t.id).join('+');
+    run.notes.push(`r${game.round} ${twists} ${result} h${game.player.hearts} c${game.charge}`);
     if (game.status !== 'roundOver') return run;
     if (game.round >= bankAfter) {
       game.bank();

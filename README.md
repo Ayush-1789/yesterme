@@ -19,12 +19,42 @@ finish you off.
   8 combos, such as Railgun or Boomerang. From then on your ghosts have it all too.
 - **Bank or risk.** Bank your score and leave, or play on. If you die, you keep a quarter.
 - **Beat the bosses.** In rounds 5 and 10 your ghosts fight as one. In round 10, breaking one
-  teleports you to where it was. After that, it's endless.
+  teleports you to where it was. Beat that one and you have won.
 - **Choose a difficulty.** Easy, Medium or Hard: how fast ghost bullets fly, how big the quotas
   are, how long you get for a boss, and how much you score.
-- **Challenge a friend.** The link on the end screen gives them the same difficulty, the same cores to start with,
-  the same first upgrades on offer, and your score to beat.
+- **Challenge a friend.** The link on the end screen gives them the same mode and difficulty, the same cores to
+  start with, the same first upgrades on offer, and your score to beat.
 - **Play the daily challenge.** One run a day, the same for everyone, with as many tries as you like.
+
+## Three modes
+
+| | Who you fight | How it ends |
+|---|---|---|
+| **Classic** | Ghosts of your own past rounds, with bosses in rounds 5 and 10 | Beat the round 10 boss |
+| **Twist** | A new rule every round, and computer-controlled enemies. Your own ghosts are back in rounds 3, 6 and 9 | Beat the round 10 boss |
+| **Endless** | Enemies that get tougher every round, and a boss made of you every five | When you die or bank |
+
+You keep a best score for each mode and difficulty. The daily challenge is always Classic.
+
+In **Twist** you choose one of two rules before each round, and the harder one pays more. In
+rounds 5 and 10 you get two at once. There are 17, and none comes back in the same run:
+
+- **The arena:** Blackout, Shrinking arena, Laser grid, Lava floor, Black hole, Double bounce
+- **Your ship:** One bullet, Frozen time, Hot core, No guns, Twins, Hunted
+- **Your ghosts:** Mirror, Rewind, Swap, Echo, Role reversal
+
+Each enemy has its own shape and colour, and its bullets match:
+
+| Enemy | Looks like | What it does |
+|---|---|---|
+| Chaser | Red arrowhead | Runs straight at you |
+| Sniper | Purple diamond with a crosshair | Aims from far away, then fires one fast shot |
+| Splitter | Green double circle | Breaks into two small Chasers |
+| Thief | Orange hook | Steals cores. Kill it to get them back |
+| Shielder | Blue hexagon with a bright shield | Blocks shots from the front |
+| Lurker | Black with white eyes | Hides, then lunges when you get near |
+| Mine | Blinking spiked ball | Explodes when you get near |
+| Hunter | White skull | Can't be killed. A mine stuns it |
 
 ## Controls
 
@@ -66,7 +96,7 @@ can therefore be stored as a seed and a list of inputs, and replayed exactly.
 
 | Folder | What is in it |
 |---|---|
-| `src/config` | Every gameplay number, the difficulties, and the lists of upgrades and combos |
+| `src/config` | Every gameplay number, and the lists of modes, difficulties, enemies, twists, upgrades and combos |
 | `src/sim` | The rules. Knows nothing about screens, sound or input |
 | `src/replay` | Recording and replaying runs |
 | `src/render`, `src/audio`, `src/ui`, `src/input` | Drawing, sound, menus and controls |

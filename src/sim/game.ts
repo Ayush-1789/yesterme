@@ -1,9 +1,14 @@
 import {
   ARENA, BOSS, BULLET, COMBO, CORE, GHOST, NEAR_MISS_MARGIN, PLAYER, PUSH, ROUND, SCORE, SWAP, ULTIMATE,
   UPGRADE,
-  isBossRound, type BossMove,
+  type BossMove,
 } from '../config/balance';
 import { DIFFICULTIES, bossTicksOn, quotaOn, type Difficulty, type DifficultyId } from '../config/difficulty';
+import { BRAIN } from '../config/enemies';
+import { MODES, endlessCrowd, type Crowd, type Mode, type ModeId } from '../config/modes';
+import {
+  TWIST, isGhostRound, offerTwists, payOf, twistCrowd, twistOf, type TwistId, type TwistPick,
+} from '../config/twists';
 import { MAX_LEVEL, UPGRADES, levelOf, type UpgradeId } from '../config/upgrades';
 import {
   TRACK_BEAM, TRACK_DASHING, TRACK_DASH_END, TRACK_DASH_START, TRACK_FIRED, TRACK_STORM, TRACK_ULTIMATE,
@@ -12,8 +17,13 @@ import {
 import { buildOf, type Build } from './build';
 import { BTN, commandAim } from './command';
 import {
+  beginCrowd, blocksFront, enemyKilled, stepEnemies, stunHunters, type Arrival, type Npc,
+} from './enemies';
+import {
   AIM_STEPS, Rng, aimAlong, clamp, cosAim, dist2, sinAim, streamSeed, touching, turnAim,
 } from './math';
+import type { Twist } from './twist';
+import { createTwist } from './twists';
 
 /** What you and your ghosts have in common: enough for the upgrades to work on either. */
 export interface Ship {
@@ -69,9 +79,11 @@ export interface Player extends Ship {
  * become selves that circle a shared heart instead.
  */
 export interface Ghost extends Ship {
-  role: 'ghost' | 'self' | 'heart' | 'shadow';
-  /** Round it was recorded in. 0 for the heart and -1 for the shadow. */
+  /** 'npc' is flown by the computer, and 'double' by a twist. */
+  role: 'ghost' | 'self' | 'heart' | 'shadow' | 'npc' | 'double';
+  /** Round it was recorded in. 0 for the heart, and below 0 one of OWNER in enemies.ts. */
   round: number;
+  npc: Npc | null;
   track: Track | null;
   radius: number;
   maxHp: number;
@@ -91,6 +103,9 @@ export interface Ghost extends Ship {
   offY: number;
   pushX: number;
   pushY: number;
+  /** How it moved in the last tick, for aiming ahead of it. */
+  vx: number;
+  vy: number;
 }
 
 export interface Bullet {
@@ -119,6 +134,12 @@ export interface Bullet {
   homeY: number;
   /** A hurled blade, for Buzzsaw. */
   blade: boolean;
+  /** Times the usual speed. */
+  pace: number;
+  /** One of yours that can hit you too, for Double bounce. */
+  wild: boolean;
+  /** Fired by your twin. */
+  twin: boolean;
   /** Piercing bullets remember their targets, so each is hit once. Null: does not pierce. */
   pierced: (Ghost | Core)[] | null;
   /** Hostile bullets only: closed in on you, then passed without hitting. */
@@ -131,6 +152,8 @@ export interface Core {
   hp: number;
   bornTick: number;
   bladeReady: number;
+  /** With Twins: 0 is for you to smash and 1 for your twin. */
+  team?: 0 | 1;
 }
 
 /** A mine, or something that happens after a warning. Storms and saws let bullets fly. */
@@ -153,6 +176,8 @@ export interface Bomb {
   fuse: number | null;
   /** What the fuse started at. */
   fuseFrom: number;
+  /** Part of the arena: it waits for as long as it takes. */
+  lasting: boolean;
 }
 
 /** A Railgun beam on its way: ghosts show the line before it fires. */
@@ -200,9 +225,26 @@ export interface Boss {
 
 /** What last cost you a heart. Owner is a ghost's round, 0 for the heart, -1 for the shadow. */
 export interface Hurt {
-  how: 'bullet' | 'touch' | 'blade' | 'time' | 'beam' | Bomb['kind'];
+  how: 'bullet' | 'touch' | 'blade' | 'time' | 'beam' | Bomb['kind']
+    | 'walls' | 'laser' | 'lava' | 'hole' | 'spikes' | 'hotCore' | 'own' | 'rival';
   owner: number;
 }
+
+/** What twists change for a round. Each round starts from these again. */
+const LAWS = {
+  /** Times the speed of everything shot at you. */
+  hostilePace: 1,
+  /** Every bullet bounces this often, slows down, and then hits you whoever fired it. */
+  bounces: 0,
+  /** Killing a ghost puts you where it was. */
+  swaps: false,
+  /** Ghosts fly their recordings backwards. */
+  backwards: false,
+  /** The quota is not yours to meet but your rival's, and you must prevent it. */
+  reversed: false,
+  /** Owner of the bullets that smash cores before you can. 0: nobody. */
+  rival: 0,
+};
 
 /** Totals for the end screen. Nothing in the rules depends on them. */
 export interface Stats {
@@ -214,8 +256,11 @@ export interface Stats {
   roundScores: number[];
 }
 
-/** roundOver waits for nextRound() or bank(). The last two end the run. */
-export type Status = 'playing' | 'roundOver' | 'dead' | 'banked';
+/**
+ * roundOver waits for nextRound() or bank(), and choosing for chooseTwist(). The last two
+ * end the run.
+ */
+export type Status = 'choosing' | 'playing' | 'roundOver' | 'dead' | 'banked';
 
 /** Things that happened during the last step, for effects and sound. */
 export type GameEvent =
@@ -225,11 +270,20 @@ export type GameEvent =
   /** You took the place of a ghost you broke. */
   | { type: 'swap'; x: number; y: number; fromX: number; fromY: number }
   /** For the shield, round 0 is you. */
-  | { type: 'ghostHit' | 'ghostKilled' | 'shieldBroken' | 'shieldBack'; x: number; y: number; round: number }
+  | { type: 'ghostKilled'; x: number; y: number; round: number; worth: number }
+  | { type: 'arrived' | 'ghostHit' | 'shieldBroken' | 'shieldBack'; x: number; y: number; round: number }
   | {
       type: 'dash' | 'bounce' | 'mineDropped' | 'mineTriggered' | 'coreHit' | 'coreSmashed'
         | 'playerHit' | 'nearMiss' | 'blocked' | 'ultimate' | 'bossExposed' | 'bossKilled'
-        | 'bossRam' | 'bossStunned' | 'shadowRises' | 'charging';
+        | 'bossRam' | 'bossStunned' | 'shadowRises' | 'charging'
+        /** A Thief took a core, or got away with it. */
+        | 'grabbed' | 'stolen'
+        /** A core is gone and nobody gets it, or your rival does. */
+        | 'coreLost' | 'coreTaken'
+        /** The Hunter ran into a mine. */
+        | 'stunned'
+        /** You have your bullet or your hot core back. */
+        | 'caught';
       x: number;
       y: number;
     }
@@ -244,9 +298,19 @@ const SPAWNS: ReadonlyArray<readonly [number, number]> = [
 ];
 
 /** Purposes for streamSeed. */
-const STREAM = { round: 1, offers: 2 } as const;
+const STREAM = { round: 1, offers: 2, twists: 3, crowd: 4 } as const;
 
 const PLAIN = buildOf([]);
+
+/** In Twist mode, at most this many of your ghosts at once. */
+const TWIST_GHOSTS = 6;
+
+/** Backwards, a dash ends where it began. Its bullets are up to the Rewind twist. */
+const rewound = (flags: number): number =>
+  (flags & ~(TRACK_FIRED | TRACK_BEAM | TRACK_STORM | TRACK_DASH_START | TRACK_DASH_END))
+  | (flags & TRACK_DASH_START ? TRACK_DASH_END : 0) | (flags & TRACK_DASH_END ? TRACK_DASH_START : 0);
+
+const smashes = (twin: boolean, c: Core): boolean => c.team === undefined || (c.team === 1) === twin;
 
 /** Which way each shot's recoil throws your aim. Uneven, so you cannot just lean against it. */
 const SWAY = [1, -1, -0.6, 1, 0.5, -1, 0.8, -0.7] as const;
@@ -298,19 +362,53 @@ export class Game {
   protected recording!: Track;
   private unleashing = false;
   readonly difficulty: Difficulty;
+  readonly mode: Mode;
 
-  constructor(readonly seed: number, difficulty: DifficultyId = 'medium') {
+  /** Twist mode: the choices for this round, while choosing, and everything chosen so far. */
+  twistOffers: TwistPick[] = [];
+  usedTwists: TwistId[] = [];
+  /** The rules that hold this round. */
+  twists: Twist[] = [];
+  laws = { ...LAWS };
+  /** Where everything has to stay. Smaller than the arena if walls close in. */
+  field: { x0: number; y0: number; x1: number; y1: number } = { x0: 0, y0: 0, x1: ARENA.w, y1: ARENA.h };
+  /** Your mirrored second ship, with Twins. */
+  twin: Ship | null = null;
+  /** Speed of what is yours: 1, or 0 while time is frozen. */
+  ownRate = 1;
+  /** You moved by dashing this tick. */
+  dashed = false;
+  /** How much you have angered the Hunter. */
+  hunted = 0;
+  /** Who turns up this round, who is about to, and ticks until the next. */
+  crowd: Crowd | null = null;
+  arrivals: Arrival[] = [];
+  nextArrival = 0;
+  private fitted = new Map<Build, Build>();
+
+  constructor(readonly seed: number, difficulty: DifficultyId = 'medium', mode: ModeId = 'classic') {
     this.difficulty = DIFFICULTIES[difficulty];
+    this.mode = MODES[mode];
     this.player = {
       ...newShip(PLAIN), hearts: PLAYER.hearts, fireCooldown: 0, dashTicks: 0, dashCooldown: 0,
       dashX: 0, dashY: 0, invuln: 0, pushX: 0, pushY: 0, sway: 0, shots: 0, heat: 0, stormIn: 0,
       haste: 0, upgrades: [],
     };
-    this.beginRound();
+    this.openRound();
   }
 
   get quota(): number {
-    return quotaOn(this.difficulty, this.round);
+    if (this.laws.reversed) {
+      // It is the other way around here, so a higher one makes it easier.
+      return Math.round((TWIST.reversal.quotas[this.round] ?? 14) / this.difficulty.quotaScale);
+    }
+    const share = this.twists.reduce((q, t) => q * (twistOf(t.id).quota ?? 1), 1);
+    return quotaOn(this.difficulty, this.round, this.mode, share);
+  }
+
+  /** The quota of an ordinary round, before any twist changes it. */
+  quotaOf(round: number): number {
+    return quotaOn(this.difficulty, round, this.mode);
   }
 
   get roundTicks(): number {
@@ -325,7 +423,74 @@ export class Game {
   }
 
   get multiplier(): number {
-    return 1 + (this.round - 1) * SCORE.multiplierPerRound;
+    return this.multiplierOf(this.round) * payOf(this.twists.map((t) => t.id));
+  }
+
+  /** Without what a twist pays on top. */
+  multiplierOf(round: number): number {
+    return 1 + (round - 1) * SCORE.multiplierPerRound;
+  }
+
+  /** Endless: who comes in a round. Known in advance, so you can see what you are risking. */
+  crowdOf(round: number): Crowd | null {
+    if (this.mode.id !== 'endless' || this.mode.isBoss(round)) return null;
+    const rng = new Rng(streamSeed(this.seed, round, STREAM.crowd));
+    return this.fewer(endlessCrowd(round, () => rng.next()));
+  }
+
+  private fewer(crowd: Crowd): Crowd {
+    return { ...crowd, size: Math.max(2, crowd.size - this.difficulty.fewerEnemies) };
+  }
+
+  /** Everything of yours that can be hit. */
+  get bodies(): { x: number; y: number }[] {
+    return this.twin ? [this.player, this.twin] : [this.player];
+  }
+
+  nearestBody(x: number, y: number): { x: number; y: number } {
+    const { player: p, twin } = this;
+    return twin && dist2(x, y, twin.x, twin.y) < dist2(x, y, p.x, p.y) ? twin : p;
+  }
+
+  avoids(x: number, y: number): boolean {
+    return this.twists.some((t) => t.avoids(x, y));
+  }
+
+  /** Whether you can see that far. */
+  sees(x: number, y: number): boolean {
+    return this.twists.every((t) => t.sees(x, y));
+  }
+
+  loot(): { x: number; y: number } | null {
+    for (const t of this.twists) {
+      const loot = t.loot();
+      if (loot) return loot;
+    }
+    return null;
+  }
+
+  carried(g: Ghost): void {
+    for (const t of this.twists) t.carried(g);
+  }
+
+  /** A Thief no longer has what it was carrying. */
+  lost(g: Ghost): void {
+    for (const t of this.twists) t.lost(g);
+    if (g.npc?.carrying === 'core') this.spawnCore();
+  }
+
+  addTwin(): void {
+    this.twin = newShip(this.player.build);
+    this.mirrorTwin();
+  }
+
+  mirrorTwin(): void {
+    const { twin, player: p } = this;
+    if (!twin) return;
+    twin.x = ARENA.w - p.x;
+    twin.y = p.y;
+    twin.aim = (AIM_STEPS / 2 - p.aim) & (AIM_STEPS - 1);
+    twin.build = p.build;
   }
 
   /** What the score is worth if the run stands as it is now. */
@@ -353,7 +518,27 @@ export class Game {
       if (pick === 'glass' && first) this.player.hearts -= UPGRADE.glass.heartCost;
     }
     this.round++;
-    this.beginRound();
+    this.openRound();
+  }
+
+  /** Twist mode: play this round with one of twistOffers. */
+  chooseTwist(choice: number): void {
+    const pick = this.twistOffers[choice];
+    if (this.status !== 'choosing' || !pick) throw new Error(`Cannot choose twist ${choice} while ${this.status}`);
+    this.usedTwists.push(...pick);
+    this.twistOffers = [];
+    this.beginRound(pick);
+  }
+
+  private openRound(): void {
+    if (this.mode.id !== 'twist') {
+      this.beginRound();
+      return;
+    }
+    const rng = new Rng(streamSeed(this.seed, this.round, STREAM.twists));
+    this.twistOffers = offerTwists(this.round, this.usedTwists, () => rng.next());
+    this.offers = [];
+    this.status = 'choosing';
   }
 
   /** End the run and keep the whole score. */
@@ -370,6 +555,10 @@ export class Game {
     if (this.slowCooldown > 0) this.slowCooldown--;
     this.rate = this.slowTicks > 0 ? UPGRADE.bulletTime.rate : 1;
     if (this.slowTicks > 0) this.slowTicks--;
+    this.ownRate = this.twists.some((t) => t.stops(cmd)) ? 0 : 1;
+    this.rate *= this.ownRate;
+    // Your ghosts stay in the list, but there is no end to the others.
+    this.ghosts = this.ghosts.filter((g) => g.alive || (g.role !== 'npc' && g.role !== 'double'));
 
     if (this.boss?.defeated) {
       // Nothing can take the win away during the outro.
@@ -384,10 +573,12 @@ export class Game {
     for (const g of this.ghosts) if (g.alive) this.recover(g, g.round, this.rate);
     if (this.boss) this.stepBoss(this.boss);
     else this.stepGhosts();
+    stepEnemies(this);
     this.stepBombs();
     this.stepBeams();
     this.stepBullets();
     this.stepBlades();
+    if (!this.boss?.defeated) for (const t of this.twists) t.step();
     this.checkContact();
     if (this.player.hearts <= 0) {
       this.status = 'dead';
@@ -395,10 +586,11 @@ export class Game {
     }
     this.tick++;
     const outroOver = this.boss?.defeated && this.boss.outro <= 0;
-    if (outroOver || this.tick >= this.roundTicks) this.endRound();
+    const outrun = this.laws.reversed && this.progress >= this.quota;
+    if (outroOver || outrun || this.tick >= this.roundTicks) this.endRound();
   }
 
-  private beginRound(): void {
+  private beginRound(twists: TwistPick = []): void {
     this.rng = new Rng(streamSeed(this.seed, this.round, STREAM.round));
     this.tick = 0;
     this.ghostTime = 0;
@@ -413,27 +605,66 @@ export class Game {
     this.bombs = [];
     this.beams = [];
     this.events = [];
-    if (isBossRound(this.round)) {
+    this.laws = { ...LAWS, swaps: this.mode.id === 'classic' && this.round === SWAP.round };
+    this.field = { x0: 0, y0: 0, x1: ARENA.w, y1: ARENA.h };
+    this.twin = null;
+    this.ownRate = 1;
+    this.dashed = false;
+    this.hunted = 0;
+    this.fitted.clear();
+    this.cores = [];
+    this.twists = twists.map((id) => createTwist(id, this));
+    if (this.mode.isBoss(this.round)) {
       const longest = bossTicksOn(this.difficulty, this.tracks.length) + BOSS.shadow.extraTicks;
       this.recording = createTrack(this.round, longest, this.player.upgrades);
       this.formBoss();
     } else {
       this.recording = createTrack(this.round, ROUND.ticks, this.player.upgrades);
       this.boss = null;
-      this.ghosts = this.tracks.map((t) => this.createGhost('ghost', t, GHOST.radius, GHOST.hp));
+      this.ghosts = this.pastSelves().map((t) => this.createGhost('ghost', t, GHOST.radius, GHOST.hp));
     }
+    for (const t of this.twists) t.begin();
 
     const [x, y] = this.safestSpawn();
-    Object.assign(this.player, newShip(buildOf(this.player.upgrades)), {
+    Object.assign(this.player, newShip(this.fit(buildOf(this.player.upgrades))), {
       x, y, fireCooldown: 0, dashTicks: 0, dashCooldown: 0, invuln: PLAYER.startInvulnTicks,
       pushX: 0, pushY: 0, sway: 0, shots: 0, heat: 0, stormIn: COMBO.storm.every, haste: 0,
     });
+    this.mirrorTwin();
 
-    this.cores = [];
+    this.crowd = this.mode.id === 'twist'
+      ? this.twistedCrowd(twists)
+      : this.crowdOf(this.round);
+    beginCrowd(this);
     if (!this.boss) for (let i = 0; i < CORE.onScreen; i++) this.spawnCore();
   }
 
-  protected createGhost(role: Ghost['role'], track: Track | null, radius: number, hp: number): Ghost {
+  /** The recordings that fly this round. In Classic that is all of them. */
+  private pastSelves(): Track[] {
+    if (this.mode.id === 'classic') return this.tracks;
+    return this.mode.id === 'twist' && isGhostRound(this.round) ? this.tracks.slice(-TWIST_GHOSTS) : [];
+  }
+
+  private twistedCrowd(twists: TwistPick): Crowd | null {
+    if (isGhostRound(this.round)) return null;
+    const crowd = this.fewer(twistCrowd(this.round, twists));
+    if (!this.boss) return crowd;
+    // The boss is company enough, but nobody can be hunted without a Hunter.
+    return crowd.kinds.hunter ? { ...crowd, kinds: { hunter: 1 }, size: 1 } : null;
+  }
+
+  /** A build as this round's twists allow it. */
+  private fit(build: Build): Build {
+    if (this.twists.length === 0) return build;
+    let fitted = this.fitted.get(build);
+    if (!fitted) {
+      fitted = this.twists.reduce((b, t) => t.adjust(b), build);
+      this.fitted.set(build, fitted);
+    }
+    return fitted;
+  }
+
+  createGhost(role: Ghost['role'], track: Track | null, radius: number, hp: number): Ghost {
     return {
       ...newShip(buildOf(track?.upgrades ?? [])),
       role,
@@ -455,6 +686,9 @@ export class Game {
       offY: 0,
       pushX: 0,
       pushY: 0,
+      vx: 0,
+      vy: 0,
+      npc: null,
     };
   }
 
@@ -496,26 +730,31 @@ export class Game {
   protected endRound(): void {
     if (!this.boss) {
       this.tracks.push(this.recording);
-      if (this.tracks.length > this.difficulty.maxGhosts) this.tracks.shift();
+      if (this.tracks.length > Math.min(this.mode.keeps, this.difficulty.maxGhosts)) this.tracks.shift();
     }
-    const met = this.boss ? this.boss.defeated : this.progress >= this.quota;
+    const reached = this.progress >= this.quota;
+    const met = this.boss ? this.boss.defeated : reached !== this.laws.reversed;
     this.met = met;
     if (!met) {
       this.player.hearts--;
-      this.lastHurt = { how: 'time', owner: 0 };
+      this.lastHurt = this.laws.reversed ? { how: 'rival', owner: this.laws.rival } : { how: 'time', owner: 0 };
       this.events.push({ type: 'quotaMissed' });
     }
     if (this.player.hearts <= 0) {
       this.status = 'dead';
       return;
     }
+    if (this.boss && met) this.player.hearts = Math.min(PLAYER.hearts, this.player.hearts + 1);
+    if (this.round === this.mode.final) {
+      // Nothing left to risk it for, so whoever gets here keeps the score.
+      this.won = met;
+      this.status = 'banked';
+      return;
+    }
     this.status = 'roundOver';
     if (!met) return;
-    if (this.boss) {
-      this.mustErase = this.tracks.length > 0;
-      this.player.hearts = Math.min(PLAYER.hearts, this.player.hearts + 1);
-      if (this.round === ROUND.final) this.won = true;
-    }
+    // In Endless the next boss is made of the next rounds, so there is nobody to erase.
+    if (this.boss) this.mustErase = this.mode.id !== 'endless' && this.tracks.length > 0;
     this.offers = this.drawOffers();
   }
 
@@ -543,14 +782,15 @@ export class Game {
   }
 
   /** The spawn point whose nearest ghost is farthest away. */
-  protected safestSpawn(): [number, number] {
+  safestSpawn(from: { x: number; y: number }[] = []): [number, number] {
     let best: [number, number] = [ARENA.w / 2, ARENA.h / 2];
     let bestDist = -1;
     for (const [fx, fy] of SPAWNS) {
       const x = fx * ARENA.w;
       const y = fy * ARENA.h;
       let nearest = ARENA.w * ARENA.w * 4;
-      for (const g of this.ghosts) nearest = Math.min(nearest, dist2(x, y, g.x, g.y));
+      for (const g of [...this.ghosts, ...from]) nearest = Math.min(nearest, dist2(x, y, g.x, g.y));
+      if (this.avoids(x, y)) nearest = 0;
       if (nearest > bestDist) {
         bestDist = nearest;
         best = [x, y];
@@ -559,13 +799,15 @@ export class Game {
     return best;
   }
 
-  protected spawnCore(): void {
+  spawnCore(): void {
     const m = CORE.wallMargin;
+    const { x0, y0, x1, y1 } = this.field;
     let x = 0;
     let y = 0;
     for (let attempt = 0; attempt < 24; attempt++) {
-      x = this.rng.range(m, ARENA.w - m);
-      y = this.rng.range(m, ARENA.h - m);
+      let spot: [number, number] | null = null;
+      for (const t of this.twists) spot ??= t.coreSpot();
+      [x, y] = spot ?? [this.rng.range(x0 + m, x1 - m), this.rng.range(y0 + m, y1 - m)];
       const farFromPlayer =
         dist2(x, y, this.player.x, this.player.y) >= CORE.minPlayerDist * CORE.minPlayerDist;
       const farFromCores = this.cores.every(
@@ -573,22 +815,40 @@ export class Game {
       );
       if (farFromPlayer && farFromCores) break;
     }
-    this.cores.push({ x, y, hp: CORE.hp, bornTick: this.tick, bladeReady: 0 });
+    const core: Core = { x, y, hp: CORE.hp, bornTick: this.tick, bladeReady: 0 };
+    this.cores.push(core);
+    for (const t of this.twists) t.dress(core);
   }
 
-  private stepPlayer(cmd: number): void {
+  private removeCore(c: Core, type: 'coreLost' | 'coreTaken'): void {
+    if (!this.cores.includes(c)) return;
+    this.cores = this.cores.filter((o) => o !== c);
+    this.events.push({ type, x: c.x, y: c.y });
+    if (!this.boss) this.spawnCore();
+  }
+
+  /** Destroyed, and nobody gets it. */
+  loseCore(c: Core): void {
+    this.removeCore(c, 'coreLost');
+  }
+
+  private stepPlayer(pressed: number): void {
+    const cmd = this.twists.reduce((c, t) => t.control(c), pressed);
     const p = this.player;
-    p.build = buildOf(p.upgrades);
+    p.build = this.fit(buildOf(p.upgrades));
     const { build } = p;
-    this.recover(p, 0, 1);
+    const frozen = this.ownRate === 0;
+    this.recover(p, 0, this.ownRate);
     p.aim = (commandAim(cmd) + Math.round(p.sway)) & (AIM_STEPS - 1);
     p.sway *= UPGRADE.heavy.swayKept;
-    // Can end up between -1 and 0: the next shot is then due that much sooner.
-    p.fireCooldown = p.fireCooldown > 0 ? p.fireCooldown - 1 : 0;
-    if (p.stormIn > 0) p.stormIn--;
-    if (p.haste > 0) p.haste--;
-    if (p.dashCooldown > 0) p.dashCooldown--;
-    if (p.invuln > 0) p.invuln--;
+    if (!frozen) {
+      // Can end up between -1 and 0: the next shot is then due that much sooner.
+      p.fireCooldown = p.fireCooldown > 0 ? p.fireCooldown - 1 : 0;
+      if (p.stormIn > 0) p.stormIn--;
+      if (p.haste > 0) p.haste--;
+      if (p.dashCooldown > 0) p.dashCooldown--;
+      if (p.invuln > 0) p.invuln--;
+    }
 
     let mx = (cmd & BTN.right ? 1 : 0) - (cmd & BTN.left ? 1 : 0);
     let my = (cmd & BTN.down ? 1 : 0) - (cmd & BTN.up ? 1 : 0);
@@ -608,6 +868,7 @@ export class Game {
     }
 
     const dashing = p.dashTicks > 0;
+    this.dashed = dashing;
     if (dashing) {
       p.dashTicks--;
       p.x += p.dashX * PLAYER.dashSpeed;
@@ -621,8 +882,11 @@ export class Game {
     }
     p.pushX *= 1 - PUSH.slows;
     p.pushY *= 1 - PUSH.slows;
+    for (const t of this.twists) t.drag(p);
+    // Closing walls check for themselves: running into them has to hurt.
     p.x = clamp(p.x, PLAYER.radius, ARENA.w - PLAYER.radius);
     p.y = clamp(p.y, PLAYER.radius, ARENA.h - PLAYER.radius);
+    this.mirrorTwin();
 
     const firing = (cmd & BTN.fire) !== 0;
     p.heat = firing ? p.heat + 1 : 0;
@@ -648,6 +912,7 @@ export class Game {
       (dashStarts ? TRACK_DASH_START : 0) |
       (dashing && p.dashTicks === 0 ? TRACK_DASH_END : 0);
     this.act(flags, p, 0);
+    if (this.twin) this.act(flags & ~TRACK_ULTIMATE, this.twin, 0);
     if (shoots && build.recoils) {
       p.pushX -= cosAim(p.aim) * UPGRADE.heavy.kick;
       p.pushY -= sinAim(p.aim) * UPGRADE.heavy.kick;
@@ -664,17 +929,23 @@ export class Game {
   private stepGhosts(): void {
     const now = Math.floor(this.ghostTime);
     const part = this.ghostTime - now;
-    const next = Math.min(now + 1, ROUND.ticks - 1);
+    const last = ROUND.ticks - 1;
+    const { backwards } = this.laws;
+    const at = backwards ? last - now : now;
+    const next = backwards ? Math.max(at - 1, 0) : Math.min(at + 1, last);
     // In bullet time several steps can land on one recorded tick: act on it once.
     const fresh = now !== this.lastTrackTick;
     for (const g of this.ghosts) {
       const t = g.track;
       if (!g.alive || !t) continue;
-      const flags = t.flags[now]!;
+      const flags = backwards ? rewound(t.flags[at]!) : t.flags[at]!;
       this.drift(g);
-      g.x = clamp(t.x[now]! + (t.x[next]! - t.x[now]!) * part + g.offX, g.radius, ARENA.w - g.radius);
-      g.y = clamp(t.y[now]! + (t.y[next]! - t.y[now]!) * part + g.offY, g.radius, ARENA.h - g.radius);
-      g.aim = t.aim[now]!;
+      const { x, y } = g;
+      g.x = clamp(t.x[at]! + (t.x[next]! - t.x[at]!) * part + g.offX, g.radius, ARENA.w - g.radius);
+      g.y = clamp(t.y[at]! + (t.y[next]! - t.y[at]!) * part + g.offY, g.radius, ARENA.h - g.radius);
+      g.vx = g.x - x;
+      g.vy = g.y - y;
+      g.aim = t.aim[at]!;
       g.dashing = (flags & TRACK_DASHING) !== 0;
       if (fresh) this.act(flags, g, t.round);
     }
@@ -693,7 +964,7 @@ export class Game {
 
   /** Bosses are too heavy to push. */
   private push(o: Ghost | Player, aim: number, speed: number): void {
-    if ('role' in o && o.role !== 'ghost') return;
+    if ('role' in o && (this.boss || o.shielded)) return;
     o.pushX += cosAim(aim) * speed;
     o.pushY += sinAim(aim) * speed;
   }
@@ -770,13 +1041,15 @@ export class Game {
   }
 
   private aimAtPlayer(from: { x: number; y: number }): number {
-    return aimAlong(this.player.x - from.x, this.player.y - from.y);
+    const you = this.nearestBody(from.x, from.y);
+    return aimAlong(you.x - from.x, you.y - from.y);
   }
 
   private glide(g: Ghost, goalX: number, goalY: number, perTick: number): void {
     const m = BOSS.wallMargin;
-    const x = clamp(goalX, m, ARENA.w - m);
-    const y = clamp(goalY, m, ARENA.h - m);
+    const { x0, y0, x1, y1 } = this.field;
+    const x = clamp(goalX, x0 + m, x1 - m);
+    const y = clamp(goalY, y0 + m, y1 - m);
     const speed = perTick * this.rate;
     if (dist2(g.x, g.y, x, y) <= speed * speed * 4) return;
     const a = aimAlong(x - g.x, y - g.y);
@@ -885,8 +1158,9 @@ export class Game {
     if (since === warn) this.events.push({ type: 'bossRam', x: heart.x, y: heart.y });
     const x = heart.x + cosAim(boss.chargeAim) * speed * this.rate;
     const y = heart.y + sinAim(boss.chargeAim) * speed * this.rate;
-    heart.x = clamp(x, m, ARENA.w - m);
-    heart.y = clamp(y, m, ARENA.h - m);
+    const { x0, y0, x1, y1 } = this.field;
+    heart.x = clamp(x, x0 + m, x1 - m);
+    heart.y = clamp(y, y0 + m, y1 - m);
     this.placeSelves(boss);
     if (heart.x !== x || heart.y !== y) {
       boss.stunnedAt = now;
@@ -976,7 +1250,7 @@ export class Game {
   }
 
   /** What a ship does on a tick. You and your ghosts share this, so they cannot drift apart. */
-  private act(flags: number, ship: Ship, owner: number): void {
+  act(flags: number, ship: Ship, owner: number): void {
     const { x, y, build } = ship;
     const { combos } = build;
     const hostile = owner !== 0;
@@ -1017,10 +1291,10 @@ export class Game {
     }
   }
 
-  private addBomb(kind: Bomb['kind'], x: number, y: number, owner: number, o: Partial<Bomb>): void {
+  addBomb(kind: Bomb['kind'], x: number, y: number, owner: number, o: Partial<Bomb>): void {
     this.bombs.push({
       kind, x, y, owner, radius: 0, damage: 0, count: 0, homes: false, pulls: false, age: 0, fuse: null,
-      fuseFrom: o.fuse ?? 0, ...o,
+      fuseFrom: o.fuse ?? 0, lasting: false, ...o,
     });
   }
 
@@ -1068,18 +1342,20 @@ export class Game {
   }
 
   /** Ghosts keep the dash invincibility they had when you were flying them. */
-  private canHurt(g: Ghost): boolean {
+  canHurt(g: Ghost): boolean {
     return g.alive && !g.dashing && !g.shielded;
   }
 
-  protected addBullet(
+  addBullet(
     x: number, y: number, aim: number,
     o: {
       hostile: boolean; owner: number; range?: number; damage?: number; radius?: number;
-      build?: Build; blade?: boolean;
+      build?: Build; blade?: boolean; pace?: number; twin?: boolean;
     },
   ): void {
-    const speed = this.bulletSpeed(o.hostile);
+    const pace = o.pace ?? 1;
+    const speed = this.bulletSpeed(o.hostile) * pace;
+    const { bounces } = this.laws;
     const build = o.build ?? PLAIN;
     const returns = build.combos.has('boomerang');
     const dx = cosAim(aim);
@@ -1090,29 +1366,32 @@ export class Game {
       vx: dx * speed,
       vy: dy * speed,
       aim,
-      ticksLeft: Math.round((o.range ?? build.range) / speed),
+      ticksLeft: Math.round(((o.range ?? build.range) * (bounces > 0 ? TWIST.bounce.range : 1)) / speed),
       hostile: o.hostile,
       owner: o.owner,
       damage: o.damage ?? BULLET.damage,
       radius: o.radius ?? BULLET.radius,
       build,
-      bounces: build.bounces,
+      bounces: bounces || build.bounces,
       flown: 0,
       split: false,
       returns,
       homeX: x,
       homeY: y,
       blade: o.blade ?? false,
+      pace,
+      wild: false,
+      twin: o.twin ?? false,
       pierced: build.pierces || returns || o.blade ? [] : null,
       nearMiss: 'none',
     });
   }
 
-  private bulletSpeed(hostile: boolean): number {
-    return BULLET.speed * (hostile ? this.difficulty.bulletSpeedScale : 1);
+  bulletSpeed(hostile: boolean): number {
+    return BULLET.speed * (hostile ? this.difficulty.bulletSpeedScale * this.laws.hostilePace : 1);
   }
 
-  private shoot(ship: Ship, owner: number): void {
+  shoot(ship: Ship, owner: number): void {
     const { x, y, aim, build } = ship;
     const hostile = owner !== 0;
     const raging = ship.rage > 0;
@@ -1122,7 +1401,7 @@ export class Game {
       : build.bulletRadius;
     const fire = (offset: number, scale: number) =>
       this.addBullet(x, y, (aim + offset) & (AIM_STEPS - 1), {
-        hostile, owner, damage: damage * scale, radius, build,
+        hostile, owner, damage: damage * scale, radius, build, twin: ship === this.twin,
       });
     for (let i = 0; i < build.fan; i++) fire(Math.round((i - (build.fan - 1) / 2) * build.spread), 1);
     if (build.rearScale > 0) fire(AIM_STEPS / 2, build.rearScale);
@@ -1143,7 +1422,7 @@ export class Game {
   private aimBeam(ship: Ship, owner: number): void {
     const { x, y, aim } = ship;
     if (owner === 0) {
-      this.fireBeam({ x, y, aim, owner, fuse: 0 });
+      this.fireBeam({ x, y, aim, owner, fuse: 0 }, ship === this.twin);
       return;
     }
     const g = ship as Ghost;
@@ -1153,7 +1432,7 @@ export class Game {
     this.events.push({ type: 'charging', x, y });
   }
 
-  private fireBeam(b: Beam): void {
+  private fireBeam(b: Beam, twin = false): void {
     const hostile = b.owner !== 0;
     const dx = cosAim(b.aim);
     const dy = sinAim(b.aim);
@@ -1165,13 +1444,15 @@ export class Game {
     this.events.push({ type: 'beam', x: b.x, y: b.y, aim: b.aim, hostile });
     const p = this.player;
     if (hostile) {
-      if (p.invuln === 0 && hits(p, PLAYER.radius)) this.hurtPlayer('beam', b.owner);
+      if (p.invuln === 0 && this.bodies.some((o) => hits(o, PLAYER.radius))) this.hurtPlayer('beam', b.owner);
       return;
     }
     const damage = p.build.damage * p.build.fan * COMBO.railgun.damageScale
       * (p.rage > 0 ? COMBO.lastStand.damageScale : 1);
-    for (const g of this.ghosts) if (this.canHurt(g) && hits(g, g.radius)) this.damageGhost(g, damage);
-    for (const c of [...this.cores]) if (hits(c, CORE.radius)) this.damageCore(c, damage);
+    for (const g of [...this.ghosts]) {
+      if (this.canHurt(g) && hits(g, g.radius) && !blocksFront(g, b.aim)) this.damageGhost(g, damage);
+    }
+    for (const c of [...this.cores]) if (hits(c, CORE.radius) && smashes(twin, c)) this.damageCore(c, damage);
   }
 
   private stepBeams(): void {
@@ -1189,15 +1470,15 @@ export class Game {
     const exploding: Bomb[] = [];
     for (const b of this.bombs) {
       const hostile = b.owner !== 0;
-      const rate = hostile ? this.rate : 1;
+      const rate = hostile ? this.rate : this.ownRate;
       b.age += rate;
       const { armTicks } = UPGRADE.mines;
       const armed = b.age >= (hostile && b.homes ? COMBO.timeBomb.ghostArmTicks : armTicks);
       if (b.kind === 'mine' && armed && b.fuse === null) this.workMine(b, rate);
       if (b.fuse !== null) b.fuse -= rate;
-      else if (b.age >= UPGRADE.mines.life) continue;
+      else if (b.age >= UPGRADE.mines.life && !b.lasting) continue;
       else if (armed && this.mineTriggered(b)) {
-        b.fuse = b.fuseFrom = hostile ? UPGRADE.mines.ghostFuse : 0;
+        b.fuse = b.fuseFrom = b.lasting ? TWIST.mines.fuse : hostile ? UPGRADE.mines.ghostFuse : 0;
         if (hostile) this.events.push({ type: 'mineTriggered', x: b.x, y: b.y });
       }
       (b.fuse !== null && b.fuse <= 0 ? exploding : waiting).push(b);
@@ -1217,7 +1498,7 @@ export class Game {
       }
     }
     if (!b.homes) return;
-    const goal = hostile ? this.player : this.nearestTarget(b.x, b.y, ARENA.w * 2);
+    const goal = hostile ? this.nearestBody(b.x, b.y) : this.nearestTarget(b.x, b.y, ARENA.w * 2);
     if (!goal) return;
     const a = aimAlong(goal.x - b.x, goal.y - b.y);
     const speed = (hostile ? COMBO.timeBomb.ghostSpeed : COMBO.timeBomb.speed) * rate;
@@ -1244,7 +1525,8 @@ export class Game {
   private mineTriggered(b: Bomb): boolean {
     const near = (o: { x: number; y: number }, radius: number) =>
       touching(b.x, b.y, UPGRADE.mines.trigger, o.x, o.y, radius);
-    if (b.owner !== 0) return near(this.player, 0);
+    if (b.lasting && this.ghosts.some((g) => g.npc?.kind === 'hunter' && !g.flying && near(g, 0))) return true;
+    if (b.owner !== 0) return this.bodies.some((o) => near(o, 0));
     return (
       this.cores.some((c) => near(c, 0)) ||
       this.ghosts.some((g) => this.canHurt(g) && near(g, 0))
@@ -1270,9 +1552,10 @@ export class Game {
     this.events.push({ type: 'explosion', x: b.x, y: b.y, radius, hostile });
     if (hostile) {
       const p = this.player;
-      if (p.invuln === 0 && touching(b.x, b.y, radius, p.x, p.y, PLAYER.radius)) {
+      if (p.invuln === 0 && this.bodies.some((o) => touching(b.x, b.y, radius, o.x, o.y, PLAYER.radius))) {
         this.hurtPlayer(b.kind, b.owner);
       }
+      if (b.lasting) stunHunters(this, b.x, b.y, radius);
       return;
     }
     this.damageAround(b.x, b.y, radius, damage);
@@ -1281,7 +1564,7 @@ export class Game {
   private stepBullets(): void {
     const kept: Bullet[] = [];
     for (const b of this.bullets) {
-      const rate = b.hostile ? this.rate : 1;
+      const rate = b.hostile ? this.rate : this.ownRate;
       this.steer(b);
       b.x += b.vx * rate;
       b.y += b.vy * rate;
@@ -1291,7 +1574,8 @@ export class Game {
         if (!b.returns) continue;
         this.turnBack(b);
       }
-      const inside = b.x > 0 && b.y > 0 && b.x < ARENA.w && b.y < ARENA.h;
+      const { x0, y0, x1, y1 } = this.field;
+      const inside = b.x > x0 && b.y > y0 && b.x < x1 && b.y < y1;
       if (!inside) {
         if (b.bounces > 0) {
           this.bounce(b);
@@ -1299,14 +1583,17 @@ export class Game {
         } else if (b.returns) this.turnBack(b);
         else continue;
       }
-      if (b.hostile ? this.hitsPlayer(b) : this.hitsTarget(b)) continue;
+      const used = b.hostile
+        ? this.hitsPlayer(b) || (b.owner === this.laws.rival && this.robs(b))
+        : (b.wild && this.hitsPlayer(b)) || this.hitsTarget(b);
+      if (used) continue;
       kept.push(b);
     }
     this.bullets = kept;
   }
 
   private setAim(b: Bullet, aim: number): void {
-    const speed = this.bulletSpeed(b.hostile);
+    const speed = this.bulletSpeed(b.hostile) * b.pace;
     b.aim = aim & (AIM_STEPS - 1);
     b.vx = cosAim(b.aim) * speed;
     b.vy = sinAim(b.aim) * speed;
@@ -1315,8 +1602,9 @@ export class Game {
   /** Boomerang: flies back to where it was fired, for as long as it flew out, and can hit everything again. */
   private turnBack(b: Bullet): void {
     b.returns = false;
-    b.x = clamp(b.x, 1, ARENA.w - 1);
-    b.y = clamp(b.y, 1, ARENA.h - 1);
+    const { x0, y0, x1, y1 } = this.field;
+    b.x = clamp(b.x, x0 + 1, x1 - 1);
+    b.y = clamp(b.y, y0 + 1, y1 - 1);
     b.ticksLeft = b.flown;
     b.pierced = b.build.pierces ? [] : null;
     this.setAim(b, aimAlong(b.homeX - b.x, b.homeY - b.y));
@@ -1338,26 +1626,36 @@ export class Game {
     if (turn === 0) return;
     const ahead = (o: { x: number; y: number }) => (o.x - b.x) * b.vx + (o.y - b.y) * b.vy > 0;
     const goal = b.hostile
-      ? (ahead(this.player) ? this.player : null)
+      ? [this.nearestBody(b.x, b.y)].find(ahead) ?? null
       : this.nearestTarget(b.x, b.y, build.sight, (o) => ahead(o) && !b.pierced?.includes(o));
     if (goal) this.setAim(b, turnAim(b.aim, aimAlong(goal.x - b.x, goal.y - b.y), turn));
   }
 
   private bounce(b: Bullet): void {
     b.bounces--;
-    if (b.x <= 0 || b.x >= ARENA.w) {
-      b.x = b.x <= 0 ? -b.x : 2 * ARENA.w - b.x;
+    const { x0, y0, x1, y1 } = this.field;
+    if (b.x <= x0 || b.x >= x1) {
+      b.x = b.x <= x0 ? 2 * x0 - b.x : 2 * x1 - b.x;
       b.vx = -b.vx;
       b.aim = (AIM_STEPS / 2 - b.aim) & (AIM_STEPS - 1);
     }
-    if (b.y <= 0 || b.y >= ARENA.h) {
-      b.y = b.y <= 0 ? -b.y : 2 * ARENA.h - b.y;
+    if (b.y <= y0 || b.y >= y1) {
+      b.y = b.y <= y0 ? 2 * y0 - b.y : 2 * y1 - b.y;
       b.vy = -b.vy;
       b.aim = -b.aim & (AIM_STEPS - 1);
     }
     b.damage *= 1 + b.build.bounceGain;
+    let left = b.build.bounceRange;
+    if (this.laws.bounces > 0) {
+      const { keeps, rangeAfter } = TWIST.bounce;
+      b.pace *= keeps;
+      b.vx *= keeps;
+      b.vy *= keeps;
+      b.wild = !b.hostile;
+      left = Math.max(left, rangeAfter);
+    }
     // Enough range left for the bounce to matter.
-    b.ticksLeft = Math.max(b.ticksLeft, Math.round(b.build.bounceRange / this.bulletSpeed(b.hostile)));
+    b.ticksLeft = Math.max(b.ticksLeft, Math.round(left / (this.bulletSpeed(b.hostile) * b.pace)));
     this.events.push({ type: 'bounce', x: b.x, y: b.y });
   }
 
@@ -1367,11 +1665,11 @@ export class Game {
       b.nearMiss = b.nearMiss === 'closing' ? 'none' : b.nearMiss; // no risk, no reward
       return false;
     }
-    if (touching(b.x, b.y, b.radius, p.x, p.y, PLAYER.radius)) {
-      this.hurtPlayer(b.blade ? 'saws' : 'bullet', b.owner);
+    if (this.bodies.some((o) => touching(b.x, b.y, b.radius, o.x, o.y, PLAYER.radius))) {
+      this.hurtPlayer(!b.hostile ? 'own' : b.blade ? 'saws' : 'bullet', b.owner);
       return true;
     }
-    if (b.nearMiss !== 'counted') {
+    if (b.hostile && b.nearMiss !== 'counted') {
       const close = touching(b.x, b.y, b.radius + NEAR_MISS_MARGIN, p.x, p.y, PLAYER.radius);
       const leaving = (b.x - p.x) * b.vx + (b.y - p.y) * b.vy > 0;
       if (close && !leaving) b.nearMiss = 'closing';
@@ -1396,12 +1694,27 @@ export class Game {
     }
   }
 
+  /** A rival's bullet smashes cores as well, and what it smashes is not yours. */
+  private robs(b: Bullet): boolean {
+    for (const c of this.cores) {
+      if (!touching(b.x, b.y, b.radius, c.x, c.y, CORE.radius)) continue;
+      c.hp -= b.damage;
+      if (c.hp > 0) this.events.push({ type: 'coreHit', x: c.x, y: c.y });
+      else {
+        this.removeCore(c, 'coreTaken');
+        if (this.laws.reversed) this.progress++;
+      }
+      return true;
+    }
+    return false;
+  }
+
   /** True if the bullet is used up. */
   private hitsTarget(b: Bullet): boolean {
     for (const g of this.ghosts) {
       if (!g.alive || g.dashing || b.pierced?.includes(g)) continue;
       if (!touching(b.x, b.y, b.radius, g.x, g.y, g.radius)) continue;
-      if (g.shielded) {
+      if (g.shielded || blocksFront(g, b.aim)) {
         this.events.push({ type: 'blocked', x: b.x, y: b.y });
         return true;
       }
@@ -1410,7 +1723,7 @@ export class Game {
       if (this.usedUp(b, g, !g.alive)) return true;
     }
     for (const c of [...this.cores]) {
-      if (b.pierced?.includes(c)) continue;
+      if (b.pierced?.includes(c) || !smashes(b.twin, c)) continue;
       if (!touching(b.x, b.y, b.radius, c.x, c.y, CORE.radius)) continue;
       this.damageCore(c, this.damageOf(b));
       if (this.usedUp(b, c, c.hp <= 0)) return true;
@@ -1486,7 +1799,7 @@ export class Game {
       const blades = this.bladesOf(g, this.ghostTime - this.rate);
       if (blades.length > 0 && g.build.bladesCutBullets) this.cutBullets(blades, g.build.bladeRadius, false);
       for (const { x, y } of blades) {
-        if (p.invuln === 0 && touching(x, y, g.build.bladeRadius, p.x, p.y, PLAYER.radius)) {
+        if (p.invuln === 0 && this.bodies.some((o) => touching(x, y, g.build.bladeRadius, o.x, o.y, PLAYER.radius))) {
           this.hurtPlayer('blade', g.round);
         }
       }
@@ -1497,13 +1810,16 @@ export class Game {
     const p = this.player;
     for (const g of this.ghosts) {
       if (p.invuln > 0) return;
-      if (g.alive && !g.flying && touching(p.x, p.y, PLAYER.radius, g.x, g.y, g.radius)) {
-        this.hurtPlayer('touch', g.round);
-      }
+      const hit = g.alive && !g.flying
+        && this.bodies.find((o) => touching(o.x, o.y, PLAYER.radius, g.x, g.y, g.radius));
+      if (!hit) continue;
+      this.hurtPlayer('touch', g.round);
+      // Thrown back, so it is not on you again the moment you can be hurt.
+      if (g.npc) this.push(g, aimAlong(g.x - hit.x, g.y - hit.y), BRAIN.knock);
     }
   }
 
-  private hurtPlayer(how: Hurt['how'], owner: number): void {
+  hurtPlayer(how: Hurt['how'], owner: number): void {
     const p = this.player;
     if (p.guard) {
       p.invuln = p.build.shieldInvuln;
@@ -1516,7 +1832,7 @@ export class Game {
     this.events.push({ type: 'playerHit', x: p.x, y: p.y });
   }
 
-  private damageGhost(g: Ghost, damage: number): void {
+  damageGhost(g: Ghost, damage: number): void {
     if (g.guard) {
       this.breakShield(g, g.round);
       return;
@@ -1542,17 +1858,19 @@ export class Game {
       }
       return;
     }
-    this.events.push({ type: 'ghostKilled', x, y, round });
+    const yours = boss !== null && g.role === 'self';
+    const { cores, score } = yours ? { cores: 0, score: SCORE.bossSelf } : enemyKilled(this, g);
+    this.events.push({ type: 'ghostKilled', x, y, round, worth: this.laws.reversed || boss ? 0 : cores });
     this.stats.ghosts++;
     this.addCharge();
     this.onKill(g);
-    if (g.role === 'ghost') {
-      this.addScore(SCORE.ghost);
-      this.addProgress(GHOST.coreValue);
+    this.addScore(score);
+    if (this.laws.swaps && (yours || g.role === 'ghost')) this.swapWith(g);
+    for (const t of this.twists) t.killed(g);
+    if (!yours) {
+      this.addProgress(cores);
       return;
     }
-    this.addScore(SCORE.bossSelf);
-    if (this.round === SWAP.round) this.swapWith(g);
     if (!boss || boss.selves.some((o) => o.alive)) return;
     boss.heart.shielded = false;
     boss.exposedAt = Math.floor(this.ghostTime);
@@ -1575,10 +1893,10 @@ export class Game {
     this.events.push({ type: 'swap', x: g.x, y: g.y, fromX: p.x, fromY: p.y });
     p.x = clamp(g.x, PLAYER.radius, ARENA.w - PLAYER.radius);
     p.y = clamp(g.y, PLAYER.radius, ARENA.h - PLAYER.radius);
-    p.invuln = Math.max(p.invuln, SWAP.invulnTicks);
+    p.invuln = Math.max(p.invuln, this.mode.id === 'twist' ? TWIST.swap.safe : SWAP.invulnTicks);
   }
 
-  private damageCore(c: Core, damage: number): void {
+  damageCore(c: Core, damage: number): void {
     c.hp -= damage;
     if (c.hp > 0) {
       this.events.push({ type: 'coreHit', x: c.x, y: c.y });
@@ -1589,6 +1907,7 @@ export class Game {
     this.stats.cores++;
     this.addScore(SCORE.core);
     this.addProgress(1);
+    for (const t of this.twists) t.smashed(c);
     this.spawnCore();
   }
 
@@ -1605,6 +1924,7 @@ export class Game {
   }
 
   private addProgress(amount: number): void {
+    if (this.laws.reversed) return; // that one counts for your past self
     const before = this.progress;
     this.progress += amount;
     if (before < this.quota && this.progress >= this.quota) this.events.push({ type: 'quotaMet' });

@@ -1,19 +1,41 @@
 import { ARENA, ROUND } from '../config/balance';
+import { OWNER, enemyOf } from '../config/enemies';
 import type { Track } from '../replay/track';
 import type { Game } from '../sim/game';
 import { plural, points } from './dom';
 
 
+const lower = (who: string) => who.replace(/^(Your|The|An?)\b/, (w) => w.toLowerCase());
+
+/** Whoever this number stands for: one of your ghosts, an enemy or the boss. */
+export function nameOf(owner: number): string {
+  const enemy = enemyOf(owner);
+  if (enemy) return `A ${enemy.name}`;
+  if (owner > 0) return `Ghost ${owner}`;
+  if (owner === OWNER.echo) return 'Your echo';
+  if (owner === OWNER.mirror) return 'Your mirror';
+  return owner < 0 ? 'Your shadow' : 'The boss’s heart';
+}
+
 /** "Ghost 3 shot you", from the last thing that cost a heart. */
 export function causeOfDeath(game: Game): string {
   const h = game.lastHurt;
-  if (!h || h.how === 'time') return 'You ran out of time';
-  const who = h.owner > 0 ? `Ghost ${h.owner}` : h.owner < 0 ? 'Your shadow' : 'The boss’s heart';
+  if (!h) return 'You ran out of time';
+  const who = nameOf(h.owner);
   switch (h.how) {
+    case 'time': return 'You ran out of time';
+    case 'rival': return 'Your past self met its quota';
+    case 'walls': return 'The electric wall got you';
+    case 'laser': return 'A laser cut you down';
+    case 'lava': return 'The floor burned you';
+    case 'hole': return 'The black hole swallowed you';
+    case 'spikes': return 'You hit a core’s spikes';
+    case 'hotCore': return 'Your hot core blew up on you';
+    case 'own': return 'Your own bullet hit you';
     case 'bullet': return `${who} shot you`;
-    case 'touch': return `You flew into ${who.replace(/^(Your|The)/, (w) => w.toLowerCase())}`;
+    case 'touch': return h.owner < 0 && enemyOf(h.owner) ? `${who} caught you` : `You flew into ${lower(who)}`;
     case 'blade': return `${who}’s blade cut you`;
-    case 'mine': return `${who}’s mine blew you up`;
+    case 'mine': return enemyOf(h.owner) ? 'A mine blew you up' : `${who}’s mine blew you up`;
     case 'beam': return `${who}’s railgun hit you`;
     case 'saws': return `${who}’s flying blade cut you`;
     case 'storm': return `${who}’s bullet storm hit you`;
@@ -88,12 +110,14 @@ export function summary({ game, best, practice, target, daily, ghostColor }: Run
   const dead = game.status === 'dead';
   const lived = dead && game.lastHurt?.how !== 'time';
   add(picture, 'figcaption', '', lived
-    ? 'Your last flight, among the ghosts you made'
-    : `Everyone you were: ${plural(game.tracks.length, 'ghost')}`);
+    ? (game.mode.id === 'classic' ? 'Your last flight, among the ghosts you made' : 'Your last flight')
+    : game.mode.id === 'endless'
+      ? `Your last ${plural(game.tracks.length, 'round')}`
+      : `Everyone you were: ${plural(game.tracks.length, 'ghost')}`);
 
   const side = add(root, 'div', 'summary-side');
   const final = game.finalScore;
-  add(side, 'div', 'summary-label', `Score on ${game.difficulty.name}`);
+  add(side, 'div', 'summary-label', `${game.mode.name} on ${game.difficulty.name}`);
   add(side, 'div', 'summary-score', points(final));
   if (dead) add(side, 'div', 'summary-note', `You keep a quarter of ${points(game.score)}`);
   const verdict = practice ? 'Practice run, not saved'
@@ -122,12 +146,14 @@ export function summary({ game, best, practice, target, daily, ghostColor }: Run
     add(row, 'dd', '', value);
   };
   fact('Cores smashed', points(stats.cores), 'gold');
-  fact('Ghosts killed', points(stats.ghosts), 'ghosts');
+  fact(game.mode.id === 'classic' ? 'Ghosts killed' : 'Enemies killed', points(stats.ghosts), 'ghosts');
   fact('Near misses', points(stats.nearMisses), 'you');
   fact('Bosses beaten', points(stats.bosses), 'hurt');
   if (top.round) fact('Best round', `Round ${top.round}, ${points(top.score)}`);
   return root;
 }
+
+const SAME = { classic: 'cores', twist: 'twists to choose from', endless: 'enemies' } as const;
 
 /** Plain text for a chat message. The link, if there is one, starts the same run. */
 export function shareText(game: Game, link: string | null, day: string | null): string {
@@ -138,8 +164,8 @@ export function shareText(game: Game, link: string | null, day: string | null): 
   const lines = [
     day ? `Yesterme daily challenge, ${day}` : 'Yesterme',
     how,
-    `Score ${points(game.finalScore)} on ${game.difficulty.name}, ${plural(game.stats.cores, 'core')}, ${plural(game.stats.ghosts, 'ghost')} killed`,
-    link ? 'Can you beat me? Same cores and same first upgrades:' : 'Can you beat me?',
+    `Score ${points(game.finalScore)} in ${game.mode.name} on ${game.difficulty.name}, ${plural(game.stats.cores, 'core')}, ${plural(game.stats.ghosts, 'ghost')} killed`,
+    link ? `Can you beat me? Same ${SAME[game.mode.id]} and same first upgrades:` : 'Can you beat me?',
   ];
   if (link) lines.push(link);
   return lines.join('\n');

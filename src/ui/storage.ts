@@ -1,4 +1,6 @@
 import { DIFFICULTY_IDS, isDifficulty, type DifficultyId } from '../config/difficulty';
+import { ENEMY_IDS, type EnemyId } from '../config/enemies';
+import { MODE_IDS, isMode, type ModeId } from '../config/modes';
 import type { FireKey } from '../input/input';
 import { parseLayout, type Layout } from '../input/layout';
 
@@ -20,11 +22,14 @@ function write(key: string, value: string): void {
   }
 }
 
-/** Medium keeps the old name: every score from before difficulties was played on it. */
-const bestKey = (d: DifficultyId): string => (d === 'medium' ? 'best' : `best.${d}`);
-export const loadBest = (d: DifficultyId): number => Number(read(bestKey(d))) || 0;
-export const saveBest = (d: DifficultyId, score: number): void => write(bestKey(d), String(score));
-export const hasPlayed = (): boolean => DIFFICULTY_IDS.some((d) => loadBest(d) > 0);
+/** Classic on medium keeps the old name: every score from before there was a choice was played on it. */
+const bestKey = (d: DifficultyId, m: ModeId): string =>
+  ['best', ...(m === 'classic' ? [] : [m]), ...(d === 'medium' ? [] : [d])].join('.');
+export const loadBest = (d: DifficultyId, m: ModeId): number => Number(read(bestKey(d, m))) || 0;
+export const saveBest = (d: DifficultyId, m: ModeId, score: number): void => write(bestKey(d, m), String(score));
+/** On any difficulty. */
+export const loadModeBest = (m: ModeId): number => Math.max(...DIFFICULTY_IDS.map((d) => loadBest(d, m)));
+export const hasPlayed = (): boolean => MODE_IDS.some((m) => loadModeBest(m) > 0);
 
 /** The difficulty chosen last. */
 export function loadDifficulty(): DifficultyId {
@@ -32,6 +37,19 @@ export function loadDifficulty(): DifficultyId {
   return isDifficulty(saved) ? saved : 'medium';
 }
 export const saveDifficulty = (d: DifficultyId): void => write('difficulty', d);
+
+export function loadMode(): ModeId {
+  const saved = read('mode');
+  return isMode(saved) ? saved : 'classic';
+}
+export const saveMode = (m: ModeId): void => write('mode', m);
+
+/** The kinds of enemy you have played against. */
+export function loadMet(): Set<EnemyId> {
+  const saved = (read('met') ?? '').split(',');
+  return new Set(ENEMY_IDS.filter((id) => saved.includes(id)));
+}
+export const saveMet = (met: ReadonlySet<EnemyId>): void => write('met', [...met].join());
 
 export const loadTaught = (): boolean => read('taught') === '1';
 export const saveTaught = (): void => write('taught', '1');

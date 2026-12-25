@@ -1,4 +1,6 @@
 import { Texture } from 'pixi.js';
+import { ENEMY_IDS, type EnemyId } from '../config/enemies';
+import { ENEMY_LOOKS } from './looks';
 
 /**
  * Neon shapes are drawn once with their glow baked in. That costs nothing per
@@ -31,8 +33,45 @@ function neon(c: CanvasRenderingContext2D, path: Path2D, blur: number, fill: num
   c.stroke(path);
 }
 
+/** A Lurker is the one thing darker than the floor, so it comes in its own colours. */
+function lurker(c: CanvasRenderingContext2D): void {
+  const body = new Path2D(ENEMY_LOOKS.lurker.path);
+  c.fillStyle = '#010206';
+  c.fill(body);
+  c.lineWidth = 1.5;
+  c.strokeStyle = '#4a567c';
+  c.stroke(body);
+  c.shadowColor = c.fillStyle = '#fff';
+  c.shadowBlur = 6 * SCALE;
+  for (const x of [-6, 6]) {
+    c.beginPath();
+    c.ellipse(x, -3, 3.2, 4.4, 0, 0, Math.PI * 2);
+    c.fill();
+  }
+}
+
+const enemy = (id: EnemyId): Texture =>
+  bake(72, (c) => {
+    if (id === 'lurker') return lurker(c);
+    const { path, detail } = ENEMY_LOOKS[id];
+    neon(c, new Path2D(path), 9, id === 'hunter' ? 0.2 : 0.3);
+    c.lineWidth = 2;
+    c.stroke(new Path2D(detail));
+  });
+
 export function createTextures() {
   return {
+    enemies: Object.fromEntries(ENEMY_IDS.map((id) => [id, enemy(id)])) as Record<EnemyId, Texture>,
+    /** A core for your twin: round, so it does not take colour to tell. */
+    orb: bake(80, (c) => {
+      const p = new Path2D();
+      p.arc(0, 0, 14, 0, Math.PI * 2);
+      neon(c, p, 12, 0.25);
+      c.fillStyle = '#fff';
+      c.beginPath();
+      c.arc(0, 0, 5, 0, Math.PI * 2);
+      c.fill();
+    }),
     ship: bake(72, (c) => {
       neon(c, new Path2D('M17 0 L-12 -12 L-6 0 L-12 12 Z'), 9, 0.3);
     }),

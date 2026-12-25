@@ -4,8 +4,10 @@ import {
   comboHints, combosOf, levelOf, originEffect, upgradeOf, type Combo, type Picks, type UpgradeId,
   type UpgradeKind,
 } from '../config/upgrades';
+import type { TwistId } from '../config/twists';
 import type { Track } from '../replay/track';
 import type { Game } from '../sim/game';
+import { twistChip } from './modeCards';
 import { el, make, points, svg } from './dom';
 
 const DANGER: Record<DifficultyId, { ships: number; color: string; pitch: string }> = {
@@ -73,14 +75,16 @@ const comboChip = (c: Combo): HTMLElement => {
 const chipsFor = (picks: Picks): HTMLElement[] => [...new Set(picks)].map((id) => upgradeChip(picks, id));
 
 /** For the pause screen: what you have, and what your combos do. */
-export const upgradeChips = (picks: Picks): HTMLElement =>
-  make('div', 'loadout',
+export const upgradeChips = (picks: Picks, rules: HTMLElement[] = []): HTMLElement =>
+  make('div', 'loadout', ...rules,
     make('div', 'chips', ...chipsFor(picks)),
     ...combosOf(picks).map((c) => make('div', 'combo-line', make('strong', '', `★ ${c.name}`), ` ${c.help} ${c.ghost}`)));
 
 /** A big choice with a picture. */
 export interface Card {
   picture: SVGSVGElement;
+  /** A second one, when it is two things at once. */
+  extraPicture?: SVGSVGElement;
   name: string;
   help: Node | string;
   kind?: UpgradeKind;
@@ -258,7 +262,7 @@ export class Ui {
       card.type = 'button';
       card.className = `card ${c.kind ?? ''}`;
       card.append(
-        c.picture,
+        ...(c.extraPicture ? [make('span', 'pictures', c.picture, c.extraPicture)] : [c.picture]),
         make('span', 'card-name', c.name),
         ...(c.kind ? [make('span', 'card-kind',
           `${KIND_NAMES[c.kind]} · ${c.level === 1 ? 'New' : `Level ${LEVELS[c.level ?? 1]!}`}`)] : []),
@@ -276,6 +280,7 @@ export class Ui {
     });
     el('cards').replaceChildren(...this.cards);
     el('cards').hidden = this.cards.length === 0;
+    el('cards').classList.toggle('pair', this.cards.length < 3);
     el('cards').classList.toggle('many', this.cards.length > 3);
     el('cards').classList.toggle('crowded', this.cards.length > 4);
 
@@ -317,11 +322,11 @@ export class Ui {
     el('frame').classList.remove('boss');
   }
 
-  private showUpgrades(ids: Picks): void {
-    const key = ids.join();
+  private showUpgrades(ids: Picks, twists: readonly TwistId[] = []): void {
+    const key = `${twists.join()}|${ids.join()}`;
     if (this.shown.get('upgrades') === key) return;
     this.shown.set('upgrades', key);
-    el('hud-upgrades').replaceChildren(...chipsFor(ids), ...combosOf(ids).map(comboChip));
+    el('hud-upgrades').replaceChildren(...twists.map(twistChip), ...chipsFor(ids), ...combosOf(ids).map(comboChip));
   }
 
   /** The tutorial has no HUD, only this one reminder of why you keep shooting. */
@@ -347,10 +352,12 @@ export class Ui {
     this.set('hud-mult', `×${game.multiplier}`);
     const selves = game.ghosts.filter((g) => g.role === 'self' && g.alive).length;
     const { boss } = game;
-    const done = boss ? boss.defeated : game.progress >= game.quota;
+    const { reversed } = game.laws;
+    const reached = game.progress >= game.quota;
+    const done = boss ? boss.defeated : reached && !reversed;
     this.set(
       'hud-cores',
-      !boss ? `${game.progress} / ${game.quota} cores`
+      !boss ? `${reversed ? 'Past self: ' : ''}${game.progress} / ${game.quota}${reversed ? '' : ' cores'}`
         : boss.defeated ? 'Beaten!'
         : boss.shadow ? 'Outlive your shadow!'
         : game.bossStunned ? 'Stunned: hit it now!'
@@ -364,10 +371,11 @@ export class Ui {
     this.set('ult-label', ready ? 'Press E' : 'Ultimate');
     el('hud-ult').classList.toggle('ready', ready);
     el('ult-fill').style.transform = `scaleX(${game.charge / ULTIMATE.charge})`;
-    this.showUpgrades(game.player.upgrades);
+    this.showUpgrades(game.player.upgrades, game.twists.map((t) => t.id));
+    el('hud-goal').classList.toggle('theirs', reversed);
     el('hud-goal').classList.toggle('met', done);
     el('hud-time').classList.toggle('low', seconds <= (boss ? 10 : 5) && !done);
-    el('arena').classList.toggle('slow', game.status === 'playing' && game.slowTicks > 0);
+    el('arena').classList.toggle('slow', game.status === 'playing' && (game.slowTicks > 0 || game.ownRate === 0));
   }
 
   /** True if the text changed. */
