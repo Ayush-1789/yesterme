@@ -3,6 +3,7 @@ import { BULLET, PLAYER, UPGRADE } from '../src/config/balance';
 import { UPGRADES, type UpgradeId } from '../src/config/upgrades';
 import { BTN, packCommand } from '../src/sim/command';
 import { Game } from '../src/sim/game';
+import { bullet } from './bullet';
 
 const start = (upgrades: UpgradeId[], seed = 5): Game => {
   const game = new Game(seed);
@@ -78,8 +79,8 @@ describe('newer upgrades', () => {
       for (let i = 0; i < 60; i++) game.step(0);
       return game.cores[0]!.hp < 99;
     };
-    expect(hits([], 220, 80)).toBe(false);
-    expect(hits(['seeker'], 220, 80)).toBe(true);
+    expect(hits([], 220, 28)).toBe(false);
+    expect(hits(['seeker'], 220, 28)).toBe(true);
     expect(hits(['seeker'], -80, 30)).toBe(false);
   });
 
@@ -91,17 +92,14 @@ describe('newer upgrades', () => {
     const before = b.aim;
     game.step(0);
     const turned = Math.abs(((b.aim - before + 512) & 1023) - 512);
-    expect(turned).toBeLessThanOrEqual(UPGRADE.seeker.ghostTurn);
+    expect(turned).toBeLessThanOrEqual(UPGRADE.seeker.ghostTurn[0]);
   });
 
   it('shield blocks one hit a round and comes back the next', () => {
     const game = start(['shield']);
     const touchGhost = () => {
       game.player.invuln = 0;
-      game.bullets.push({
-        x: game.player.x, y: game.player.y, vx: 0, vy: 0, aim: 0, ticksLeft: 5, hostile: true, owner: 1,
-        damage: 2, bounces: 0, pierced: null, seeks: false, nearMiss: 'none',
-      });
+      game.bullets.push(bullet({ x: game.player.x, y: game.player.y, hostile: true, owner: 1 }));
       game.step(0);
     };
     touchGhost();
@@ -119,10 +117,7 @@ describe('newer upgrades', () => {
     const game = versus(['shield'], 0);
     const g = game.ghosts[0]!;
     const hit = () => {
-      game.bullets.push({
-        x: g.x, y: g.y, vx: 0, vy: 0, aim: 0, ticksLeft: 5, hostile: false, owner: 0,
-        damage: 99, bounces: 0, pierced: null, seeks: false, nearMiss: 'none',
-      });
+      game.bullets.push(bullet({ x: g.x, y: g.y, damage: 99 }));
       game.step(0);
     };
     hit();

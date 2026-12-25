@@ -144,6 +144,14 @@ body {
 .chips .chip { padding: 0.25em 0.7em; border-radius: 4px; background: var(--card); }
 .chips .chip-name { color: var(--text); }
 .chip svg, .card svg, .steps svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.chip-level { font-weight: 700; }
+/* The first pick shapes the rest, so it is underlined wherever it shows up. */
+.chip.origin { border-bottom: 2px solid var(--kind); }
+.chip.combo { color: var(--core); }
+.chip.combo .chip-name { color: var(--core); }
+.loadout { display: grid; justify-items: center; gap: 0.5em; font-size: max(12px, 1.35cqw); }
+.combo-line { color: var(--text); }
+.combo-line strong { color: var(--core); }
 .weapon { --kind: var(--you); }
 .dash { --kind: var(--dash); }
 .defence { --kind: var(--defence); }
@@ -251,7 +259,12 @@ body {
 .card-name { font-size: 1.4em; color: var(--path, #fff); }
 .card-kind { color: var(--kind); font-size: 0.9em; }
 /* Upgrades: icon beside the name and kind, then what it does. */
-#panel .card:is(.weapon, .dash, .defence) { display: grid; grid-template: auto auto auto 1fr / auto 1fr; gap: 0 0.9em; }
+#panel .card:is(.weapon, .dash, .defence) { display: grid; grid-template: auto auto auto auto 1fr / auto 1fr; gap: 0 0.9em; }
+.card-notes { grid-column: 1 / -1; display: grid; gap: 0.25em; margin: 0.2em 0 0.5em; font-size: 0.92em; }
+.note.up { color: var(--good); }
+.note.down { color: var(--hurt); }
+.note.unlocks { color: var(--core); font-weight: 600; }
+.note.near { color: var(--soft); }
 .card[class] > svg:not(.path) { grid-row: 1 / 3; align-self: center; }
 .card-kind { grid-column: 2; }
 .card-help { grid-column: 1 / -1; margin-top: 0.8em; }
@@ -259,6 +272,13 @@ body {
 #panel:has(.tiles) { gap: max(7px, 1.3cqw); padding: 1.5cqw; }
 #panel:has(.tiles) h1 { font-size: max(22px, 4.2cqw); }
 #panel:has(.tiles) #panel-body { max-width: 90cqw; }
+/* Upgrade cards say a lot, so they are wide and everything around them is tight. */
+#cards:has(.card-kind) { grid-template-columns: repeat(3, minmax(0, 29cqw)); gap: 1.2cqw; }
+#panel .card:has(.card-kind) { padding: 1.1cqw 1.4cqw; }
+#panel:has(.card-kind) { gap: max(6px, 1cqw); padding: 1cqw; }
+#panel:has(.card-kind) h1 { font-size: max(20px, 3.4cqw); }
+#panel:has(.card-kind) .tile { padding-block: 0.4em; }
+.card:has(.card-kind) .card-help { margin-top: 0.5em; }
 .card svg.path { width: 100%; background: #070a14; stroke: var(--path); stroke-width: 9; }
 #cards.many { grid-template-columns: repeat(4, minmax(0, 19cqw)); gap: 1.2cqw; }
 #panel .many .card { padding: 1cqw; font-size: max(11px, 1.15cqw); gap: 0.3em; }
@@ -502,8 +522,23 @@ body:not(.touch) .thumbs { display: none !important; }
 .touch .card > svg:not(.path) { width: 2.1em; }
 .touch .card-help { margin: 0.35em 0 0.3em; }
 .touch .card-ghost { padding-top: 0.3em; }
+.touch .card-notes { gap: 0; margin: 0 0 0.25em; line-height: 1.25; }
 .touch #panel:has(.tiles) { gap: 6px; padding: 0.6cqw; }
 .touch #panel:has(.tiles) h1 { font-size: max(20px, 3.4cqw); }
 .touch .tile { padding: 0.25em 0.8em; line-height: 1.25; }
 .touch .tile strong { font-size: 1.35em; }
 .touch #panel:has(.tiles) .action { padding: 0.4em 1.3em; }
+/* A phone has room for the cards and little else. */
+.touch #panel:has(.card-kind) { gap: 4px; }
+.touch #panel:has(.card-kind) :is(#panel-body, #panel-note) { display: none; }
+.touch #panel:has(.card-kind) h1 { font-size: 17px; }
+.touch #panel:has(.card-kind) #panel-prompt { font-size: 12px; }
+.touch #cards:has(.card-kind) { grid-template-columns: repeat(3, minmax(0, 32cqw)); }
+.touch #panel .card:has(.card-kind) { padding: 5px 8px; font-size: max(10.5px, 1.6cqw); line-height: 1.25; }
+.touch .card:has(.card-kind) .card-help { margin: 0.2em 0; }
+.touch #panel:has(.card-kind) .action { padding: 0.25em 1.3em; font-size: 14px; }
+@media (max-height: 374px) {
+  .touch #panel:has(.card-kind) .tile-note { display: none; }
+  .touch #panel:has(.card-kind) .tile { display: flex; justify-content: space-between; align-items: center; padding-block: 0.1em; }
+  .touch #panel:has(.card-kind) .tile strong { font-size: 1em; }
+}
