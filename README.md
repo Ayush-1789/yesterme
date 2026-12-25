@@ -17,7 +17,9 @@ finish you off.
 - **Choose an upgrade.** There are 13. From then on your ghosts have it too.
 - **Bank or risk.** Bank your score and leave, or play on. If you die, you keep a quarter.
 - **Beat the bosses.** In rounds 5 and 10 your ghosts fight as one. After that, it's endless.
-- **Challenge a friend.** The link on the end screen gives them the same cores to start with,
+- **Choose a difficulty.** Easy, Medium or Hard: how fast ghost bullets fly, how big the quotas
+  are, how long you get for a boss, and how much you score.
+- **Challenge a friend.** The link on the end screen gives them the same difficulty, the same cores to start with,
   the same upgrades on offer, and your score to beat.
 - **Play the daily challenge.** One run a day, the same for everyone, with as many tries as you like.
 
@@ -30,6 +32,7 @@ finish you off.
 | Dash | Space, Shift or right click | Dash |
 | Ultimate | E or Q | Ultimate |
 | Pause | Esc or P | Pause button |
+| Restart the run | Hold R | Pause, then Restart |
 
 Under **Controls**, on the title and pause screens, you can pick a keyboard key for shooting or,
 on a phone, move and resize the buttons.
@@ -60,7 +63,7 @@ can therefore be stored as a seed and a list of inputs, and replayed exactly.
 
 | Folder | What is in it |
 |---|---|
-| `src/config` | Every gameplay number, and the list of upgrades |
+| `src/config` | Every gameplay number, the difficulties and the list of upgrades |
 | `src/sim` | The rules. Knows nothing about screens, sound or input |
 | `src/replay` | Recording and replaying runs |
 | `src/render`, `src/audio`, `src/ui`, `src/input` | Drawing, sound, menus and controls |

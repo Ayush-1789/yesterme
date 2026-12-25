@@ -6,7 +6,7 @@ const el = <T extends HTMLElement>(id: string): T => document.getElementById(id)
 export function keyProblem(e: { code: string; ctrlKey: boolean; altKey: boolean; metaKey: boolean }): string | null {
   const taken: Record<string, string> = {
     Space: 'dashes', ShiftLeft: 'dashes', ShiftRight: 'dashes',
-    KeyE: 'is the ultimate', KeyQ: 'is the ultimate', KeyM: 'mutes', KeyP: 'pauses',
+    KeyE: 'is the ultimate', KeyQ: 'is the ultimate', KeyM: 'mutes', KeyP: 'pauses', KeyR: 'restarts',
     Digit1: 'picks an upgrade', Digit2: 'picks an upgrade', Digit3: 'picks an upgrade',
   };
   if (/^(Key[WASD]|Arrow\w+)$/.test(e.code)) return 'That key moves you. Try another.';
@@ -36,6 +36,8 @@ export function bindFireKey(current: FireKey | null, onChange: (key: FireKey | n
     note.textContent = message || (listening ? 'Esc to cancel'
       : key ? 'Hold to shoot, tap for auto-fire' : 'Optional, instead of the mouse button');
     el('help-fire').hidden = !key;
+    // Chosen before R restarted: shooting keeps the key.
+    el('help-restart').hidden = key?.code === 'KeyR';
     el('help-fire-key').textContent = key?.label ?? '';
   };
   const stop = () => {

@@ -14,7 +14,7 @@ describe('choosing a shoot key', () => {
   it('refuses keys the game or the browser already uses', () => {
     for (const code of [
       'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowLeft', 'Space', 'ShiftLeft', 'KeyE', 'KeyQ', 'KeyM',
-      'KeyP', 'Digit2', 'ControlLeft', 'AltRight', 'MetaLeft', 'Tab', 'Enter', 'F5', 'F12', '',
+      'KeyP', 'KeyR', 'Digit2', 'ControlLeft', 'AltRight', 'MetaLeft', 'Tab', 'Enter', 'F5', 'F12', '',
     ]) {
       expect(press(code), code).not.toBeNull();
     }

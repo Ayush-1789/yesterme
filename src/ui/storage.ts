@@ -1,3 +1,4 @@
+import { DIFFICULTY_IDS, isDifficulty, type DifficultyId } from '../config/difficulty';
 import type { FireKey } from '../input/input';
 import { parseLayout, type Layout } from '../input/layout';
 
@@ -19,8 +20,18 @@ function write(key: string, value: string): void {
   }
 }
 
-export const loadBest = (): number => Number(read('best')) || 0;
-export const saveBest = (score: number): void => write('best', String(score));
+/** Medium keeps the old name: every score from before difficulties was played on it. */
+const bestKey = (d: DifficultyId): string => (d === 'medium' ? 'best' : `best.${d}`);
+export const loadBest = (d: DifficultyId): number => Number(read(bestKey(d))) || 0;
+export const saveBest = (d: DifficultyId, score: number): void => write(bestKey(d), String(score));
+export const hasPlayed = (): boolean => DIFFICULTY_IDS.some((d) => loadBest(d) > 0);
+
+/** The difficulty chosen last. */
+export function loadDifficulty(): DifficultyId {
+  const saved = read('difficulty');
+  return isDifficulty(saved) ? saved : 'medium';
+}
+export const saveDifficulty = (d: DifficultyId): void => write('difficulty', d);
 
 export const loadTaught = (): boolean => read('taught') === '1';
 export const saveTaught = (): void => write('taught', '1');

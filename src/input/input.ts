@@ -83,6 +83,12 @@ export class Input {
     this.touch.clear();
   }
 
+  /** Forgets taps not acted on yet, but not what is still held down. */
+  dropTaps(): void {
+    this.tapped = 0;
+    this.touch.dropTaps();
+  }
+
   /**
    * Aim is measured from the player's position, given in arena pixels. autoAim is only
    * asked for on a touch screen.

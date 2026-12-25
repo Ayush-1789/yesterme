@@ -106,6 +106,10 @@ export class TouchControls {
     el('touch').classList.toggle('swapped', (layout?.stick.x ?? 0) > 0.5);
   }
 
+  dropTaps(): void {
+    this.tapped = 0;
+  }
+
   clear(): void {
     this.move = null;
     this.fire = null;

@@ -59,7 +59,7 @@ function drawing(game: Game, ghostColor: (round: number) => string): SVGSVGEleme
 
 export interface RunResult {
   game: Game;
-  /** Best score before this run. */
+  /** Best score on this difficulty before this run. */
   best: number;
   practice: boolean;
   /** Somebody's score to beat, on the same seed. */
@@ -90,7 +90,7 @@ export function summary({ game, best, practice, target, daily, ghostColor }: Run
 
   const side = add(root, 'div', 'summary-side');
   const final = game.finalScore;
-  add(side, 'div', 'summary-label', 'Score');
+  add(side, 'div', 'summary-label', `Score on ${game.difficulty.name}`);
   add(side, 'div', 'summary-score', points(final));
   if (dead) add(side, 'div', 'summary-note', `You keep a quarter of ${points(game.score)}`);
   const verdict = practice ? 'Practice run, not saved'
@@ -135,7 +135,7 @@ export function shareText(game: Game, link: string | null, day: string | null): 
   const lines = [
     day ? `Yesterme daily challenge, ${day}` : 'Yesterme',
     how,
-    `Score ${points(game.finalScore)}, ${plural(game.stats.cores, 'core')}, ${plural(game.stats.ghosts, 'ghost')} killed`,
+    `Score ${points(game.finalScore)} on ${game.difficulty.name}, ${plural(game.stats.cores, 'core')}, ${plural(game.stats.ghosts, 'ghost')} killed`,
     link ? 'Can you beat me? Same cores to start, same upgrades on offer:' : 'Can you beat me?',
   ];
   if (link) lines.push(link);
