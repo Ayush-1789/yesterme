@@ -1,5 +1,6 @@
 import { TICK_RATE } from './balance';
 import type { Crowd } from './modes';
+import type { UpgradeId } from './upgrades';
 
 const sec = (s: number) => Math.round(s * TICK_RATE);
 const perSec = (v: number) => v / TICK_RATE;
@@ -16,7 +17,7 @@ export interface TwistInfo {
   help: string;
   /** One line while you play. */
   hint: string;
-  /** Your own ghosts are the enemy: only in rounds 3, 6 and 9. */
+  /** Your own ghosts are the enemy: in Twist only in rounds 3, 6 and 9. */
   ghosts: boolean;
   /** 1 to 3. Harder ones pay more and come later. */
   danger: 1 | 2 | 3;
@@ -27,6 +28,10 @@ export interface TwistInfo {
   quota?: number;
   /** Would be unfair or pointless together. Listed on one side only. */
   clashes?: readonly TwistId[];
+  /** Upgrades that do nothing under it. Never on offer when the whole run is about this twist. */
+  useless?: readonly UpgradeId[];
+  /** Makes no sense against a boss. */
+  notForBoss?: boolean;
 }
 
 export const TWISTS: readonly TwistInfo[] = [
@@ -71,6 +76,7 @@ export const TWISTS: readonly TwistInfo[] = [
     help: 'You have one powerful shot that goes through everything. Then you must pick it up again.',
     hint: 'Fetch your bullet before a Thief does', extra: -1, quota: 0.5,
     enemies: { chaser: 4, thief: 1 }, clashes: ['hotCore', 'noGuns', 'twins'],
+    useless: ['split', 'rapid', 'tail'],
   },
   {
     id: 'frozen', name: 'Frozen time', danger: 1, ghosts: false,
@@ -83,12 +89,14 @@ export const TWISTS: readonly TwistInfo[] = [
     help: 'Your gun is gone. Throw a ticking core and catch it again. Hit something to cool it before it explodes. The timer gets shorter with each throw.',
     hint: 'Hit something before it explodes', quota: 0.75,
     enemies: { splitter: 4 }, clashes: ['noGuns', 'twins'],
+    useless: ['ricochet', 'split', 'piercer', 'rapid', 'seeker', 'tail', 'heavy'],
   },
   {
     id: 'noGuns', name: 'No guns', danger: 3, ghosts: false,
     help: 'Smash things by dashing through them. Cores have spinning spikes with one gap. A hit refills your dash, a miss doesn’t.',
     hint: 'Dash into the gap. Fire dashes where you aim', quota: 0.65,
     enemies: { chaser: 5, shielder: 2 }, clashes: ['twins'],
+    useless: ['ricochet', 'split', 'piercer', 'longshot', 'rapid', 'seeker', 'tail', 'heavy'],
   },
   {
     id: 'twins', name: 'Twins', danger: 3, ghosts: false,
@@ -125,9 +133,11 @@ export const TWISTS: readonly TwistInfo[] = [
   {
     id: 'reversal', name: 'Role reversal', danger: 3, ghosts: true,
     help: 'Now you are the ghost. Stop your past self from meeting its quota. It has the upgrades you had, and it shoots back.',
-    hint: 'Break it, or take its cores first', enemies: {},
+    hint: 'Break it, or take its cores first', enemies: {}, notForBoss: true,
   },
 ];
+
+export const isTwist = (id: unknown): id is TwistId => TWISTS.some((t) => t.id === id);
 
 const BY_ID = new Map(TWISTS.map((t) => [t.id, t]));
 export const twistOf = (id: TwistId): TwistInfo => BY_ID.get(id)!;
@@ -219,7 +229,7 @@ export const TWIST = {
   swap: { after: sec(0.6), safe: sec(0.6) },
   echo: { delay: sec(3) },
   reversal: {
-    hp: 15, hpPerRound: 3, speed: perSec(205), quotas: { 3: 16, 6: 18, 9: 20 } as Record<number, number>,
+    hp: 15, hpPerRound: 3, speed: perSec(205), quota: (round: number) => 14 + (round * 2) / 3,
     back: sec(3.2), every: 14, near: 170, reach: 360, seesYou: 320, turn: 26, attends: sec(3), toYou: sec(1.2),
   },
 } as const;

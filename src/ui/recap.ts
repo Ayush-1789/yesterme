@@ -1,5 +1,5 @@
 import { GHOST, PLAYER, ROUND, TICK_RATE } from '../config/balance';
-import { isDoubleRound, isGhostRound } from '../config/twists';
+import { isDoubleRound } from '../config/twists';
 import type { Game } from '../sim/game';
 import { enemyChips } from './modeCards';
 import { make, plural, points, svg } from './dom';
@@ -17,6 +17,7 @@ function tile(tone: string, label: string, value: Node | string, note: string): 
 
 /** How the round went and what comes next, as four facts instead of a paragraph. */
 export function roundRecap(g: Game, ghosts: number): HTMLElement {
+  if (!g.mode.timed) return stretchRecap(g);
   const next = g.round + 1;
   const left = plural(ghosts, 'ghost');
   const quota = `Quota: ${g.quotaOf(next)} cores`;
@@ -35,8 +36,21 @@ export function roundRecap(g: Game, ghosts: number): HTMLElement {
       ? tile('hurt', `Round ${next}`, 'Boss', `${left}, fighting as one`)
       : crowd ? tile('you', `Round ${next}`, enemyChips(crowd.kinds), quota)
       : g.mode.id === 'twist'
-        ? tile('ghosts', `Round ${next}`, isDoubleRound(next) ? 'Two twists' : isGhostRound(next) ? left : 'New twist', 'You choose which')
+        ? tile('ghosts', `Round ${next}`, isDoubleRound(next) ? 'Two twists' : g.bringsGhosts(next) ? left : 'New twist', 'You choose which')
       : tile('ghosts', `Round ${next}`, left, quota),
+  );
+}
+
+/** The same for Endless, which has no rounds. */
+function stretchRecap(g: Game): HTMLElement {
+  const next = g.round + 1;
+  const crowd = g.crowdOf(next);
+  return make('div', 'tiles',
+    tile('gold', 'Cores so far', points(g.depth), g.boss ? 'Boss beaten' : `Upgrade ${g.round} earned`),
+    tile('hurt', 'Hearts', hearts(g.player.hearts), g.player.hearts === 1 ? 'Last one!' : `${g.player.hearts} left`),
+    tile('gold', 'Score', points(g.score), `×${g.multiplierOf(next)} from here on`),
+    crowd ? tile('you', 'Next', enemyChips(crowd.kinds), `${g.quotaOf(next)} cores to the next upgrade`)
+      : tile('hurt', 'Next', 'Boss', 'Made of you'),
   );
 }
 

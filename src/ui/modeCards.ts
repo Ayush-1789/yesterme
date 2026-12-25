@@ -1,6 +1,6 @@
 import { ENEMIES, type EnemyId } from '../config/enemies';
 import type { Crowd, Mode, ModeId } from '../config/modes';
-import { payOf, twistOf, type TwistId, type TwistPick } from '../config/twists';
+import { TWISTS, payOf, twistOf, type TwistId, type TwistPick } from '../config/twists';
 import { ENEMY_LOOKS, css } from '../render/looks';
 import type { Game } from '../sim/game';
 import { make, points, svg } from './dom';
@@ -9,6 +9,7 @@ import type { Card } from './ui';
 const MODE_LOOKS: Record<ModeId, { color: string; icon: string }> = {
   classic: { color: '#7df9ff', icon: 'M21 12 5 4l4 8-4 8ZM3 8v8' },
   twist: { color: '#f56bff', icon: 'M3 7h4c6 0 4 10 10 10h4M3 17h4c2 0 3-1 4-3M13 10c1-2 2-3 4-3h4M18 4l3 3-3 3M18 14l3 3-3 3' },
+  obsession: { color: '#ff8f6b', icon: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 1v4M12 19v4M1 12h4M19 12h4' },
   endless: { color: '#ffd166', icon: 'M12 12C9 7 3 7 3 12s6 5 9 0 9-5 9 0-6 5-9 0Z' },
 };
 
@@ -66,10 +67,34 @@ export const enemyChips = (kinds: Crowd['kinds']): HTMLElement =>
   make('span', 'enemies', ...kindsOf(kinds).map((id) =>
     make('span', 'enemy-chip', enemyIcon(id), ENEMIES[id].name)));
 
-/** The same with what each of them does, for the start of an Endless run. */
-export const enemyList = (kinds: Crowd['kinds']): HTMLElement =>
-  make('ul', 'enemy-list', ...kindsOf(kinds).map((id) =>
-    make('li', '', enemyIcon(id), make('div', '', make('strong', '', ENEMIES[id].name), ` ${ENEMIES[id].help}`))));
+/** All 17 twists for an Obsession run. picked: called with whichever one you tap. */
+export function twistMenu(start: TwistId, best: (id: TwistId) => number, picked: (id: TwistId) => void): HTMLElement {
+  const detail = make('div', 'twist-detail');
+  detail.setAttribute('aria-live', 'polite');
+  const tiles = TWISTS.map((t) => {
+    const tile = make('button', 'twist-tile', svg('0 0 24 24', TWIST_ICONS[t.id]), make('span', '', t.name)) as HTMLButtonElement;
+    tile.type = 'button';
+    tile.style.setProperty('--path', PAY_COLORS[t.danger]!);
+    tile.addEventListener('click', () => {
+      choose(t.id);
+      picked(t.id);
+    });
+    return tile;
+  });
+  const choose = (id: TwistId) => {
+    const t = twistOf(id);
+    TWISTS.forEach((o, i) => tiles[i]!.setAttribute('aria-pressed', String(o.id === id)));
+    detail.replaceChildren(
+      make('div', 'twist-title', make('strong', '', t.name), make('span', 'pay', `Score ×${payOf([id])}`),
+        make('span', 'twist-best', best(id) ? `Your best: ${points(best(id))}` : 'Not played yet')),
+      make('p', '', t.help),
+      t.ghosts ? make('span', 'enemies', make('span', 'enemy-chip yours', shipIcon(), 'Your own ghosts')) : enemyChips(t.enemies));
+  };
+  choose(start);
+  return make('div', 'twist-menu', make('div', 'twist-tiles', ...tiles), detail);
+}
+
+const shipIcon = (): SVGSVGElement => svg('-20 -20 40 40', 'M17 0L-12 -12L-6 0L-12 12Z', 'enemy');
 
 export function twistCard(pick: TwistPick, game: Game, action: () => void): Card {
   const infos = pick.map(twistOf);
@@ -81,7 +106,7 @@ export function twistCard(pick: TwistPick, game: Game, action: () => void): Card
     ? make('span', 'enemies', make('span', 'enemy-chip yours', 'A boss made of your ghosts'),
       ...(kinds.hunter ? [make('span', 'enemy-chip', enemyIcon('hunter'), ENEMIES.hunter.name)] : []))
     : infos[0]!.ghosts
-      ? make('span', 'enemies', make('span', 'enemy-chip yours', svg('-20 -20 40 40', 'M17 0L-12 -12L-6 0L-12 12Z', 'enemy'),
+      ? make('span', 'enemies', make('span', 'enemy-chip yours', shipIcon(),
         pick[0] === 'reversal' ? 'Your past self' : past === 1 ? 'Your ghost' : 'Your ghosts'))
       : enemyChips(kinds);
   return {

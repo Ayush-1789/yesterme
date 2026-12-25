@@ -1,3 +1,4 @@
+import { FIRST_SHIP, type ShipId } from '../config/ships';
 import type { UpgradeId } from '../config/upgrades';
 
 /** What a player actually did in one round, tick by tick. Ghosts play this back. */
@@ -15,17 +16,44 @@ export interface Track {
   round: number;
   /** Your picks up to that round, in order. */
   upgrades: readonly UpgradeId[];
+  ship: ShipId;
   x: Float64Array;
   y: Float64Array;
   aim: Uint16Array;
   flags: Uint8Array;
 }
 
-export const createTrack = (round: number, ticks: number, upgrades: readonly UpgradeId[]): Track => ({
+export const createTrack = (
+  round: number, ticks: number, upgrades: readonly UpgradeId[], ship: ShipId = FIRST_SHIP,
+): Track => ({
   round,
   upgrades: [...upgrades],
+  ship,
   x: new Float64Array(ticks),
   y: new Float64Array(ticks),
   aim: new Uint16Array(ticks),
   flags: new Uint8Array(ticks),
 });
+
+/** Twice the room, for a recording without an end in sight. */
+export function extend(t: Track): Track {
+  const longer = createTrack(t.round, t.x.length * 2, t.upgrades, t.ship);
+  for (const key of ['x', 'y', 'aim', 'flags'] as const) longer[key].set(t[key]);
+  return longer;
+}
+
+/** A piece of a longer recording. If that is not long enough, it ends standing still. */
+export function cut(
+  t: Track, from: number, ticks: number, recorded: number, round: number, upgrades: readonly UpgradeId[],
+): Track {
+  const piece = createTrack(round, ticks, upgrades, t.ship);
+  const start = Math.max(0, Math.min(from, recorded - ticks));
+  for (let i = 0; i < ticks; i++) {
+    const at = Math.min(start + i, Math.max(0, recorded - 1));
+    piece.x[i] = t.x[at]!;
+    piece.y[i] = t.y[at]!;
+    piece.aim[i] = t.aim[at]!;
+    piece.flags[i] = start + i < recorded ? t.flags[at]! : 0;
+  }
+  return piece;
+}

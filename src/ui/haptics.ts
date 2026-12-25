@@ -17,6 +17,7 @@ export function buzzFor(e: GameEvent, dead: boolean): Buzz | null {
     case 'quotaMissed': return { strength: dead ? 5 : 4, pattern: dead ? [160, 60, 320] : [90, 70, 130] };
     case 'bossKilled': return { strength: 3, pattern: [50, 40, 50, 40, 200] };
     case 'ultimate': return { strength: 2, pattern: [80] };
+    case 'streak': return { strength: 1, pattern: [15] };
     case 'shieldBroken': return e.round === 0 ? { strength: 2, pattern: [50, 30, 25] } : null;
     case 'bossStunned': return { strength: 1, pattern: [60] };
     case 'ghostKilled': return { strength: 1, pattern: [25] };

@@ -17,7 +17,7 @@ export interface Enemy {
   speed: number;
   /** What killing it counts for, in cores. */
   worth: number;
-  /** Endless round from which it can turn up. 0: never by itself. */
+  /** Stretch of Endless from which it can turn up. 0: never by itself. */
   from: number;
   /** How much of a crowd one of these makes up for. */
   most: number;
@@ -60,11 +60,15 @@ export const ENEMIES: Readonly<Record<EnemyId, Enemy>> = {
 
 export const ENEMY_IDS = Object.keys(ENEMIES) as EnemyId[];
 
+/** Everything that gets introduced before you first face it: enemies, and what your past makes of you. */
+export type Threat = EnemyId | 'ghost' | 'boss';
+export const THREATS: readonly Threat[] = [...ENEMY_IDS, 'ghost', 'boss'];
+
 /**
  * Bullets, bombs and hits remember who they came from by number. Your ghosts use the
  * round they were recorded in, so everything else is below zero, and 0 is you or the boss.
  */
-export const OWNER = { shadow: -1, echo: -2, mirror: -3, enemies: -10 } as const;
+export const OWNER = { shadow: -1, echo: -2, mirror: -3, friend: -4, enemies: -10 } as const;
 
 export const ownerOf = (id: EnemyId): number => OWNER.enemies - ENEMY_IDS.indexOf(id);
 export const enemyOf = (owner: number): Enemy | null => {

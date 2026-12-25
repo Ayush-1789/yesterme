@@ -23,7 +23,7 @@ export function autoAim(game: Game): number | null {
     aim = aimOf(x + vx * ticks - p.x, y + vy * ticks - p.y);
   };
   for (const g of game.ghosts) {
-    if (!g.alive || g.shielded || g.dashing) continue;
+    if (!game.canHurt(g)) continue;
     const blocked = blocksFront(g, aimOf(g.x - p.x, g.y - p.y));
     consider(g.x, g.y, g.vx, g.vy, blocked ? 500 : 0);
   }

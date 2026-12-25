@@ -14,6 +14,7 @@ export class Mirror extends Twist {
 
   override step(): void {
     const { game } = this;
+    if (game.stopped) return;
     const p = game.player;
     const at = game.tick;
     const [x, y] = [ARENA.w - p.x, ARENA.h - p.y];
@@ -30,7 +31,7 @@ export class Mirror extends Twist {
     const g = this.ghost;
     const flags = game.path.flags[at]!;
     Object.assign(g, {
-      vx: x - g.x, vy: y - g.y, x, y, aim: (p.aim + AIM_STEPS / 2) & (AIM_STEPS - 1), build: p.build,
+      vx: x - g.x, vy: y - g.y, x, y, aim: game.lured(g, (p.aim + AIM_STEPS / 2) & (AIM_STEPS - 1)), build: p.build,
       dashing: (flags & TRACK_DASHING) !== 0,
     });
     game.act(flags, g, g.round);
@@ -67,6 +68,7 @@ export class Rewind extends Twist {
   override begin(): void {
     const { game } = this;
     game.laws.backwards = true;
+    if (game.boss) return; // there it is up to the boss when they fly their rounds
     const speed = game.bulletSpeed(true);
     for (const g of game.ghosts) {
       const t = g.track;
@@ -129,7 +131,7 @@ export class Swap extends Twist {
       v.left -= game.rate;
       if (v.left > 0) return true;
       for (const g of game.ghosts) {
-        if (!g.alive || g.role !== 'ghost') continue;
+        if (!g.alive || g.role !== 'ghost' || g.ally > 0) continue;
         const aim = aimAlong(v.x - g.x, v.y - g.y);
         game.addBullet(g.x, g.y, aim, { hostile: true, owner: g.round, range: ARENA.w * 1.2 });
         game.events.push({ type: 'shot', x: g.x, y: g.y, aim, hostile: true });
@@ -166,7 +168,7 @@ export class Echo extends Twist {
     const [x, y] = [t.x[at]!, t.y[at]!];
     const flags = t.flags[at]!;
     Object.assign(g, {
-      vx: x - g.x, vy: y - g.y, x, y, aim: t.aim[at]!, build: game.player.build, dashing: (flags & TRACK_DASHING) !== 0,
+      vx: x - g.x, vy: y - g.y, x, y, aim: game.lured(g, t.aim[at]!), build: game.player.build, dashing: (flags & TRACK_DASHING) !== 0,
     });
     if (at !== this.seen) game.act(flags, g, OWNER.echo);
     this.seen = at;
@@ -198,7 +200,7 @@ export class Reversal extends Twist {
     const { hp, hpPerRound } = TWIST.reversal;
     const g = game.createGhost('double', null, GHOST.radius, hp + hpPerRound * game.round);
     const track = game.tracks[game.tracks.length - 1];
-    const build = buildOf(track?.upgrades ?? []);
+    const build = buildOf(track?.upgrades ?? [], game.model.id);
     Object.assign(g, { round: game.laws.rival, x, y, build, guard: build.shield });
     game.ghosts.push(g);
     this.ghost = g;
@@ -220,7 +222,7 @@ export class Reversal extends Twist {
     const g = this.ghost!;
     this.clock += rate;
     this.cooldown -= rate;
-    const p = game.player;
+    const p = game.nearestBody(g.x, g.y);
     const [fromX, fromY] = [g.x, g.y];
     const angry = this.clock % attends < toYou && dist2(g.x, g.y, p.x, p.y) < seesYou * seesYou;
     let goal: { x: number; y: number } = p;

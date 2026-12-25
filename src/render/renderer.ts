@@ -2,19 +2,25 @@ import { Application, Container, Graphics, Sprite, Text, type Texture } from 'pi
 import {
   ARENA, BOSS, BULLET, COMBO, CORE, PLAYER, GHOST, ULTIMATE, UPGRADE,
 } from '../config/balance';
-import { ENEMIES, ENEMY_IDS, type EnemyId } from '../config/enemies';
+import { ENEMIES, ENEMY_IDS, type EnemyId, type Threat } from '../config/enemies';
+import { lookOf } from '../config/shop';
 import { bladeAngle, type Beam, type Game, type GameEvent, type Ghost, type Ship } from '../sim/game';
 import { ENEMY_LOOKS, SHADOW_COLOR, ghostColor, labelOf } from './looks';
 import { createTextures, type Textures } from './textures';
 import { TWIN_COLOR, TwistView } from './twistView';
+import type { Wallet } from '../ui/wallet';
 
 export { ghostColor };
 
+/** Player changes with the colour you wear. */
 const COLOR = { player: 0x7df9ff, core: 0xffd166, dim: 0x24304f, floor: 0x090c18, hurt: 0xff4d5e };
 /** A hostile bullet looks like whoever fired it. Owner 0 is the boss's heart. */
 const bulletColor = (owner: number): number => (owner === 0 ? 0xff7a8a : ghostColor(owner));
 
 const MOVE_NAMES = { charge: 'Charge!', crossfire: 'Crossfire!', scatter: 'Break formation!' } as const;
+
+const FIRST_COLOR = COLOR.player;
+const GLITCH_SECONDS = 1;
 
 const MAX_PARTICLES = 500;
 /** Radius of the ring texture as drawn at particle size 1. */
@@ -57,11 +63,14 @@ export class Renderer {
   private readonly app = new Application();
   private readonly world = new Container();
   private tex!: Textures;
-  private pools!: Record<'core' | 'orb' | 'streak' | 'ball' | 'spark' | 'ring' | 'ship' | 'blade' | 'mine' | 'heart', SpritePool>;
+  private pools!: Record<'core' | 'orb' | 'streak' | 'ball' | 'spark' | 'ring' | 'ship' | 'blade' | 'mine' | 'heart' | 'hollow' | 'wisp', SpritePool>;
   private enemies!: Record<EnemyId, SpritePool>;
   private twists!: TwistView;
   /** Enemies you already know need no name above them. */
-  met: ReadonlySet<EnemyId> = new Set();
+  met: ReadonlySet<Threat> = new Set();
+  private wearing: Wallet['wearing'] = {};
+  /** Where you broke up into static, and seconds left of it. */
+  private static = { x: 0, y: 0, left: 0 };
   private labels: Text[] = [];
   private bars = new Graphics();
   private warnings = new Graphics();
@@ -115,6 +124,8 @@ export class Renderer {
       core: new SpritePool(things, this.tex.core),
       orb: new SpritePool(things, this.tex.orb),
       ship: new SpritePool(ships, this.tex.ship),
+      hollow: new SpritePool(ships, this.tex.hollow),
+      wisp: new SpritePool(ships, this.tex.wisp),
       streak: new SpritePool(shots, this.tex.streak),
       ball: new SpritePool(shots, this.tex.ball),
     };
@@ -135,6 +146,12 @@ export class Renderer {
   }
   private labelLayer!: Container;
 
+  /** Puts on what you chose in the shop. */
+  wear(wearing: Wallet['wearing']): void {
+    this.wearing = wearing;
+    COLOR.player = (wearing.colour && lookOf(wearing.colour).color) ?? FIRST_COLOR;
+  }
+
   /** Call before each sim step, so frames can blend between ticks. */
   capture(game: Game): void {
     this.prev = {
@@ -151,6 +168,7 @@ export class Renderer {
     this.popups = [];
     this.flashes = [];
     this.bannerLife = 0;
+    this.static.left = 0;
     this.shake = 0;
     this.capture(game);
   }
@@ -185,10 +203,21 @@ export class Renderer {
           this.burst(e.x, e.y, COLOR.dim, 3, 2);
           break;
         case 'ultimate':
-          this.burst(e.x, e.y, COLOR.player, 60, 16);
-          this.ring(e.x, e.y, COLOR.player, ULTIMATE.radius / RING_RADIUS);
+          this.burst(e.x, e.y, COLOR.player, e.kind === 'nova' ? 60 : 24, e.kind === 'nova' ? 16 : 8);
+          // Time stop reaches everything, and the others only say that they began.
+          this.ring(e.x, e.y, COLOR.player, e.kind === 'nova' ? ULTIMATE.radius / RING_RADIUS : e.kind === 'stop' ? 14 : 1.6);
+          if (e.kind !== 'nova') break;
           this.ring(e.x, e.y, 0xffffff, (ULTIMATE.radius * 0.6) / RING_RADIUS);
           this.shake = Math.max(this.shake, 16);
+          break;
+        case 'ultimateOver':
+          this.ring(e.x, e.y, COLOR.player, 0.9);
+          break;
+        case 'streak':
+          this.popup(game.player.x, game.player.y - 40, `Streak +${Math.round(e.bonus * 100)}%`, 0xffffff);
+          break;
+        case 'pressure':
+          this.announce(game.boss ? 'The boss is losing patience: its bullets get faster' : 'Too slow! They get tougher', 3);
           break;
         case 'bossMove':
           if (e.move in MOVE_NAMES) {
@@ -210,7 +239,7 @@ export class Renderer {
           this.burst(e.x, e.y, SHADOW_COLOR, 60, 12);
           this.ring(e.x, e.y, SHADOW_COLOR, 5);
           this.announce(
-            `Your shadow repeats what you did ${BOSS.shadow.delay / 60} seconds ago. +${BOSS.shadow.extraTicks / 60} seconds!`,
+            `Your shadow repeats what you did ${BOSS.shadow.delay / 60} seconds ago.${game.mode.timed ? ` +${BOSS.shadow.extraTicks / 60} seconds!` : ''}`,
             4,
           );
           this.shake = Math.max(this.shake, 18);
@@ -290,15 +319,87 @@ export class Renderer {
           this.burst(e.x, e.y, COLOR.hurt, 30, 8);
           this.ring(e.x, e.y, COLOR.hurt, 1.5);
           this.shake = Math.max(this.shake, 14);
+          if (game.player.hearts <= 0) this.lastBreath(e.x, e.y);
           break;
       }
     }
     if (game.tick % 3 === 0) {
       for (const g of game.ghosts) {
-        if (g.alive && g.npc?.kind !== 'lurker' && (g.role !== 'heart' && (g.role !== 'self' || game.boss?.move === 'scatter'))) this.trail(g.x, g.y, ghostColor(g.round));
+        if (g.alive && g.npc?.kind !== 'lurker' && (g.role !== 'heart' && (g.role !== 'self' || game.boss?.move === 'scatter'))) this.trail(g.x, g.y, g.ally > 0 ? COLOR.player : ghostColor(g.round));
       }
     }
+    this.wake(game);
     if (game.player.dashTicks > 0) this.trail(game.player.x, game.player.y, COLOR.player);
+  }
+
+  /** The trail you wear. */
+  private wake(game: Game): void {
+    const { trail } = this.wearing;
+    const { x, y } = game.player;
+    if (!trail || (x === this.prev.x && y === this.prev.y)) return;
+    if (trail === 'comet') {
+      this.add({ x, y, vx: 0, vy: 0, life: 38, size: 1.15, color: COLOR.player, ring: false });
+      return;
+    }
+    if (game.tick % 2) return;
+    const drift = () => (Math.random() - 0.5) * 1.6;
+    this.add({
+      x: x + drift() * 6, y: y + drift() * 6, vx: drift(), vy: drift(), life: 40 + Math.random() * 30,
+      size: 0.35 + Math.random() * 0.4, color: game.tick % 6 ? COLOR.player : 0xffffff, ring: false,
+    });
+  }
+
+  /** The death effect you wear. */
+  private lastBreath(x: number, y: number): void {
+    if (this.wearing.death === 'glitch') this.static = { x, y, left: GLITCH_SECONDS };
+    if (this.wearing.death !== 'supernova') return;
+    for (const [color, count, speed] of [[COLOR.player, 90, 22], [0xffffff, 60, 14], [COLOR.core, 40, 9]] as const) {
+      this.burst(x, y, color, count, speed);
+    }
+    for (const [color, size] of [[COLOR.player, 9], [0xffffff, 6], [COLOR.core, 3]] as const) this.ring(x, y, color, size);
+    this.shake = Math.max(this.shake, 30);
+  }
+
+  private drawStatic(dt: number): void {
+    const s = this.static;
+    if (s.left <= 0) return;
+    s.left -= dt;
+    const k = Math.max(0, s.left / GLITCH_SECONDS);
+    for (let i = 0; i < 16; i++) {
+      const w = 12 + Math.random() * 60 * (1.4 - k);
+      const y = s.y + (i - 8) * 5;
+      const x = s.x + (Math.random() - 0.5) * 90 * (1.2 - k) - w / 2;
+      this.bars.rect(x, y, w, 3).fill({ color: [COLOR.player, 0xffffff, COLOR.hurt][i % 3]!, alpha: 0.9 * k });
+    }
+  }
+
+  /** The effect you wear around your ship. */
+  private drawEffect(x: number, y: number, time: number): void {
+    const { effect } = this.wearing;
+    if (effect === 'pulsar') {
+      for (const phase of [0, 0.5]) {
+        const k = (time / 50 + phase) % 1;
+        const s = this.pools.ring.next();
+        s.position.set(x, y);
+        s.scale.set(0.12 + 0.36 * k);
+        s.alpha = 0.6 * (1 - k);
+        s.tint = COLOR.player;
+      }
+    } else if (effect === 'crown') {
+      const points: number[] = [];
+      for (let i = 0; i < 16; i++) {
+        const a = time / 60 + (i * Math.PI) / 8;
+        const r = i % 2 ? 23 : 29;
+        points.push(x + Math.cos(a) * r, y + Math.sin(a) * r);
+      }
+      this.bars.poly(points).stroke({ width: 2, color: COLOR.core, alpha: 0.85 });
+    } else if (effect === 'constellation') {
+      for (let i = 0; i < 8; i++) {
+        const a = time / 70 + (i * Math.PI) / 4;
+        this.bars.circle(x + Math.cos(a) * 28, y + Math.sin(a) * 28, 1.8 + Math.sin(time / 12 + i * 2) * 0.7)
+          .fill({ color: 0xffffff, alpha: 0.95 });
+      }
+    }
   }
 
   /** dt runs slow in slow motion, realDt never does. alpha: how far we are between the previous tick and the current one, 0 to 1. */
@@ -332,6 +433,8 @@ export class Renderer {
     const ownBlades = Math.max(0, game.tick - 2 + alpha);
 
     this.bars.clear();
+    this.drawStatic(realDt);
+    if (game.decoy) this.drawDecoy(game, game.decoy, time);
     // There can be fewer ghosts than last time, after erasing one or starting over.
     for (const l of this.labels.slice(game.ghosts.length)) l.visible = false;
     game.ghosts.forEach((g, i) => {
@@ -348,15 +451,17 @@ export class Renderer {
         if (!seen) this.bars.circle(x, y, 9 + Math.sin(time / 10) * 2).fill({ color: COLOR.hurt });
         return;
       }
-      const color = ghostColor(g.round);
+      const color = g.ally > 0 ? COLOR.player : ghostColor(g.round);
       if (label.text !== name) label.text = name;
       label.tint = color;
       label.position.set(x, y - 36);
+      if (g.ally > 0) this.drawAlly(g, x, y, time);
       if (g.npc) {
         this.drawEnemy(g, x, y, time, seen);
         return;
       }
-      const s = this.pools.ship.next();
+      const s = this.pools[(g.role === 'ghost' || g.role === 'self') && this.wearing.ghosts === 'hollow' ? 'hollow'
+        : (g.role === 'ghost' || g.role === 'self') && this.wearing.ghosts === 'wisp' ? 'wisp' : 'ship'].next();
       s.position.set(x, y);
       s.rotation = (g.aim / 1024) * Math.PI * 2;
       s.scale.set(0.5);
@@ -389,7 +494,7 @@ export class Renderer {
       s.rotation = (p.aim / 1024) * Math.PI * 2;
       s.scale.set(0.55);
       s.tint = COLOR.player;
-      const blinking = game.tick > 0 && p.invuln > 0 && p.dashTicks === 0 && game.tick % 10 < 5;
+      const blinking = game.tick > 0 && p.invuln > 0 && p.dashTicks === 0 && !game.stopped && game.tick % 10 < 5;
       s.alpha = blinking ? 0.35 : 1;
       if (game.charge >= ULTIMATE.charge) {
         const ready = this.pools.ring.next();
@@ -406,6 +511,7 @@ export class Renderer {
         here.alpha = 0.9;
         here.tint = COLOR.player;
       }
+      this.drawEffect(x, y, time);
       if (p.guard) this.drawGuard(x, y, COLOR.player);
       if (p.rage > 0) this.drawRage(x, y, time, COLOR.core);
       this.drawBlades(p, x, y, ownBlades, COLOR.player);
@@ -462,7 +568,7 @@ export class Renderer {
     s.position.set(x, y);
     s.scale.set(size / 2);
     s.rotation = look.turns ? (g.aim / 1024) * Math.PI * 2 : 0;
-    s.tint = kind === 'lurker' ? 0xffffff : look.color;
+    s.tint = kind === 'lurker' ? 0xffffff : g.ally > 0 ? COLOR.player : look.color;
     s.alpha = 1;
     if (kind === 'lurker') {
       // Hidden: little more than a pair of eyes. It rears up before it lunges.
@@ -494,6 +600,31 @@ export class Renderer {
     for (let i = 0; i < pips && !small; i++) {
       this.bars.circle(x + (i - (pips - 1) / 2) * 7, y + g.radius + 18, 2).fill({ color: look.color });
     }
+  }
+
+  /** Someone on your side for now: ringed in your colour, and the ring runs out. */
+  private drawAlly(g: Ghost, x: number, y: number, time: number): void {
+    const left = g.ally / ULTIMATE.betrayal.ticks;
+    // It blinks before it turns on you again.
+    if (g.ally < 50 && Math.sin(time) < 0) return;
+    const r = g.radius + 12;
+    this.bars.moveTo(x, y - r).arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * left)
+      .stroke({ width: 3, color: COLOR.player, alpha: 0.95 });
+  }
+
+  /** The fake you, and how long it lasts. */
+  private drawDecoy(game: Game, { x, y }: { x: number; y: number }, time: number): void {
+    const left = game.ultimateLeft / ULTIMATE.decoy.ticks;
+    const s = this.pools.ship.next();
+    s.position.set(x, y);
+    s.rotation = time / 9;
+    s.scale.set(0.55 + Math.sin(time / 4) * 0.05);
+    s.alpha = 0.75;
+    s.tint = COLOR.player;
+    this.bars.moveTo(x, y - 30).arc(x, y, 30, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * left)
+      .stroke({ width: 3, color: COLOR.player, alpha: 0.9 });
+    // How far it will reach when it blows up, once that is close.
+    if (left < 0.3) this.bars.circle(x, y, ULTIMATE.decoy.blast).stroke({ width: 2, color: COLOR.player, alpha: 0.5 });
   }
 
   /** The line a charge will take, and where scattering ghosts are headed. */

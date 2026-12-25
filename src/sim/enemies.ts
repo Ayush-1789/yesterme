@@ -63,6 +63,13 @@ export function beginCrowd(game: Game): void {
   }
 }
 
+/** Without a clock, someone new shows up at once, however full the arena is. */
+export function announceNew(game: Game): void {
+  for (const kind of Object.keys(game.crowd?.kinds ?? {}) as EnemyId[]) {
+    if (ENEMIES[kind].from === game.round) game.arrivals.push({ kind, ...freeSpot(game), left: CROWD.warn });
+  }
+}
+
 function plan(game: Game): Arrival | null {
   const { crowd } = game;
   if (!crowd) return null;
@@ -76,6 +83,10 @@ function plan(game: Game): Arrival | null {
   );
   if (open.length === 0) return null;
   const kind = open[Math.floor(game.rng.next() * open.length)]!;
+  return { kind, ...freeSpot(game), left: CROWD.warn };
+}
+
+function freeSpot(game: Game): { x: number; y: number } {
   const { x0, y0, x1, y1 } = game.field;
   const m = 40;
   let x = 0;
@@ -86,7 +97,7 @@ function plan(game: Game): Arrival | null {
     const free = game.bodies.every((b) => dist2(x, y, b.x, b.y) >= CROWD.minDist * CROWD.minDist);
     if (free && !game.avoids(x, y)) break;
   }
-  return { kind, x, y, left: CROWD.warn };
+  return { x, y };
 }
 
 const pauseOf = (game: Game, ticks: number): number => ticks / (1 + CROWD.hurry * (game.crowd?.tough ?? 0));
@@ -114,7 +125,7 @@ function stepCrowd(game: Game): void {
 
 export function stepEnemies(game: Game): void {
   if (game.crowd) stepCrowd(game);
-  const npcs = game.ghosts.filter((g): g is Flown => g.alive && isNpc(g));
+  const npcs = game.ghosts.filter((g): g is Flown => g.alive && isNpc(g) && g.ally === 0);
   const { rate } = game;
   for (const g of npcs) {
     const { x, y } = g;

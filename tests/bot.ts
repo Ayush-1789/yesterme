@@ -4,7 +4,7 @@ import type { ModeId } from '../src/config/modes';
 import { createRunLog, hashGame, recordCommand, recordRound, recordTwist, type RunLog } from '../src/replay/runLog';
 import { BTN, packCommand } from '../src/sim/command';
 import { blocksFront } from '../src/sim/enemies';
-import { Game, type Core } from '../src/sim/game';
+import { Game, type Core, type Loadout } from '../src/sim/game';
 import { aimAlong } from '../src/sim/math';
 import type { Twist } from '../src/sim/twist';
 import { BlackHole, Lasers, Lava, Shrink, gapAim } from '../src/sim/twistsArena';
@@ -20,7 +20,7 @@ const MOVES = [
 export function botCommand(game: Game): number {
   const p = game.player;
   const dist = (o: { x: number; y: number }) => Math.hypot(o.x - p.x, o.y - p.y);
-  const enemies = game.ghosts.filter((g) => g.alive);
+  const enemies = game.ghosts.filter((g) => g.alive && g.ally === 0);
   const twist = <T extends Twist>(kind: new (g: Game) => T): T | undefined =>
     game.twists.find((t): t is T => t instanceof kind);
   const [one, lava, lasers, shrink, hole] = [twist(OneBullet), twist(Lava), twist(Lasers), twist(Shrink), twist(BlackHole)];
@@ -101,8 +101,8 @@ export function botCommand(game: Game): number {
     if (move === MOVES[0] && game.twists.some((t) => t.id === 'frozen')) continue;
     let cost = 0;
     for (const t of [3, 7, 12, 18, 25]) {
-      const x = Math.min(ARENA.w - 14, Math.max(14, p.x + move[0] * PLAYER.speed * t));
-      const y = Math.min(ARENA.h - 14, Math.max(14, p.y + move[1] * PLAYER.speed * t));
+      const x = Math.min(ARENA.w - 14, Math.max(14, p.x + move[0] * PLAYER.speed * game.model.speed * t));
+      const y = Math.min(ARENA.h - 14, Math.max(14, p.y + move[1] * PLAYER.speed * game.model.speed * t));
       cost += danger(x, y, t) * (30 / (t + 8));
       if (game.twin) cost += danger(ARENA.w - x, y, t) * (30 / (t + 8));
       if (t === 25) cost += Math.abs(Math.hypot(target.x - x, target.y - y) - ideal) / (loose ? 25 : 90);
@@ -122,7 +122,7 @@ export function botCommand(game: Game): number {
     if (b.warn > 4 || ahead < 0 || ahead > 60 || Math.abs(along - b.gap) < 80 || p.dashCooldown > 1) continue;
     buttons = BTN.dash | (b.upright ? (b.way > 0 ? BTN.left : BTN.right) : b.way > 0 ? BTN.up : BTN.down);
   }
-  if (dist(target) < BULLET.range) buttons |= BTN.fire;
+  if (dist(target) < BULLET.range * game.model.range) buttons |= BTN.fire;
   if (enemies.some((g) => !g.shielded && dist(g) < ULTIMATE.radius)) buttons |= BTN.ultimate;
   if (dashes) {
     const core = game.cores.includes(target as Core) ? (target as Core) : null;
@@ -145,9 +145,10 @@ export interface BotRun {
 /** Plays a whole run and banks after bankAfter, if it lives that long. */
 export function playBot(
   seed: number, bankAfter = 12, hash = true, difficulty: DifficultyId = 'medium', mode: ModeId = 'classic',
+  loadout: Partial<Loadout> = {},
 ): BotRun {
   const run: BotRun = {
-    game: new Game(seed, difficulty, mode), log: createRunLog(seed, difficulty, mode), hashes: [], notes: [],
+    game: new Game(seed, difficulty, mode, loadout), log: createRunLog(seed, difficulty, mode, loadout), hashes: [], notes: [],
   };
   const { game, log } = run;
   for (;;) {
@@ -166,14 +167,14 @@ export function playBot(
       ? `${game.boss.defeated ? 'beat' : 'missed'} in ${Math.round(game.tick / 60)}s`
       : `${game.progress}/${game.quota}`;
     const twists = game.twists.map((t) => t.id).join('+');
-    run.notes.push(`r${game.round} ${twists} ${result} h${game.player.hearts} c${game.charge}`);
+    run.notes.push(`r${game.round} ${twists} ${result} h${game.player.hearts} c${game.charge} s${game.streak} ${Math.round(game.tick / 60)}s ${game.score}`);
     if (game.status !== 'roundOver') return run;
     if (game.round >= bankAfter) {
       game.bank();
       log.banked = true;
       return run;
     }
-    const pick = game.offers[seed % 3] ?? game.offers[0] ?? null;
+    const pick = game.offers[seed % game.offers.length] ?? game.offers[0] ?? null;
     const erase = game.mustErase ? game.tracks[seed % game.tracks.length]!.round : null;
     game.nextRound(pick, erase);
     recordRound(log, pick, erase);

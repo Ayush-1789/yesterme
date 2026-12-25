@@ -2,7 +2,12 @@ import { ARENA, ROUND } from '../config/balance';
 import { OWNER, enemyOf } from '../config/enemies';
 import type { Track } from '../replay/track';
 import type { Game } from '../sim/game';
-import { plural, points } from './dom';
+import { twistOf } from '../config/twists';
+import { CREDITS } from '../config/shop';
+import { creditsChip, plural, points } from './dom';
+
+export const modeName = (game: Game): string =>
+  (game.obsession ? `${game.mode.name}: ${twistOf(game.obsession).name}` : game.mode.name);
 
 
 const lower = (who: string) => who.replace(/^(Your|The|An?)\b/, (w) => w.toLowerCase());
@@ -46,10 +51,10 @@ export function causeOfDeath(game: Game): string {
 
 const NS = 'http://www.w3.org/2000/svg';
 
-function line(track: Readonly<Track>, ticks: number, color: string, className: string): SVGPathElement {
+function line(track: Readonly<Track>, from: number, ticks: number, color: string, className: string): SVGPathElement {
   let d = '';
-  for (let i = 0; i < ticks; i += 6) {
-    d += `${i ? 'L' : 'M'}${Math.round(track.x[i]!)} ${Math.round(track.y[i]!)}`;
+  for (let i = from; i < ticks; i += 6) {
+    d += `${i > from ? 'L' : 'M'}${Math.round(track.x[i]!)} ${Math.round(track.y[i]!)}`;
   }
   const path = document.createElementNS(NS, 'path');
   path.setAttribute('d', d);
@@ -70,10 +75,11 @@ function drawing(game: Game, ghostColor: (round: number) => string): SVGSVGEleme
   const killer = dead && game.lastHurt?.how !== 'time' ? game.lastHurt?.owner : undefined;
   const pick = (t: Track) => (killer === undefined ? '' : t.round === killer ? 'killer' : 'dim');
   const tracks = [...game.tracks].sort((a, b) => Number(a.round === killer) - Number(b.round === killer));
-  svg.append(...tracks.map((t) => line(t, ROUND.ticks, ghostColor(t.round), pick(t))));
+  svg.append(...tracks.map((t) => line(t, 0, ROUND.ticks, ghostColor(t.round), pick(t))));
   if (dead && game.tick > 1 && game.lastHurt?.how !== 'time') {
     const { x, y } = game.player;
-    svg.append(line(game.path, game.tick, '#7df9ff', 'you'));
+    // Without a clock that can be minutes: the end is what counts.
+    svg.append(line(game.path, Math.max(0, game.tick - ROUND.ticks), game.tick, '#7df9ff', 'you'));
     const cross = document.createElementNS(NS, 'path');
     cross.setAttribute('d', `M${x - 24} ${y - 24}L${x + 24} ${y + 24}M${x + 24} ${y - 24}L${x - 24} ${y + 24}`);
     cross.setAttribute('class', 'cross');
@@ -92,9 +98,11 @@ export interface RunResult {
   /** Your day so far, this run included, if this was the daily challenge. */
   daily: { best: number; tries: number } | null;
   ghostColor: (round: number) => string;
+  /** What the run paid, and what you have now. */
+  credits: { earned: number; total: number };
 }
 
-export function summary({ game, best, practice, target, daily, ghostColor }: RunResult): HTMLElement {
+export function summary({ game, best, practice, target, daily, ghostColor, credits }: RunResult): HTMLElement {
   const root = document.createElement('div');
   root.className = 'summary';
   const add = (parent: HTMLElement, tag: string, className: string, text = '') => {
@@ -111,13 +119,13 @@ export function summary({ game, best, practice, target, daily, ghostColor }: Run
   const lived = dead && game.lastHurt?.how !== 'time';
   add(picture, 'figcaption', '', lived
     ? (game.mode.id === 'classic' ? 'Your last flight, among the ghosts you made' : 'Your last flight')
-    : game.mode.id === 'endless'
-      ? `Your last ${plural(game.tracks.length, 'round')}`
+    : !game.mode.timed
+      ? 'How you flew before the last boss'
       : `Everyone you were: ${plural(game.tracks.length, 'ghost')}`);
 
   const side = add(root, 'div', 'summary-side');
   const final = game.finalScore;
-  add(side, 'div', 'summary-label', `${game.mode.name} on ${game.difficulty.name}`);
+  add(side, 'div', 'summary-label', `${modeName(game)} on ${game.difficulty.name}`);
   add(side, 'div', 'summary-score', points(final));
   if (dead) add(side, 'div', 'summary-note', `You keep a quarter of ${points(game.score)}`);
   const verdict = practice ? 'Practice run, not saved'
@@ -133,6 +141,10 @@ export function summary({ game, best, practice, target, daily, ghostColor }: Run
         : ahead === 0 ? 'Level with the challenge'
         : `${points(-ahead)} short of the challenge`);
   }
+  if (!practice) {
+    const paid = add(side, 'div', 'summary-credits');
+    paid.append(creditsChip(credits.earned), credits.earned ? ` earned. You have ${points(credits.total)}` : `. You get 1 for every ${points(CREDITS.pointsEach)} points you keep`);
+  }
   if (daily) add(side, 'div', 'summary-verdict', `Today’s best: ${points(daily.best)} (try ${daily.tries})`);
 
   const { stats } = game;
@@ -147,42 +159,27 @@ export function summary({ game, best, practice, target, daily, ghostColor }: Run
   };
   fact('Cores smashed', points(stats.cores), 'gold');
   fact(game.mode.id === 'classic' ? 'Ghosts killed' : 'Enemies killed', points(stats.ghosts), 'ghosts');
-  fact('Near misses', points(stats.nearMisses), 'you');
+  fact('Near misses', `${points(stats.nearMisses)}, best streak ${stats.streak}`, 'you');
   fact('Bosses beaten', points(stats.bosses), 'hurt');
-  if (top.round) fact('Best round', `Round ${top.round}, ${points(top.score)}`);
+  if (top.round && game.mode.timed) fact('Best round', `Round ${top.round}, ${points(top.score)}`);
   return root;
 }
 
-const SAME = { classic: 'cores', twist: 'twists to choose from', endless: 'enemies' } as const;
+const SAME = { classic: 'cores', twist: 'twists to choose from', obsession: 'twist', endless: 'enemies' } as const;
 
 /** Plain text for a chat message. The link, if there is one, starts the same run. */
 export function shareText(game: Game, link: string | null, day: string | null): string {
+  const where = game.mode.timed ? `round ${game.round}` : plural(game.depth, 'core');
   const how = game.status === 'dead'
-    ? `I fell in round ${game.round}. ${causeOfDeath(game).replace(/\byou\b/gi, (w) => (w === 'You' ? 'I' : 'me')).replace(/^Your/, 'My')}.`
+    ? `I fell ${game.mode.timed ? 'in' : 'after'} ${where}. ${causeOfDeath(game).replace(/\byou\b/gi, (w) => (w === 'You' ? 'I' : 'me')).replace(/^Your/, 'My')}.`
     : game.won ? `I outlived myself and banked it after round ${game.round}.`
-    : `I banked it after round ${game.round}.`;
+    : `I banked it after ${where}.`;
   const lines = [
     day ? `Yesterme daily challenge, ${day}` : 'Yesterme',
     how,
-    `Score ${points(game.finalScore)} in ${game.mode.name} on ${game.difficulty.name}, ${plural(game.stats.cores, 'core')}, ${plural(game.stats.ghosts, 'ghost')} killed`,
+    `Score ${points(game.finalScore)} in ${modeName(game)} on ${game.difficulty.name}, ${plural(game.stats.cores, 'core')}, ${plural(game.stats.ghosts, 'ghost')} killed`,
     link ? `Can you beat me? Same ${SAME[game.mode.id]} and same first upgrades:` : 'Can you beat me?',
   ];
   if (link) lines.push(link);
   return lines.join('\n');
-}
-
-export async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    // Embedded pages are often denied the clipboard API, but not this older way.
-    const area = document.createElement('textarea');
-    area.value = text;
-    document.body.append(area);
-    area.select();
-    const ok = document.execCommand('copy');
-    area.remove();
-    return ok;
-  }
 }

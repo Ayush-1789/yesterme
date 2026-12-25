@@ -1,8 +1,13 @@
 import { RULES_VERSION } from '../config/balance';
 import type { DifficultyId } from '../config/difficulty';
 import type { ModeId } from '../config/modes';
+import type { BoosterId } from '../config/shop';
+import { FIRST_SHIP, type ShipId } from '../config/ships';
+import type { TwistId } from '../config/twists';
 import type { UpgradeId } from '../config/upgrades';
-import { Game } from '../sim/game';
+import { Game, type Loadout } from '../sim/game';
+
+export type Extra = 'heart' | 'reroll';
 
 export interface RoundLog {
   /** Upgrade taken just before this round. */
@@ -11,6 +16,8 @@ export interface RoundLog {
   erase: number | null;
   /** Which of the two twists on offer was chosen. Null outside Twist mode. */
   twist: number | null;
+  /** What was used between this round and the next, in order: a new hand may depend on your hearts. */
+  extras: Extra[];
   /** One packed command per tick. */
   commands: number[];
 }
@@ -21,15 +28,20 @@ export interface RunLog {
   seed: number;
   difficulty: DifficultyId;
   mode: ModeId;
+  ship: ShipId;
+  booster: BoosterId | null;
+  /** The one an Obsession run is about. */
+  twist: TwistId | null;
   rounds: RoundLog[];
   banked: boolean;
 }
 
 export const createRunLog = (
   seed: number, difficulty: DifficultyId = 'medium', mode: ModeId = 'classic',
+  { ship = FIRST_SHIP, booster = null, twist = null }: Partial<Loadout> = {},
 ): RunLog => ({
-  rules: RULES_VERSION, seed, difficulty, mode,
-  rounds: [{ pick: null, erase: null, twist: null, commands: [] }], banked: false,
+  rules: RULES_VERSION, seed, difficulty, mode, ship, booster, twist,
+  rounds: [{ pick: null, erase: null, twist: null, extras: [], commands: [] }], banked: false,
 });
 
 export const recordCommand = (log: RunLog, cmd: number): void => {
@@ -39,7 +51,11 @@ export const recordCommand = (log: RunLog, cmd: number): void => {
 export const recordRound = (
   log: RunLog, pick: UpgradeId | null, erase: number | null = null,
 ): void => {
-  log.rounds.push({ pick, erase, twist: null, commands: [] });
+  log.rounds.push({ pick, erase, twist: null, extras: [], commands: [] });
+};
+
+export const recordExtra = (log: RunLog, extra: Extra): void => {
+  log.rounds[log.rounds.length - 1]!.extras.push(extra);
 };
 
 /** For the round that is about to start. */
@@ -50,13 +66,17 @@ export const recordTwist = (log: RunLog, choice: number): void => {
 /** Re-runs a log from scratch. Throws if the log is not a legal run. */
 export function replayRun(log: RunLog, onTick?: (game: Game) => void): Game {
   if (log.rules !== RULES_VERSION) throw new Error(`Log uses rules v${log.rules}`);
-  const game = new Game(log.seed, log.difficulty, log.mode);
+  const game = new Game(log.seed, log.difficulty, log.mode, log);
   log.rounds.forEach((round, i) => {
     if (i > 0) game.nextRound(round.pick, round.erase);
     if (round.twist !== null) game.chooseTwist(round.twist);
     for (const cmd of round.commands) {
       game.step(cmd);
       onTick?.(game);
+    }
+    for (const extra of round.extras) {
+      if (extra === 'heart') game.buyHeart();
+      else game.reroll();
     }
   });
   if (log.banked) game.bank();
@@ -84,7 +104,8 @@ export function hashGame(game: Game): number {
     p.x, p.y, p.aim, p.hearts, p.fireCooldown, p.dashTicks, p.dashCooldown, p.invuln, p.guard ? 1 : 0,
     p.guardIn, p.recharges, p.rage, p.bladesOut, p.chained, p.pushX, p.pushY, p.sway, p.shots, p.heat,
     p.stormIn, p.haste, game.hunted, game.nextArrival, game.arrivals.length, game.twin?.x ?? -1,
-    ...Object.values(game.field), ...game.twists.flatMap((t) => t.state()),
+    game.streak, game.ultimateLeft, game.decoy?.x ?? -1, game.decoy?.y ?? -1, game.depth, game.crowd?.size ?? 0,
+    game.laws.hostilePace, ...Object.values(game.field), ...game.twists.flatMap((t) => t.state()),
   ].forEach(add);
   addText(game.twistOffers.join());
   const { boss } = game;
@@ -100,7 +121,7 @@ export function hashGame(game: Game): number {
     [
       g.round, g.x, g.y, g.aim, g.hp, g.bladeReady, g.guard ? 1 : 0, g.guardIn, g.recharges, g.rage,
       g.bladesOut, g.chained, g.beamReady, g.offX, g.offY, g.pushX, g.pushY, g.npc?.left ?? 0,
-      g.npc?.phase.length ?? 0, g.npc?.carrying?.length ?? 0,
+      g.npc?.phase.length ?? 0, g.npc?.carrying?.length ?? 0, g.ally,
     ].forEach(add);
   }
   for (const b of game.bullets) {

@@ -1,4 +1,4 @@
-import { ENEMIES, OWNER, enemyOf, type EnemyId } from '../config/enemies';
+import { ENEMIES, OWNER, enemyOf, type EnemyId, type Threat } from '../config/enemies';
 
 /**
  * How everything that can hurt you looks. Shapes are drawn once from the same outline in
@@ -60,10 +60,11 @@ function enemyColor(owner: number): number | null {
 }
 
 /** What to write above a ghost. Empty for one that needs no name. */
-export function labelOf(round: number, met: ReadonlySet<EnemyId>): string {
+export function labelOf(round: number, met: ReadonlySet<Threat>): string {
   if (round > 0) return String(round);
   if (round === OWNER.echo) return 'Echo';
   if (round === OWNER.mirror) return 'Mirror';
+  if (round === OWNER.friend) return 'Your copy';
   const enemy = enemyOf(round);
   return enemy && !met.has(enemy.id) ? ENEMIES[enemy.id].name : '';
 }

@@ -1,8 +1,10 @@
 import { DIFFICULTY_IDS, isDifficulty, type DifficultyId } from '../config/difficulty';
-import { ENEMY_IDS, type EnemyId } from '../config/enemies';
+import { THREATS, type Threat } from '../config/enemies';
 import { MODE_IDS, isMode, type ModeId } from '../config/modes';
+import { TWISTS, isTwist, type TwistId } from '../config/twists';
 import type { FireKey } from '../input/input';
 import { parseLayout, type Layout } from '../input/layout';
+import { parseWallet, type Wallet } from './wallet';
 
 /** Storage can be blocked, for example inside an embedded page. The game must still run. */
 function read(key: string): string | null {
@@ -23,12 +25,31 @@ function write(key: string, value: string): void {
 }
 
 /** Classic on medium keeps the old name: every score from before there was a choice was played on it. */
-const bestKey = (d: DifficultyId, m: ModeId): string =>
-  ['best', ...(m === 'classic' ? [] : [m]), ...(d === 'medium' ? [] : [d])].join('.');
-export const loadBest = (d: DifficultyId, m: ModeId): number => Number(read(bestKey(d, m))) || 0;
-export const saveBest = (d: DifficultyId, m: ModeId, score: number): void => write(bestKey(d, m), String(score));
+const bestKey = (d: DifficultyId, m: ModeId, twist: TwistId | null): string =>
+  ['best', ...(m === 'classic' ? [] : [m]), ...(twist ? [twist] : []), ...(d === 'medium' ? [] : [d])].join('.');
+/** Obsession keeps one for each twist. */
+export const loadBest = (d: DifficultyId, m: ModeId, twist: TwistId | null = null): number =>
+  Number(read(bestKey(d, m, twist))) || 0;
+export const saveBest = (d: DifficultyId, m: ModeId, twist: TwistId | null, score: number): void =>
+  write(bestKey(d, m, twist), String(score));
+const twistsOf = (m: ModeId): (TwistId | null)[] => (m === 'obsession' ? TWISTS.map((t) => t.id) : [null]);
 /** On any difficulty. */
-export const loadModeBest = (m: ModeId): number => Math.max(...DIFFICULTY_IDS.map((d) => loadBest(d, m)));
+export const loadTwistBest = (m: ModeId, twist: TwistId | null): number =>
+  Math.max(...DIFFICULTY_IDS.map((d) => loadBest(d, m, twist)));
+export const loadModeBest = (m: ModeId): number => Math.max(...twistsOf(m).map((t) => loadTwistBest(m, t)));
+
+/** Every best score by the name it is stored under, for the backup code. */
+const bestKeys = (): string[] =>
+  MODE_IDS.flatMap((m) => twistsOf(m).flatMap((t) => DIFFICULTY_IDS.map((d) => bestKey(d, m, t))));
+export const loadAllBests = (): Record<string, number> =>
+  Object.fromEntries(bestKeys().map((k) => [k, Number(read(k)) || 0]).filter(([, score]) => score));
+/** Never lowers one. */
+export function mergeBests(bests: Record<string, unknown>): void {
+  for (const key of bestKeys()) {
+    const score = Number(bests[key]);
+    if (Number.isFinite(score) && score > (Number(read(key)) || 0)) write(key, String(Math.floor(score)));
+  }
+}
 export const hasPlayed = (): boolean => MODE_IDS.some((m) => loadModeBest(m) > 0);
 
 /** The difficulty chosen last. */
@@ -44,12 +65,28 @@ export function loadMode(): ModeId {
 }
 export const saveMode = (m: ModeId): void => write('mode', m);
 
-/** The kinds of enemy you have played against. */
-export function loadMet(): Set<EnemyId> {
-  const saved = (read('met') ?? '').split(',');
-  return new Set(ENEMY_IDS.filter((id) => saved.includes(id)));
+/** The one your last Obsession run was about. */
+export function loadTwist(): TwistId {
+  const saved = read('twist');
+  return isTwist(saved) ? saved : 'blackout';
 }
-export const saveMet = (met: ReadonlySet<EnemyId>): void => write('met', [...met].join());
+export const saveTwist = (t: TwistId): void => write('twist', t);
+
+/** Whom you have played against in a mode. */
+export function loadMet(m: ModeId): Set<Threat> {
+  const saved = (read(`met.${m}`) ?? '').split(',');
+  return new Set(THREATS.filter((id) => saved.includes(id)));
+}
+export const saveMet = (m: ModeId, met: ReadonlySet<Threat>): void => write(`met.${m}`, [...met].join());
+
+export function loadWallet(): Wallet {
+  try {
+    return parseWallet(JSON.parse(read('wallet') ?? 'null'));
+  } catch {
+    return parseWallet(null);
+  }
+}
+export const saveWallet = (w: Wallet): void => write('wallet', JSON.stringify(w));
 
 export const loadTaught = (): boolean => read('taught') === '1';
 export const saveTaught = (): void => write('taught', '1');

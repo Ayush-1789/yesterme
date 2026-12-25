@@ -75,6 +75,21 @@ export function createTextures() {
     ship: bake(72, (c) => {
       neon(c, new Path2D('M17 0 L-12 -12 L-6 0 L-12 12 Z'), 9, 0.3);
     }),
+    /** Ghost styles from the shop. The nose stays the same, so you still see where they aim. */
+    hollow: bake(72, (c) => {
+      neon(c, new Path2D('M17 0 L-12 -12 L-6 0 L-12 12 Z'), 5, 0);
+      c.lineWidth = 1.2;
+      c.stroke(new Path2D('M8 0 L-5 -5.5 L-2.5 0 L-5 5.5 Z'));
+    }),
+    wisp: bake(72, (c) => {
+      neon(c, new Path2D('M17 0C10 -9 0 -13 -7 -11L-19 -13L-12 -6L-21 0L-12 6L-19 13L-7 11C0 13 10 9 17 0Z'), 9, 0.22);
+      c.fillStyle = '#fff';
+      for (const y of [-4, 4]) {
+        c.beginPath();
+        c.arc(4, y, 1.9, 0, Math.PI * 2);
+        c.fill();
+      }
+    }),
     core: bake(80, (c) => {
       neon(c, new Path2D('M0 -16 L16 0 L0 16 L-16 0 Z'), 12, 0.25);
       c.fillStyle = '#fff';
