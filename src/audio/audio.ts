@@ -129,7 +129,7 @@ export class Audio {
     const left = Math.ceil((game.roundTicks - game.tick) / TICK_RATE);
     if (left > 5 || left < 1 || left === this.lastBeep) return;
     this.lastBeep = left;
-    const urgent = game.boss ? !game.boss.defeated : game.progress < game.quota;
+    const urgent = game.boss ? !game.boss.defeated : !game.laws.reversed && game.progress < game.quota;
     this.blip(urgent ? 84 : 72, 0.07, urgent ? 0.08 : 0.04, 'square');
   }
 
@@ -151,6 +151,23 @@ export class Audio {
           break;
         case 'bounce':
           this.blip(91, 0.05, 0.1, 'triangle');
+          break;
+        case 'arrived':
+          synth.note(out, { at, midi: 45, slideTo: 57, length: 0.2, gain: 0.14, wave: 'triangle' });
+          break;
+        case 'grabbed':
+        case 'stolen':
+          synth.note(out, { at, midi: 76, slideTo: 60, length: 0.18, gain: 0.14, wave: 'square', bright: 2500 });
+          break;
+        case 'coreLost':
+        case 'coreTaken':
+          synth.note(out, { at, midi: 64, slideTo: 48, length: 0.16, gain: 0.12, wave: 'triangle' });
+          break;
+        case 'stunned':
+          synth.note(out, { at, midi: 40, slideTo: 70, length: 0.3, gain: 0.2, wave: 'triangle' });
+          break;
+        case 'caught':
+          this.blip(88, 0.06, 0.14, 'triangle');
           break;
         case 'mineDropped':
           this.blip(48, 0.1, 0.12, 'triangle');

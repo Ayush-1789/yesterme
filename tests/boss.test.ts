@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ARENA, BOSS, PLAYER, ROUND, SCORE, ULTIMATE, UPGRADE, isBossRound, quotaFor } from '../src/config/balance';
+import { ARENA, BOSS, PLAYER, SCORE, ULTIMATE, UPGRADE, isBossRound, quotaFor } from '../src/config/balance';
 import { BTN, packCommand } from '../src/sim/command';
 import { Game, type Bullet, type Ghost } from '../src/sim/game';
 import { bullet } from './bullet';
@@ -62,17 +62,18 @@ const beat = (game: Game) => {
 describe('round plan', () => {
   it('puts bosses every fifth round and a rising quota on the rest', () => {
     expect([1, 4, 5, 9, 10, 11, 15].map(isBossRound)).toEqual([false, false, true, false, true, false, true]);
-    expect([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(quotaFor)).toEqual(
-      [10, 14, 18, 22, 0, 24, 26, 28, 30, 0, 34, 36],
-    );
+    expect([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(quotaFor)).toEqual([10, 14, 18, 22, 0, 24, 26, 28, 30, 0]);
   });
 
   it('caps ghosts by dropping the oldest', () => {
-    const game = at(11);
-    expect(game.tracks.map((t) => t.round)).toEqual([1, 2, 3, 4, 6, 7, 8, 9]);
-    finish(game);
-    expect(game.tracks.length).toBe(ROUND.maxGhosts);
-    expect(game.tracks[0]!.round).toBe(2);
+    expect(at(10).tracks.map((t) => t.round)).toEqual([1, 2, 3, 4, 6, 7, 8, 9]);
+    const easy = new Game(3, 'easy');
+    while (easy.round < 9) {
+      finish(easy);
+      easy.player.hearts = 3;
+      easy.nextRound(null, null);
+    }
+    expect(easy.tracks.map((t) => t.round)).toEqual([2, 3, 4, 6, 7, 8]);
   });
 });
 
@@ -257,7 +258,14 @@ describe('boss', () => {
     beat(game);
     while (game.status === 'playing') game.step(0);
     expect(game.player.hearts).toBe(PLAYER.hearts);
-    expect(game.won).toBe(true);
+    expect([game.won, game.status]).toEqual([true, 'banked']);
+    expect(game.finalScore).toBe(game.score);
+  });
+
+  it('ends the run in round 10 even if it got away, without a win', () => {
+    const game = at(10);
+    finish(game);
+    expect([game.won, game.status]).toEqual([false, 'banked']);
   });
 
   it('costs a heart if time runs out, and keeps every ghost', () => {

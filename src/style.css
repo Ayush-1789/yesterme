@@ -542,3 +542,35 @@ body:not(.touch) .thumbs { display: none !important; }
   .touch #panel:has(.card-kind) .tile { display: flex; justify-content: space-between; align-items: center; padding-block: 0.1em; }
   .touch #panel:has(.card-kind) .tile strong { font-size: 1em; }
 }
+
+/* Modes, twists and the enemies that come with them. */
+#cards.pair { grid-template-columns: repeat(auto-fit, minmax(0, 36cqw)); justify-content: center; width: 100%; }
+.card:not(:has(.card-kind))[class] > svg[viewBox='0 0 24 24']:not(.path) { align-self: flex-start; }
+.pictures { display: flex; gap: 0.6em; }
+.pictures svg, .card > svg[viewBox='0 0 24 24']:not(.path) { color: var(--kind, var(--path)); }
+.twist-help { display: grid; gap: 0.6em; }
+.pay { justify-self: start; padding: 0.05em 0.6em; border-radius: 4px; background: rgb(255 209 102 / 0.14); color: var(--core); font-weight: 600; }
+.enemies { display: flex; flex-wrap: wrap; gap: 0.35em 1em; margin-top: 0.3em; color: var(--text); }
+.enemy-chip { display: inline-flex; align-items: center; gap: 0.4em; }
+.enemy-chip.yours { color: var(--ghost); }
+#panel svg.enemy { flex: none; width: 1.9em; height: 1.9em; fill: currentColor; fill-opacity: 0.25; stroke: currentColor; stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round; }
+#panel svg.enemy.lurker { fill: #000; fill-opacity: 1; stroke: #7f8db8; }
+svg.enemy .eyes { stroke: #fff; stroke-width: 5; }
+.tile .enemies { gap: 0 0.7em; margin: 0; font-size: 0.62em; font-weight: 500; }
+.enemy-list { display: grid; gap: 0.7em; margin: 0; padding: 0; list-style: none; text-align: left; font-size: max(13px, 1.6cqw); color: var(--soft); }
+.enemy-list li { display: flex; align-items: center; gap: 0.8em; }
+.enemy-list strong { color: var(--text); }
+#panel .enemy-list svg.enemy { width: 2.6em; height: 2.6em; }
+.chip.twist { color: #f56bff; }
+.twist-name { color: var(--text); }
+#hud-goal.theirs { color: var(--ghost); }
+.theirs #goal-fill { background: var(--ghost); }
+.touch .twist-help { gap: 0.3em; }
+.touch #cards.pair { grid-template-columns: repeat(auto-fit, minmax(0, 44cqw)); }
+/* Phones have little height and no number keys. */
+.touch .card-key { display: none; }
+.touch #panel:has(.pay) { gap: 6px; padding: 6px; }
+.touch #panel:has(.pay) h1 { font-size: 20px; }
+.touch #panel .pair .card { padding: 6px 10px; }
+.touch #panel .pair .card-help { margin: 0.2em 0 0; }
+.touch #panel .pair .card-name { font-size: 1.2em; }

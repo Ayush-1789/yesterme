@@ -4,32 +4,25 @@ const sec = (s: number) => Math.round(s * TICK_RATE);
 const perSec = (v: number) => v / TICK_RATE;
 
 /** Bump whenever a change here or in sim/ would make old run logs replay differently. */
-export const RULES_VERSION = 8;
+export const RULES_VERSION = 9;
 
 export const ARENA = { w: 1280, h: 720 } as const;
 
 export const ROUND = {
   ticks: sec(25),
-  /** Every fifth round is a boss. Beating the one in this round wins the run. */
+  /** In Classic and Endless every fifth round is a boss. The final one ends Classic and Twist. */
   bossEvery: 5,
   final: 10,
   maxGhosts: 8, // after this the oldest ghost makes way
-  /** Rounds 1 to 9. Endless rounds add quotaStep each. Boss rounds have no quota. */
+  /** Classic, rounds 1 to 9. Boss rounds have no quota, and modes.ts has the other modes. */
   quotas: [10, 14, 18, 22, 0, 24, 26, 28, 30],
-  quotaStep: 2,
   /** Taken off every quota, on every difficulty, after its own scaling. */
   quotaCut: 2,
 } as const;
 
 export const isBossRound = (round: number): boolean => round % ROUND.bossEvery === 0;
 
-export function quotaFor(round: number): number {
-  if (isBossRound(round)) return 0;
-  const listed = ROUND.quotas.length;
-  return round <= listed
-    ? ROUND.quotas[round - 1]!
-    : ROUND.quotas[listed - 1]! + (round - listed) * ROUND.quotaStep;
-}
+export const quotaFor = (round: number): number => ROUND.quotas[round - 1] ?? 0;
 
 export const PLAYER = {
   hearts: 3,
@@ -177,5 +170,5 @@ export const COMBO = {
   timeBomb: { speed: 3.2, ghostSpeed: 1.8, ghostArmTicks: sec(0.8) },
 } as const;
 
-/** Breaking a ghost of this round's boss puts you where it was. */
+/** In Classic, breaking a ghost of this round's boss puts you where it was. */
 export const SWAP = { round: ROUND.final, invulnTicks: sec(1) } as const;
