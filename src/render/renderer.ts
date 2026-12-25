@@ -1,14 +1,21 @@
 import { Application, Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
-import { ARENA, BOSS, BULLET, CORE, PLAYER, GHOST, ULTIMATE, UPGRADE } from '../config/balance';
+import { ARENA, BOSS, BULLET, CORE, PLAYER, GHOST, ROUND, ULTIMATE, UPGRADE } from '../config/balance';
 import { bladeAngle, type Game, type GameEvent, type Ghost } from '../sim/game';
 import { createTextures, type Textures } from './textures';
 
 const COLOR = { player: 0x7df9ff, core: 0xffd166, dim: 0x24304f, floor: 0x090c18, hurt: 0xff4d5e };
-const GHOST_COLORS = [0xff5fa2, 0xb388ff, 0xff8a4c, 0x7dff9b, 0xff6b6b, 0x8fa8ff];
+/** One for each ghost that can be alive. No cyan or gold: those are you and the cores. */
+const GHOST_COLORS = [
+  0xff5fa2, 0x6f8fff, 0xff8a3d, 0x62f08c, 0xa974ff, 0xff4f4f, 0xb4e643, 0xf56bff,
+];
 const SHADOW_COLOR = 0xf4f0ff;
-/** The shadow has round -1. */
+/** The shadow has round -1. Boss rounds leave no ghost, so they use up no colour. */
 export const ghostColor = (round: number): number =>
-  round < 1 ? SHADOW_COLOR : GHOST_COLORS[(round - 1) % GHOST_COLORS.length]!;
+  round < 1
+    ? SHADOW_COLOR
+    : GHOST_COLORS[(round - 1 - Math.floor(round / ROUND.bossEvery)) % GHOST_COLORS.length]!;
+/** A hostile bullet looks like whoever fired it. Owner 0 is the boss's heart. */
+const bulletColor = (owner: number): number => (owner === 0 ? 0xff7a8a : ghostColor(owner));
 
 const MOVE_NAMES = { charge: 'Charge!', crossfire: 'Crossfire!', scatter: 'Break formation!' } as const;
 
@@ -339,7 +346,7 @@ export class Renderer {
       s.position.set(b.x - b.vx * behind, b.y - b.vy * behind);
       s.rotation = (b.aim / 1024) * Math.PI * 2;
       s.scale.set(0.5);
-      s.tint = b.hostile ? 0xff7a8a : COLOR.player;
+      s.tint = b.hostile ? bulletColor(b.owner) : COLOR.player;
       // Fade at the end of the range, but keep hostile shots readable.
       s.alpha = Math.max(b.hostile ? 0.6 : 0.2, Math.min(1, (b.ticksLeft * Math.abs(BULLET.speed)) / 60));
     }

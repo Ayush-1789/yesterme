@@ -1,26 +1,33 @@
 import { RULES_VERSION } from '../config/balance';
+import { DIFFICULTY_IDS, type DifficultyId } from '../config/difficulty';
 
 /** A run somebody else has played, to be played again from the same seed. */
 export interface Challenge {
   seed: number;
   score: number;
   round: number;
+  difficulty: DifficultyId;
   /** False if the rules changed since, so the run will not be quite the same. */
   sameRules: boolean;
 }
 
 /** Goes in a link as ?run=... The score in it is a boast, not a proof. */
-export const challengeCode = (c: Pick<Challenge, 'seed' | 'score' | 'round'>): string =>
-  [c.seed.toString(36), c.score, c.round, RULES_VERSION].join('-');
+export const challengeCode = (c: Omit<Challenge, 'sameRules'>): string =>
+  [
+    c.seed.toString(36), c.score, c.round, RULES_VERSION,
+    // Left out for medium, like in links from before there were difficulties.
+    ...(c.difficulty === 'medium' ? [] : [c.difficulty]),
+  ].join('-');
 
 /** Null for anything that is not a well-formed code: links get cut off and edited. */
 export function parseChallenge(code: string | null): Challenge | null {
-  const m = /^([0-9a-z]{1,7})-(\d{1,9})-(\d{1,3})-(\d{1,4})$/.exec(code ?? '');
+  const m = /^([0-9a-z]{1,7})-(\d{1,9})-(\d{1,3})-(\d{1,4})(?:-([a-z]+))?$/.exec(code ?? '');
   if (!m) return null;
   const seed = parseInt(m[1]!, 36);
   const round = Number(m[3]);
-  if (seed < 1 || seed > 0xffffffff || round < 1) return null;
-  return { seed, score: Number(m[2]), round, sameRules: Number(m[4]) === RULES_VERSION };
+  const difficulty = DIFFICULTY_IDS.find((d) => d === (m[5] ?? 'medium'));
+  if (!difficulty || seed < 1 || seed > 0xffffffff || round < 1) return null;
+  return { seed, score: Number(m[2]), round, difficulty, sameRules: Number(m[4]) === RULES_VERSION };
 }
 
 /** The player's own calendar day, as 2026-12-25. */

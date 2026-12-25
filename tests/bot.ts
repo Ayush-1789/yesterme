@@ -1,4 +1,5 @@
 import { ARENA, BULLET, PLAYER, ROUND, ULTIMATE, UPGRADE } from '../src/config/balance';
+import type { DifficultyId } from '../src/config/difficulty';
 import { createRunLog, hashGame, recordCommand, recordRound, type RunLog } from '../src/replay/runLog';
 import { BTN, packCommand } from '../src/sim/command';
 import { Game } from '../src/sim/game';
@@ -82,8 +83,8 @@ export interface BotRun {
 }
 
 /** Plays a whole run and banks after bankAfter, if it lives that long. */
-export function playBot(seed: number, bankAfter = 12, hash = true): BotRun {
-  const run: BotRun = { game: new Game(seed), log: createRunLog(seed), hashes: [], notes: [] };
+export function playBot(seed: number, bankAfter = 12, hash = true, difficulty: DifficultyId = 'medium'): BotRun {
+  const run: BotRun = { game: new Game(seed, difficulty), log: createRunLog(seed, difficulty), hashes: [], notes: [] };
   const { game, log } = run;
   for (;;) {
     while (game.status === 'playing') {

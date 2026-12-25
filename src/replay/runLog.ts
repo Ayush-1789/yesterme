@@ -1,4 +1,5 @@
 import { RULES_VERSION } from '../config/balance';
+import type { DifficultyId } from '../config/difficulty';
 import type { UpgradeId } from '../config/upgrades';
 import { Game } from '../sim/game';
 
@@ -15,12 +16,14 @@ export interface RoundLog {
 export interface RunLog {
   rules: number;
   seed: number;
+  difficulty: DifficultyId;
   rounds: RoundLog[];
   banked: boolean;
 }
 
-export const createRunLog = (seed: number): RunLog => ({
-  rules: RULES_VERSION, seed, rounds: [{ pick: null, erase: null, commands: [] }], banked: false,
+export const createRunLog = (seed: number, difficulty: DifficultyId = 'medium'): RunLog => ({
+  rules: RULES_VERSION, seed, difficulty,
+  rounds: [{ pick: null, erase: null, commands: [] }], banked: false,
 });
 
 export const recordCommand = (log: RunLog, cmd: number): void => {
@@ -36,7 +39,7 @@ export const recordRound = (
 /** Re-runs a log from scratch. Throws if the log is not a legal run. */
 export function replayRun(log: RunLog, onTick?: (game: Game) => void): Game {
   if (log.rules !== RULES_VERSION) throw new Error(`Log uses rules v${log.rules}`);
-  const game = new Game(log.seed);
+  const game = new Game(log.seed, log.difficulty);
   log.rounds.forEach((round, i) => {
     if (i > 0) game.nextRound(round.pick, round.erase);
     for (const cmd of round.commands) {

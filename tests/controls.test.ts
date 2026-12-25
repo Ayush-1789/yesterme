@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { RULES_VERSION } from '../src/config/balance';
+import { DIFFICULTY_IDS } from '../src/config/difficulty';
 import { autoAim } from '../src/input/autoAim';
 import { CONTROLS, SIZE, parseLayout } from '../src/input/layout';
 import { aimOf, directionOf } from '../src/input/touch';
@@ -109,14 +110,20 @@ describe('a saved button layout', () => {
 describe('challenge links', () => {
   it('survive the trip', () => {
     for (const seed of [1, 12345, 0xffffffff]) {
-      const c = { seed, score: 12450, round: 7 };
-      expect(parseChallenge(challengeCode(c))).toEqual({ ...c, sameRules: true });
+      for (const difficulty of DIFFICULTY_IDS) {
+        const c = { seed, score: 12450, round: 7, difficulty };
+        expect(parseChallenge(challengeCode(c))).toEqual({ ...c, sameRules: true });
+      }
     }
     expect(parseChallenge(`abc-100-2-${RULES_VERSION - 1}`)?.sameRules).toBe(false);
   });
 
+  it('from before there were difficulties are on medium', () => {
+    expect(parseChallenge('abc-100-2-6')?.difficulty).toBe('medium');
+  });
+
   it('ignore anything broken', () => {
-    for (const bad of [null, '', 'abc', 'abc-1-2', '0-5-1-6', 'zzzzzzz-1-1-6', 'a-1-0-6', 'a--5-1-6', '<b>-1-1-6', 'a-1-1-6x']) {
+    for (const bad of [null, '', 'abc', 'abc-1-2', '0-5-1-6', 'zzzzzzz-1-1-6', 'a-1-0-6', 'a--5-1-6', '<b>-1-1-6', 'a-1-1-6x', 'a-1-1-6-brutal', 'a-1-1-6-']) {
       expect(parseChallenge(bad), String(bad)).toBeNull();
     }
   });
@@ -132,7 +139,7 @@ describe('the daily challenge', () => {
     // Its link has to survive too, whatever the day.
     for (const d of days) {
       const seed = dailySeed(d);
-      expect(parseChallenge(challengeCode({ seed, score: 1, round: 1 }))?.seed).toBe(seed);
+      expect(parseChallenge(challengeCode({ seed, score: 1, round: 1, difficulty: 'medium' }))?.seed).toBe(seed);
     }
     expect(dayName('2026-12-25')).toBe('25 December 2026');
   });

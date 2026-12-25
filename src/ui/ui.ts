@@ -1,8 +1,27 @@
 import { ARENA, PLAYER, TICK_RATE, ULTIMATE } from '../config/balance';
+import type { Difficulty, DifficultyId } from '../config/difficulty';
 import { UPGRADES, type UpgradeId, type UpgradeKind } from '../config/upgrades';
 import type { Track } from '../replay/track';
 import type { Game } from '../sim/game';
 import { el, make, points, svg } from './dom';
+
+const DANGER: Record<DifficultyId, { ships: number; color: string; pitch: string }> = {
+  easy: { ships: 1, color: '#8fe0a4', pitch: 'Slower bullets, smaller quotas and more time for bosses.' },
+  medium: { ships: 2, color: '#ffd166', pitch: 'The game as it was meant to be.' },
+  hard: { ships: 3, color: '#ff6b78', pitch: 'Faster bullets, bigger quotas and less time for bosses.' },
+};
+
+export function difficultyCard(d: Difficulty, best: number, action: () => void): Card {
+  const { ships, color, pitch } = DANGER[d.id];
+  const path = Array.from({ length: ships }, (_, i) => `M${21 + i * 22} 12 ${5 + i * 22} 4l4 8-4 8Z`).join('');
+  const picture = svg(`0 0 ${ships * 22 + 2} 24`, path, 'ships');
+  return {
+    picture, name: d.name, color, keyed: true, action,
+    help: make('span', '', pitch,
+      make('span', 'card-fact', `Score ×${d.scoreScale}`),
+      make('span', 'card-fact', best ? `Your best: ${points(best)}` : 'Not played yet')),
+  };
+}
 
 const upgrade = (id: UpgradeId) => UPGRADES.find((u) => u.id === id)!;
 
@@ -78,6 +97,8 @@ export interface Panel {
   tone?: 'good' | 'bad' | 'gold';
   body: string;
   cards?: Card[];
+  /** Focus this card instead of the first button. */
+  focusCard?: number;
   /** Anything richer than text, shown under it. */
   content?: HTMLElement;
   /** What to do now, right above the choices. */
@@ -207,7 +228,7 @@ export class Ui {
 
     this.panel.hidden = false;
     if (p.afterPlay) this.panel.focus();
-    else buttons[0]?.focus();
+    else (p.focusCard === undefined ? buttons[0] : this.cards[p.focusCard])?.focus();
   }
 
   hide(): void {

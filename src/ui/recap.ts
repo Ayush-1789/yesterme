@@ -1,4 +1,5 @@
-import { GHOST, PLAYER, SCORE, isBossRound, quotaFor } from '../config/balance';
+import { GHOST, PLAYER, SCORE, isBossRound } from '../config/balance';
+import { quotaOn } from '../config/difficulty';
 import type { Game } from '../sim/game';
 import { make, plural, points, svg } from './dom';
 
@@ -25,7 +26,7 @@ export function roundRecap(g: Game, ghosts: number): HTMLElement {
     tile('gold', 'Score', points(g.score), `×${g.multiplier + SCORE.multiplierPerRound} next round`),
     isBossRound(next)
       ? tile('hurt', `Round ${next}`, 'Boss', `${left}, fighting as one`)
-      : tile('ghosts', `Round ${next}`, left, `Quota: ${quotaFor(next)} cores`),
+      : tile('ghosts', `Round ${next}`, left, `Quota: ${quotaOn(g.difficulty, next)} cores`),
   );
 }
 

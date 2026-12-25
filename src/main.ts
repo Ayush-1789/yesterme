@@ -1,6 +1,7 @@
 import './style.css';
 import { Audio } from './audio/audio';
 import { ARENA, PLAYER, ROUND, SCORE, TICK_RATE, ULTIMATE, isBossRound } from './config/balance';
+import { DIFFICULTIES, DIFFICULTY_IDS, type DifficultyId } from './config/difficulty';
 import type { UpgradeId } from './config/upgrades';
 import { autoAim } from './input/autoAim';
 import { Input } from './input/input';
@@ -18,23 +19,27 @@ import { Haptics } from './ui/haptics';
 import { bindFireKey } from './ui/keybind';
 import { LessonView } from './ui/lesson';
 import {
-  loadBest, loadDaily, loadFireKey, loadTaught, saveBest, saveDaily, saveFireKey, saveTaught,
+  hasPlayed, loadBest, loadDaily, loadDifficulty, loadFireKey, loadTaught, saveBest, saveDaily,
+  saveDifficulty, saveFireKey, saveTaught,
 } from './ui/storage';
 import { points } from './ui/dom';
 import { howItWorks, roundRecap } from './ui/recap';
 import { causeOfDeath, copyText, shareText, summary } from './ui/summary';
 import { bindArrange } from './ui/arrange';
 import { SettingsMenu } from './ui/settings';
-import { Ui, ghostCard, upgradeCard, upgradeChips } from './ui/ui';
+import { Ui, difficultyCard, ghostCard, upgradeCard, upgradeChips } from './ui/ui';
 
 const TICK = 1 / TICK_RATE;
 const COUNTDOWN = 1.8;
+/** How long R must be held to restart, so a slip in the middle of a run costs nothing. */
+const RESTART_MS = 500;
 
 type Mode = 'menu' | 'countdown' | 'playing' | 'paused';
 
 /** Which run to play, and what it is measured against. */
 interface Setup {
   seed: number;
+  difficulty: DifficultyId;
   /** A friend's score to beat. */
   target: number | null;
   /** The day whose challenge this is. */
@@ -59,9 +64,11 @@ async function start(): Promise<void> {
 
   const savedKey = loadFireKey();
   let fireKeyName = savedKey?.label ?? null;
+  let fireKeyCode = savedKey?.code ?? null;
   input.setFireKey(savedKey);
   bindFireKey(savedKey, (key) => {
     fireKeyName = key?.label ?? null;
+    fireKeyCode = key?.code ?? null;
     input.setFireKey(key);
     saveFireKey(key);
   });
@@ -99,34 +106,79 @@ async function start(): Promise<void> {
   const query = new URLSearchParams(location.search);
   const challenge = parseChallenge(query.get('run'));
 
-  const randomRun = (): Setup => ({
+  const randomRun = (difficulty: DifficultyId): Setup => ({
+    difficulty,
     seed: Number(query.get('seed')) || crypto.getRandomValues(new Uint32Array(1))[0]!,
     target: null, day: null,
   });
   const dailyRun = (): Setup => {
     const day = dayOf(new Date());
-    return { seed: dailySeed(day), target: null, day };
+    // One difficulty for everyone, so scores can be compared.
+    return { seed: dailySeed(day), difficulty: 'medium', target: null, day };
   };
   const challengeRun = (): Setup => {
-    if (!challenge) return randomRun();
+    if (!challenge) return randomRun(loadDifficulty());
+    const { seed, difficulty, score } = challenge;
     // A friend's link to today's challenge counts as playing it.
     const today = dailyRun();
-    return { ...(challenge.seed === today.seed ? today : { seed: challenge.seed, day: null }), target: challenge.score };
+    const isToday = seed === today.seed && difficulty === today.difficulty;
+    return { seed, difficulty, target: score, day: isToday ? today.day : null };
   };
-  let setup: Setup = { seed: 0, target: null, day: null };
+  let setup: Setup = { seed: 0, difficulty: 'medium', target: null, day: null };
 
   const newRun = (next: Setup) => {
     audio.unlock();
+    stopRestart();
     setup = next;
     if (import.meta.env.DEV && Number(query.get('round')) > 1) {
       void skipAhead(Number(query.get('round')));
       return;
     }
     practice = false;
-    game = new Game(setup.seed);
-    log = createRunLog(setup.seed);
+    game = new Game(setup.seed, setup.difficulty);
+    log = createRunLog(setup.seed, setup.difficulty);
     beginCountdown();
   };
+
+  /** The same cores again for a challenge or the daily one, otherwise a fresh run. */
+  const isFixed = () => setup.target !== null || setup.day !== null;
+  const again = () => newRun(isFixed() ? setup : randomRun(setup.difficulty));
+
+  const chooseDifficulty = () => {
+    setMode('menu');
+    game = null;
+    ui.hideHud();
+    ui.show({
+      title: 'Choose a difficulty',
+      body: '',
+      cards: DIFFICULTY_IDS.map((id) => difficultyCard(DIFFICULTIES[id], loadBest(id), () => {
+        saveDifficulty(id);
+        newRun(randomRun(id));
+      })),
+      focusCard: DIFFICULTY_IDS.indexOf(loadDifficulty()),
+      buttons: [{ label: 'Back', quiet: true, action: showTitle }],
+    });
+  };
+  /** The run the link asked for, or one of your own. */
+  const firstRun = () => (challenge ? newRun(challengeRun()) : chooseDifficulty());
+
+  let restartTimer = 0;
+  const stopRestart = () => {
+    clearTimeout(restartTimer);
+    document.getElementById('restarting')!.hidden = true;
+  };
+  const startRestart = () => {
+    stopRestart();
+    document.getElementById('restarting')!.hidden = false;
+    restartTimer = window.setTimeout(again, RESTART_MS);
+  };
+  addEventListener('keydown', (e) => {
+    if (e.code !== 'KeyR' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!game || game instanceof Practice || settings.isOpen || fireKeyCode === 'KeyR') return;
+    startRestart();
+  });
+  addEventListener('keyup', (e) => e.code === 'KeyR' && stopRestart());
+  addEventListener('blur', stopRestart);
 
   /** Dev only: ?round=5 lets the test bot play the earlier rounds for you. */
   const skipAhead = async (target: number) => {
@@ -211,8 +263,9 @@ async function start(): Promise<void> {
       const same = hashGame(replayRun(log)) === hashGame(g);
       console.info(`[replay] seed ${log.seed}: ${same ? 'exact match' : 'MISMATCH'}`);
     }
-    const best = loadBest();
-    if (g.finalScore > best && !practice) saveBest(g.finalScore);
+    const difficulty = g.difficulty.id;
+    const best = loadBest(difficulty);
+    if (g.finalScore > best && !practice) saveBest(difficulty, g.finalScore);
     let daily = null;
     if (setup.day && !practice) {
       const before = loadDaily(setup.day);
@@ -221,7 +274,6 @@ async function start(): Promise<void> {
     }
     audio.menu(g.status === 'dead' ? 'fall' : 'bank');
 
-    const fixed = setup.target !== null || setup.day !== null;
     const dead = g.status === 'dead';
     const wonNow = g.won && g.round === ROUND.final;
     ui.show({
@@ -236,9 +288,7 @@ async function start(): Promise<void> {
         ghostColor: (round) => `#${ghostColor(round).toString(16).padStart(6, '0')}`,
       }),
       buttons: [
-        fixed
-          ? { label: 'Try again', action: () => newRun(setup) }
-          : { label: 'Play again', action: () => newRun(randomRun()) },
+        { label: isFixed() ? 'Try again' : 'Play again', action: again },
         { label: 'Challenge a friend', quiet: true, action: (button) => void share(g, button) },
         { label: 'Menu', quiet: true, action: showTitle },
       ],
@@ -249,7 +299,7 @@ async function start(): Promise<void> {
   const share = async (g: Game, button: HTMLButtonElement) => {
     // A link only helps if it leads somewhere others can open.
     const shareable = import.meta.env.DEV || (location.protocol === 'https:' && window.top === window);
-    const code = challengeCode({ seed: log.seed, score: g.finalScore, round: g.round });
+    const code = challengeCode({ seed: log.seed, score: g.finalScore, round: g.round, difficulty: g.difficulty.id });
     const link = shareable && !practice ? `${location.origin}${location.pathname}?run=${code}` : null;
     const text = shareText(g, link, setup.day && dayName(setup.day));
     if (touch.active && navigator.share) {
@@ -267,7 +317,7 @@ async function start(): Promise<void> {
   /** The tutorial is a game of its own: nothing in it is logged or scored. */
   const startTutorial = () => {
     audio.unlock();
-    if (import.meta.env.DEV && /round|seed/.test(location.search)) return newRun(randomRun());
+    if (import.meta.env.DEV && /round|seed/.test(location.search)) return newRun(randomRun(loadDifficulty()));
     const p = new Practice(crypto.getRandomValues(new Uint32Array(1))[0]!);
     game = p;
     owed = 0;
@@ -285,7 +335,7 @@ async function start(): Promise<void> {
     saveTaught();
     lesson.hide();
     if (!finished) {
-      newRun(challengeRun());
+      firstRun();
       return;
     }
     setMode('menu');
@@ -294,7 +344,7 @@ async function start(): Promise<void> {
       title: 'You’re ready',
       tone: 'good',
       body: 'Every round lasts 20 seconds and leaves one more ghost of you behind.\nGet enough cores to earn an upgrade, but your ghosts will have it too.\nKilling a ghost counts as 3 cores.',
-      buttons: [{ label: challenge ? 'Accept the challenge' : 'Start round 1', action: () => newRun(challengeRun()) }],
+      buttons: [{ label: challenge ? 'Accept the challenge' : 'Choose a difficulty', action: firstRun }],
       afterPlay: true,
     });
   };
@@ -308,14 +358,16 @@ async function start(): Promise<void> {
       title: 'Paused',
       body: !game || game instanceof Practice ? ''
         : game.boss ? `Round ${game.round}: break your ghosts, then the heart they protect.`
-        : `Round ${game.round}: ${game.progress} of ${game.quota} cores so far.`,
+        : `Round ${game.round} on ${game.difficulty.name}: ${game.progress} of ${game.quota} cores so far.`,
       ...(game?.player.upgrades.length ? { content: upgradeChips(game.player.upgrades) } : {}),
       buttons: [
         { label: 'Resume', action: resume },
         ...(game instanceof Practice
           ? [{ label: 'Skip tutorial', quiet: true, action: () => leaveTutorial(false) }]
-          : []),
+          : [{ label: 'Restart run', quiet: true, action: again }]),
+        { label: 'Quit to menu', quiet: true, action: showTitle },
       ],
+      note: game instanceof Practice ? '' : 'If you restart or quit, this run’s score is lost.',
       showSettings: true,
     });
   };
@@ -352,7 +404,11 @@ async function start(): Promise<void> {
 
     if (mode === 'countdown') {
       countdown -= dt;
-      if (countdown <= 0) setMode('playing');
+      if (countdown <= 0) {
+        // A dash or ultimate tapped too early would otherwise be spent on the first tick.
+        input.dropTaps();
+        setMode('playing');
+      }
     }
     const n = mode === 'countdown' ? Math.ceil(countdown / (COUNTDOWN / 3)) : 0;
     if (n !== countShown) {
@@ -415,23 +471,26 @@ async function start(): Promise<void> {
   requestAnimationFrame(frame);
 
   const showTitle = () => {
+    setMode('menu');
+    stopRestart();
+    lesson.hide();
     game = null;
     ui.hideHud();
-    const best = loadBest();
     const today = loadDaily(dayOf(new Date()));
     const lines = ['Every round, you fight everyone you’ve ever been.'];
     if (challenge) {
-      lines.push(`You’ve been challenged: beat ${points(challenge.score)} points, set in round ${challenge.round}.`);
+      lines.push(`You’ve been challenged: beat ${points(challenge.score)} points on ${DIFFICULTIES[challenge.difficulty].name}, set in round ${challenge.round}.`);
       if (!challenge.sameRules) lines.push('The game has changed since, so this run won’t match theirs exactly.');
     }
     const bests = [
-      ...(best ? [`Your best is ${points(best)}.`] : []),
+      ...DIFFICULTY_IDS.filter((d) => loadBest(d))
+        .map((d) => `Your best on ${DIFFICULTIES[d].name}: ${points(loadBest(d))}.`),
       ...(today.tries ? [`Today’s challenge: ${points(today.best)}.`] : []),
     ];
     if (bests.length) lines.push(bests.join(' '));
 
     const accept = { label: 'Accept challenge', action: () => newRun(challengeRun()) };
-    const experienced = best > 0 || loadTaught();
+    const experienced = hasPlayed() || loadTaught();
     ui.show({
       title: 'Yesterme',
       body: lines.join('\n'),
@@ -439,7 +498,7 @@ async function start(): Promise<void> {
       buttons: experienced
         ? [
           ...(challenge ? [accept] : []),
-          { label: challenge ? 'Random run' : 'Play', quiet: !!challenge, action: () => newRun(randomRun()) },
+          { label: challenge ? 'Random run' : 'Play', quiet: !!challenge, action: chooseDifficulty },
           { label: 'Daily challenge', quiet: true, action: () => newRun(dailyRun()) },
           { label: 'Tutorial', quiet: true, action: startTutorial },
         ]

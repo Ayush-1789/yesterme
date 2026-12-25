@@ -1,7 +1,8 @@
 import {
   ARENA, BOSS, BULLET, CORE, GHOST, NEAR_MISS_MARGIN, PLAYER, ROUND, SCORE, ULTIMATE, UPGRADE,
-  isBossRound, quotaFor, type BossMove,
+  isBossRound, type BossMove,
 } from '../config/balance';
+import { DIFFICULTIES, bossTicksOn, quotaOn, type Difficulty, type DifficultyId } from '../config/difficulty';
 import { UPGRADES, type UpgradeId } from '../config/upgrades';
 import {
   TRACK_DASHING, TRACK_DASH_END, TRACK_DASH_START, TRACK_FIRED, TRACK_ULTIMATE, createTrack, type Track,
@@ -224,8 +225,10 @@ export class Game {
   /** Your round so far. Becomes a ghost, or in a boss round feeds the shadow. */
   protected recording!: Track;
   private unleashing = false;
+  readonly difficulty: Difficulty;
 
-  constructor(readonly seed: number) {
+  constructor(readonly seed: number, difficulty: DifficultyId = 'medium') {
+    this.difficulty = DIFFICULTIES[difficulty];
     this.player = {
       x: 0, y: 0, aim: 0, hearts: PLAYER.hearts, fireCooldown: 0,
       dashTicks: 0, dashCooldown: 0, dashX: 0, dashY: 0, invuln: 0, guard: false, upgrades: [],
@@ -234,12 +237,12 @@ export class Game {
   }
 
   get quota(): number {
-    return quotaFor(this.round);
+    return quotaOn(this.difficulty, this.round);
   }
 
   get roundTicks(): number {
     return this.boss
-      ? BOSS.roundTicks(this.tracks.length) + this.boss.extraTicks
+      ? bossTicksOn(this.difficulty, this.tracks.length) + this.boss.extraTicks
       : ROUND.ticks;
   }
 
@@ -333,7 +336,7 @@ export class Game {
     this.bombs = [];
     this.events = [];
     if (isBossRound(this.round)) {
-      const longest = BOSS.roundTicks(this.tracks.length) + BOSS.shadow.extraTicks;
+      const longest = bossTicksOn(this.difficulty, this.tracks.length) + BOSS.shadow.extraTicks;
       this.recording = createTrack(this.round, longest, this.player.upgrades);
       this.formBoss();
     } else {
@@ -413,7 +416,7 @@ export class Game {
   protected endRound(): void {
     if (!this.boss) {
       this.tracks.push(this.recording);
-      if (this.tracks.length > ROUND.maxGhosts) this.tracks.shift();
+      if (this.tracks.length > this.difficulty.maxGhosts) this.tracks.shift();
     }
     const met = this.boss ? this.boss.defeated : this.progress >= this.quota;
     this.met = met;
@@ -863,7 +866,7 @@ export class Game {
       pierces?: boolean; seeks?: boolean;
     },
   ): void {
-    const speed = BULLET.speed * (o.hostile ? GHOST.bulletSpeedScale : 1);
+    const speed = BULLET.speed * (o.hostile ? this.difficulty.bulletSpeedScale : 1);
     const dx = cosAim(aim);
     const dy = sinAim(aim);
     this.bullets.push({
@@ -997,7 +1000,7 @@ export class Game {
     if (!goal) return;
     const step = b.hostile ? Math.floor(ghostTurn * this.rate) : turn;
     b.aim = turnAim(b.aim, aimAlong(goal.x - b.x, goal.y - b.y), step);
-    const speed = BULLET.speed * (b.hostile ? GHOST.bulletSpeedScale : 1);
+    const speed = BULLET.speed * (b.hostile ? this.difficulty.bulletSpeedScale : 1);
     b.vx = cosAim(b.aim) * speed;
     b.vy = sinAim(b.aim) * speed;
   }
@@ -1015,7 +1018,7 @@ export class Game {
       b.aim = -b.aim & (AIM_STEPS - 1);
     }
     // Enough range left for the bounce to matter.
-    const speed = BULLET.speed * (b.hostile ? GHOST.bulletSpeedScale : 1);
+    const speed = BULLET.speed * (b.hostile ? this.difficulty.bulletSpeedScale : 1);
     b.ticksLeft = Math.max(b.ticksLeft, Math.round(BULLET.range / speed / 2));
     this.events.push({ type: 'bounce', x: b.x, y: b.y });
   }
@@ -1192,7 +1195,7 @@ export class Game {
   }
 
   private addScore(points: number): void {
-    const earned = points * this.multiplier;
+    const earned = Math.round(points * this.multiplier * this.difficulty.scoreScale);
     this.score += earned;
     this.stats.roundScores[this.round - 1] = (this.stats.roundScores[this.round - 1] ?? 0) + earned;
   }
