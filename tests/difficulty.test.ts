@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOSS, BULLET, ROUND, quotaFor } from '../src/config/balance';
+import { BOSS, BULLET, ROUND, isBossRound, quotaFor } from '../src/config/balance';
 import { DIFFICULTIES, DIFFICULTY_IDS, quotaOn } from '../src/config/difficulty';
 import { hashGame, replayRun } from '../src/replay/runLog';
 import { ghostColor } from '../src/render/renderer';
@@ -10,13 +10,15 @@ const { easy, medium, hard } = DIFFICULTIES;
 
 describe('difficulties', () => {
   it('medium is the game in balance.ts', () => {
-    for (let round = 1; round <= 20; round++) expect(quotaOn(medium, round)).toBe(quotaFor(round));
+    for (let round = 1; round <= 20; round++) {
+      expect(quotaOn(medium, round)).toBe(isBossRound(round) ? 0 : quotaFor(round) - ROUND.quotaCut);
+    }
     expect(new Game(1).difficulty).toBe(medium);
   });
 
   it('ask for fewer or more cores', () => {
-    expect([1, 2, 5, 9].map((r) => quotaOn(easy, r))).toEqual([8, 11, 0, 24]);
-    expect([1, 2, 5, 9].map((r) => quotaOn(hard, r))).toEqual([12, 17, 0, 36]);
+    expect([1, 2, 5, 9].map((r) => quotaOn(easy, r))).toEqual([6, 9, 0, 22]);
+    expect([1, 2, 5, 9].map((r) => quotaOn(hard, r))).toEqual([10, 15, 0, 34]);
   });
 
   it('replay exactly, with their own bullets, bosses, ghosts and scores', { timeout: 40000 }, () => {

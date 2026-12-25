@@ -343,7 +343,7 @@ async function start(): Promise<void> {
     ui.show({
       title: 'You’re ready',
       tone: 'good',
-      body: 'Every round lasts 20 seconds and leaves one more ghost of you behind.\nGet enough cores to earn an upgrade, but your ghosts will have it too.\nKilling a ghost counts as 3 cores.',
+      body: `Every round lasts ${ROUND.ticks / TICK_RATE} seconds and leaves one more ghost of you behind.\nGet enough cores to earn an upgrade, but your ghosts will have it too.\nKilling a ghost counts as 3 cores.`,
       buttons: [{ label: challenge ? 'Accept the challenge' : 'Choose a difficulty', action: firstRun }],
       afterPlay: true,
     });

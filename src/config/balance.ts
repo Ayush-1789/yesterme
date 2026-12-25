@@ -4,12 +4,12 @@ const sec = (s: number) => Math.round(s * TICK_RATE);
 const perSec = (v: number) => v / TICK_RATE;
 
 /** Bump whenever a change here or in sim/ would make old run logs replay differently. */
-export const RULES_VERSION = 6;
+export const RULES_VERSION = 7;
 
 export const ARENA = { w: 1280, h: 720 } as const;
 
 export const ROUND = {
-  ticks: sec(20),
+  ticks: sec(25),
   /** Every fifth round is a boss. Beating the one in this round wins the run. */
   bossEvery: 5,
   final: 10,
@@ -17,6 +17,8 @@ export const ROUND = {
   /** Rounds 1 to 9. Endless rounds add quotaStep each. Boss rounds have no quota. */
   quotas: [10, 14, 18, 22, 0, 24, 26, 28, 30],
   quotaStep: 2,
+  /** Taken off every quota, on every difficulty, after its own scaling. */
+  quotaCut: 2,
 } as const;
 
 export const isBossRound = (round: number): boolean => round % ROUND.bossEvery === 0;
