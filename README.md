@@ -4,7 +4,7 @@
 
 ### [▶ Play it in your browser](https://ayush-1789.github.io/yesterme/)
 
-Free, no install, on a computer or a phone.
+Free, on a computer or a phone. There is nothing to install, but you can put it on your home screen.
 
 ![Round 9: six past selves, all shooting at once](docs/round-9.png)
 
@@ -22,19 +22,23 @@ finish you off.
   teleports you to where it was. Beat that one and you have won.
 - **Choose a difficulty.** Easy, Medium or Hard: how fast ghost bullets fly, how big the quotas
   are, how long you get for a boss, and how much you score.
-- **Challenge a friend.** The link on the end screen gives them the same mode and difficulty, the same cores to
-  start with, the same first upgrades on offer, and your score to beat.
+- **Dodge closely.** Every three near misses in a row add 10% to all points, up to double. Losing a heart resets it.
+- **Earn credits.** The points you keep buy ships, looks and small boosts in the shop.
+- **Challenge a friend.** The link on the end screen gives them the same mode, difficulty and ship, the same cores
+  to start with, the same first upgrades on offer, and your score to beat.
 - **Play the daily challenge.** One run a day, the same for everyone, with as many tries as you like.
 
-## Three modes
+## Four modes
 
 | | Who you fight | How it ends |
 |---|---|---|
 | **Classic** | Ghosts of your own past rounds, with bosses in rounds 5 and 10 | Beat the round 10 boss |
 | **Twist** | A new rule every round, and computer-controlled enemies. Your own ghosts are back in rounds 3, 6 and 9 | Beat the round 10 boss |
-| **Endless** | Enemies that get tougher every round, and a boss made of you every five | When you die or bank |
+| **Obsession** | One of the 17 twists, picked by you, for the whole run | Beat the round 10 boss |
+| **Endless** | Enemies that keep getting tougher, and a boss made of you after every four upgrades | When you die or bank |
 
-You keep a best score for each mode and difficulty. The daily challenge is always Classic.
+The first time you meet an enemy in a mode, a box shows what it does. You keep a best score for each
+mode and difficulty, and in Obsession for each twist. The daily challenge is always Classic.
 
 In **Twist** you choose one of two rules before each round, and the harder one pays more. In
 rounds 5 and 10 you get two at once. There are 17, and none comes back in the same run:
@@ -42,6 +46,9 @@ rounds 5 and 10 you get two at once. There are 17, and none comes back in the sa
 - **The arena:** Blackout, Shrinking arena, Laser grid, Lava floor, Black hole, Double bounce
 - **Your ship:** One bullet, Frozen time, Hot core, No guns, Twins, Hunted
 - **Your ghosts:** Mirror, Rewind, Swap, Echo, Role reversal
+
+**Endless** has no rounds and no clock. Upgrades, bosses and the chance to bank come with the cores you
+smash, and each upgrade takes more of them. Take too long over one and the enemies grow in number.
 
 Each enemy has its own shape and colour, and its bullets match:
 
@@ -55,6 +62,31 @@ Each enemy has its own shape and colour, and its bullets match:
 | Lurker | Black with white eyes | Hides, then lunges when you get near |
 | Mine | Blinking spiked ball | Explodes when you get near |
 | Hunter | White skull | Can't be killed. A mine stuns it |
+
+## Ships and the shop
+
+You get 1 credit for every 1,000 points you keep. Your ghosts fly your ship too, with its speed and range.
+
+| Ship | Credits | Speed | Bullet range | Ultimate |
+|---|---|---|---|---|
+| Dart | Free | Normal | Normal | **Nova:** clears every bullet and blasts everything near you |
+| Drifter | 150 | +8% | −10% | **Decoy:** everything attacks a fake you for 4 seconds, then it blows up |
+| Longshot | 400 | −5% | +20% | **Time stop:** everything but you freezes for 3 seconds |
+| Phantom | 750 | +5% | +10% | **Betrayal:** the nearest enemy fights for you for 5 seconds |
+
+The shop also has colours, trails, ghost styles and effects, two of which can only be earned. A booster (20 or 30
+credits) helps for one run, and once a run you can buy a heart when you are down to your last. Everyone flies
+the Dart in the daily challenge, and boosters and bought hearts work neither there nor in a friend's challenge.
+
+There is no real money and no account. Credits are kept in your browser, and the shop's Backup page gives
+you a code that brings everything back or moves it to another device.
+
+## Put it on your home screen
+
+- **Android and Chrome or Edge on a computer:** choose Install under **Screen**, on the title screen.
+- **iPhone and iPad:** in Safari, tap Share, then Add to Home Screen.
+
+It then opens full screen and works without a connection.
 
 ## Controls
 
@@ -96,7 +128,7 @@ can therefore be stored as a seed and a list of inputs, and replayed exactly.
 
 | Folder | What is in it |
 |---|---|
-| `src/config` | Every gameplay number, and the lists of modes, difficulties, enemies, twists, upgrades and combos |
+| `src/config` | Every gameplay number, and the lists of modes, difficulties, ships, shop items, enemies, twists, upgrades and combos |
 | `src/sim` | The rules. Knows nothing about screens, sound or input |
 | `src/replay` | Recording and replaying runs |
 | `src/render`, `src/audio`, `src/ui`, `src/input` | Drawing, sound, menus and controls |

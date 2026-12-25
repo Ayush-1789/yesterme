@@ -168,7 +168,7 @@ export class HotCore extends Twist {
       this.fuse = this.fuseFrom;
     };
     for (const g of [...game.ghosts]) {
-      if (!g.alive || g.dashing || g.shielded || !fresh(g, g.radius)) continue;
+      if (!game.canHurt(g) || !fresh(g, g.radius)) continue;
       if (blocksFront(g, this.aim)) {
         // Off the shield and back to you.
         game.events.push({ type: 'blocked', x: this.x, y: this.y });
@@ -217,7 +217,7 @@ export class NoGuns extends Twist {
     if (dashing) {
       const way = aimAlong(p.dashX, p.dashY);
       for (const g of [...game.ghosts]) {
-        if (!g.alive || g.dashing || g.shielded || this.hits.includes(g)) continue;
+        if (!game.canHurt(g) || this.hits.includes(g)) continue;
         if (!touching(p.x, p.y, PLAYER.radius + reach, g.x, g.y, g.radius)) continue;
         this.hits.push(g);
         if (blocksFront(g, way)) {

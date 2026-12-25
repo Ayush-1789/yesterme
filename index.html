@@ -5,6 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="description" content="Every round, you fight everyone you’ve ever been. A free arena shooter for your browser." />
     <title>Yesterme</title>
+    <meta name="theme-color" content="#04060d" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Yesterme" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./icon-180.png" />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='-16 -16 32 32'><path d='M14 0-12-12-6 0-12 12Z' fill='%237df9ff'/></svg>" />
   </head>
   <body>
@@ -17,7 +24,7 @@
         <span id="hud-score"><span id="hud-points"></span><span id="hud-mult"></span></span>
         <div id="hud-goal"><span id="hud-cores"></span><span id="goal-bar"><span id="goal-fill"></span></span></div>
       </div>
-      <div id="hud-foot"><span id="hud-upgrades"></span><span id="hud-auto"></span>
+      <div id="hud-foot"><span id="hud-upgrades"></span><span id="hud-streak"></span><span id="hud-auto"></span>
         <span id="hud-muted"></span>
         <span id="hud-ult" hidden><span id="ult-label"></span><span id="ult-bar"><span id="ult-fill"></span></span></span>
       </div>
@@ -107,6 +114,11 @@
           <div class="setting" id="fullscreen-row">
             <span>Full screen</span>
             <button id="fullscreen" type="button">Turn on</button>
+          </div>
+          <div class="setting" id="install-row">
+            <span>Install as an app</span>
+            <span id="install-note" role="status"></span>
+            <button id="install" type="button" hidden>Install</button>
           </div>
         </div>
         <button id="settings-back" class="action" type="button">Back</button>

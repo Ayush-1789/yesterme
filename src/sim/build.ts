@@ -1,9 +1,10 @@
 import { BULLET, PLAYER, UPGRADE } from '../config/balance';
+import { FIRST_SHIP, SHIPS, type ShipId } from '../config/ships';
 import {
   MAX_LEVEL, combosOf, levelOf, originEffect, type ComboId, type Picks, type UpgradeId,
 } from '../config/upgrades';
 
-/** What a list of picks adds up to. You and your ghosts are both flown from one of these. */
+/** What a ship and a list of picks add up to. You and your ghosts are both flown from one of these. */
 export interface Build {
   picks: Picks;
   combos: ReadonlySet<ComboId>;
@@ -61,7 +62,7 @@ export interface Build {
   killsSpeedUp: boolean;
 }
 
-function resolve(picks: Picks): Build {
+function resolve(picks: Picks, ship: ShipId): Build {
   const level = (id: UpgradeId) => Math.min(MAX_LEVEL, levelOf(picks, id));
   /** The value for the level you have, or none without the upgrade. */
   const at = <T>(id: UpgradeId, values: readonly T[], none: T): T => {
@@ -84,7 +85,7 @@ function resolve(picks: Picks): Build {
       * (1 + at('piercer', U.piercer.bonus, 0)),
     bulletRadius: at('heavy', U.heavy.radius, BULLET.radius),
     hostileRadius: at('heavy', U.heavy.hostileRadius, BULLET.radius),
-    range: BULLET.range * (1 + at('longshot', U.longshot.bonus, 0) * power('longshot')),
+    range: BULLET.range * SHIPS[ship].range * (1 + at('longshot', U.longshot.bonus, 0) * power('longshot')),
     fan: at('split', U.split.bullets, 1),
     spread: picks[0] === 'longshot' ? U.split.beamSpread : U.split.spread,
     rearScale: at('tail', U.tail.rear, 0) * power('tail'),
@@ -127,9 +128,9 @@ function resolve(picks: Picks): Build {
 
 const known = new Map<string, Build>();
 
-export function buildOf(picks: Picks): Build {
-  const key = picks.join();
+export function buildOf(picks: Picks, ship: ShipId = FIRST_SHIP): Build {
+  const key = `${ship}|${picks.join()}`;
   let build = known.get(key);
-  if (!build) known.set(key, (build = resolve(picks)));
+  if (!build) known.set(key, (build = resolve(picks, ship)));
   return build;
 }

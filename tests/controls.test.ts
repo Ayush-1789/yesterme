@@ -113,7 +113,8 @@ describe('challenge links', () => {
     for (const seed of [1, 12345, 0xffffffff]) {
       for (const difficulty of DIFFICULTY_IDS) {
         for (const mode of MODE_IDS) {
-          const c = { seed, score: 12450, round: 7, difficulty, mode };
+          const twist = mode === 'obsession' ? 'echo' as const : null;
+          const c = { seed, score: 12450, round: 7, difficulty, mode, ship: 'dart' as const, twist };
           expect(parseChallenge(challengeCode(c))).toEqual({ ...c, sameRules: true });
         }
       }
