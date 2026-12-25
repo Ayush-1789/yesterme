@@ -8,7 +8,7 @@ Free, no install, on a computer or a phone.
 
 ![Round 9: six past selves, all shooting at once](docs/round-9.png)
 
-A round lasts 20 seconds. Everything you do in it is recorded, and in the next round that
+A round lasts 25 seconds. Everything you do in it is recorded, and in the next round that
 recording comes back as a ghost that flies your path and fires your shots. So does the one
 after that. Play aggressively and you score more, but you also build the enemies that will
 finish you off.

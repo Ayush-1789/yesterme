@@ -1,4 +1,4 @@
-import { BOSS, GHOST, ROUND, TICK_RATE, quotaFor } from './balance';
+import { BOSS, GHOST, ROUND, TICK_RATE, isBossRound, quotaFor } from './balance';
 
 export type DifficultyId = 'easy' | 'medium' | 'hard';
 
@@ -39,7 +39,8 @@ export const DIFFICULTY_IDS = Object.keys(DIFFICULTIES) as DifficultyId[];
 export const isDifficulty = (id: unknown): id is DifficultyId =>
   DIFFICULTY_IDS.some((known) => known === id);
 
-export const quotaOn = (d: Difficulty, round: number): number => Math.round(quotaFor(round) * d.quotaScale);
+export const quotaOn = (d: Difficulty, round: number): number =>
+  isBossRound(round) ? 0 : Math.round(quotaFor(round) * d.quotaScale) - ROUND.quotaCut;
 
 export const bossTicksOn = (d: Difficulty, selves: number): number =>
   BOSS.roundTicks(selves) + d.bossExtraTicks;

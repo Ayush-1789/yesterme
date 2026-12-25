@@ -1,4 +1,4 @@
-import { GHOST, PLAYER, SCORE, isBossRound } from '../config/balance';
+import { GHOST, PLAYER, ROUND, SCORE, TICK_RATE, isBossRound } from '../config/balance';
 import { quotaOn } from '../config/difficulty';
 import type { Game } from '../sim/game';
 import { make, plural, points, svg } from './dom';
@@ -36,7 +36,7 @@ export function howItWorks(): HTMLElement {
     make('li', tone, svg('0 0 24 24', d), make('div', '', make('strong', '', title), text));
   const ship = 'M21 12 5 4l4 8-4 8Z';
   return make('ol', 'steps',
-    step('gold', 'M12 3 21 12 12 21 3 12ZM12 9l3 3-3 3-3-3Z', 'Smash cores', 'Meet the quota in 20 seconds to earn an upgrade.'),
+    step('gold', 'M12 3 21 12 12 21 3 12ZM12 9l3 3-3 3-3-3Z', 'Smash cores', `Meet the quota in ${ROUND.ticks / TICK_RATE} seconds to earn an upgrade.`),
     step('ghosts', ship, 'Meet yourself', `Each round returns as a ghost. Killing it counts as ${GHOST.coreValue} cores.`),
     step('you', 'M12 4v11M7 10l5 5 5-5M4 20h16', 'Bank or risk', 'Leave with your score, or play on for more.'),
   );
