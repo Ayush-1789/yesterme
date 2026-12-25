@@ -70,6 +70,8 @@ export function hashGame(game: Game): number {
     game.round, game.tick, game.ghostTime, game.slowTicks, game.slowCooldown,
     game.progress, game.score, game.charge, game.won ? 1 : 0, game.mustErase ? 1 : 0, game.rng.state,
     p.x, p.y, p.aim, p.hearts, p.fireCooldown, p.dashTicks, p.dashCooldown, p.invuln, p.guard ? 1 : 0,
+    p.guardIn, p.recharges, p.rage, p.bladesOut, p.chained, p.pushX, p.pushY, p.sway, p.shots, p.heat,
+    p.stormIn, p.haste,
   ].forEach(add);
   const { boss } = game;
   if (boss) {
@@ -80,14 +82,23 @@ export function hashGame(game: Game): number {
       boss.defeated ? 1 : 0,
     ].forEach(add);
   }
-  for (const g of game.ghosts) [g.round, g.x, g.y, g.aim, g.hp, g.bladeReady, g.guard ? 1 : 0].forEach(add);
+  for (const g of game.ghosts) {
+    [
+      g.round, g.x, g.y, g.aim, g.hp, g.bladeReady, g.guard ? 1 : 0, g.guardIn, g.recharges, g.rage,
+      g.bladesOut, g.chained, g.beamReady, g.offX, g.offY, g.pushX, g.pushY,
+    ].forEach(add);
+  }
   for (const b of game.bullets) {
     [
       b.x, b.y, b.vx, b.vy, b.ticksLeft, b.hostile ? 1 : 0, b.damage, b.bounces,
-      b.pierced?.length ?? -1, b.nearMiss.length, b.seeks ? 1 : 0,
+      b.pierced?.length ?? -1, b.nearMiss.length, b.radius, b.flown, b.split ? 1 : 0, b.returns ? 1 : 0,
+      b.blade ? 1 : 0,
     ].forEach(add);
   }
-  for (const b of game.bombs) [b.kind.length, b.x, b.y, b.owner, b.age, b.fuse ?? -1].forEach(add);
+  for (const b of game.bombs) {
+    [b.kind.length, b.x, b.y, b.owner, b.radius, b.count, b.homes ? 1 : 0, b.age, b.fuse ?? -1].forEach(add);
+  }
+  for (const b of game.beams) [b.x, b.y, b.aim, b.owner, b.fuse].forEach(add);
   for (const c of game.cores) [c.x, c.y, c.hp, c.bladeReady].forEach(add);
   return h >>> 0;
 }

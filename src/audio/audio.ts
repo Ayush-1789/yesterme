@@ -155,6 +155,17 @@ export class Audio {
         case 'mineDropped':
           this.blip(48, 0.1, 0.12, 'triangle');
           break;
+        case 'beam':
+          synth.note(out, { at, midi: 93, slideTo: 40, length: 0.3, gain: 0.2, bright: 6000 });
+          synth.hiss(out, { at, length: 0.25, gain: 0.35, type: 'bandpass', freq: 6000, sweepTo: 800 });
+          break;
+        case 'swap':
+          synth.note(out, { at, midi: 52, slideTo: 88, length: 0.18, gain: 0.2, wave: 'sine' });
+          break;
+        case 'shieldBack':
+          synth.note(out, { at, midi: 74, slideTo: 86, length: 0.2, gain: 0.1, wave: 'triangle' });
+          break;
+        case 'charging':
         case 'mineTriggered':
           this.blip(88, 0.05, 0.12, 'square');
           this.blip(88, 0.05, 0.12, 'square', 0.1);

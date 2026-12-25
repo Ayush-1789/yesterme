@@ -3,10 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { ARENA, BULLET, GHOST, PLAYER, ROUND, SCORE, UPGRADE } from '../src/config/balance';
 import { createRunLog, hashGame, replayRun } from '../src/replay/runLog';
 import { BTN, commandAim, packCommand } from '../src/sim/command';
-import { Game, type Bullet } from '../src/sim/game';
+import { Game } from '../src/sim/game';
 import { UPGRADES, type UpgradeId } from '../src/config/upgrades';
 import { aimAlong, cosAim, dist2, sinAim, turnAim } from '../src/sim/math';
 import { playBot } from './bot';
+import { bullet } from './bullet';
 
 const finishRound = (game: Game, cmd: number) => {
   while (game.status === 'playing') game.step(cmd);
@@ -14,12 +15,6 @@ const finishRound = (game: Game, cmd: number) => {
 
 const advance = (game: Game) =>
   game.nextRound(game.offers[0] ?? null, game.mustErase ? game.tracks[0]!.round : null);
-
-/** A motionless bullet, unless told otherwise. */
-const bullet = (over: Partial<Bullet>): Bullet => ({
-  x: 0, y: 0, vx: 0, vy: 0, aim: 0, ticksLeft: 5, hostile: false, owner: 0,
-  damage: BULLET.damage, bounces: 0, pierced: null, seeks: false, nearMiss: 'none', ...over,
-});
 
 /** Round 2 against a ghost that had these upgrades and repeated this command. */
 const versusGhost = (upgrades: UpgradeId[], cmd: number): Game => {
@@ -177,9 +172,6 @@ describe('score and choices', () => {
     const taken = met.offers[0]!;
     met.nextRound(taken);
     expect(met.player.upgrades).toEqual([taken]);
-    met.progress = 99;
-    finishRound(met, 0);
-    expect(met.offers).not.toContain(taken);
 
     const missed = endWith(0);
     expect(missed.offers).toEqual([]);
@@ -394,7 +386,7 @@ describe('upgrades', () => {
   it('killing a ghost clears its mines but not yours', () => {
     const game = versusGhost(['mines'], packCommand(BTN.dash, 0));
     game.step(0);
-    game.bombs.push({ kind: 'mine', x: 5, y: 5, owner: 0, age: 0, fuse: null });
+    game.bombs.push({ ...game.bombs[0]!, x: 5, y: 5, owner: 0 });
     expect(game.bombs.length).toBe(2);
     const g = game.ghosts[0]!;
     while (g.dashing) game.step(0);

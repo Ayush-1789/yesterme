@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ARENA, BOSS, PLAYER, ROUND, SCORE, ULTIMATE, UPGRADE, isBossRound, quotaFor } from '../src/config/balance';
 import { BTN, packCommand } from '../src/sim/command';
 import { Game, type Bullet, type Ghost } from '../src/sim/game';
+import { bullet } from './bullet';
 
 const FIRE = packCommand(BTN.fire, 0);
 
@@ -23,10 +24,8 @@ const at = (round: number, cmd = 0): Game => {
   return game;
 };
 
-const shot = (g: { x: number; y: number }, damage: number, hostile = false): Bullet => ({
-  x: g.x, y: g.y, vx: 0, vy: 0, aim: 0, ticksLeft: 3, hostile, owner: 0, damage, bounces: 0, pierced: null,
-  nearMiss: 'none', seeks: false,
-});
+const shot = (g: { x: number; y: number }, damage: number, hostile = false): Bullet =>
+  bullet({ x: g.x, y: g.y, ticksLeft: 3, hostile, damage });
 
 const heartOf = (game: Game): Ghost => game.boss!.heart;
 
@@ -243,7 +242,8 @@ describe('boss', () => {
     for (let i = 0; i < 200; i++) {
       go();
       const now = path.length - 1;
-      expect([shadow.x, shadow.y]).toEqual(path[now - BOSS.shadow.delay]);
+      const then = now - BOSS.shadow.delay;
+      expect([shadow.x, shadow.y]).toEqual([game.path.x[then], game.path.y[then]]);
     }
     while (shadow.alive) {
       game.bullets.push(shot(shadow, 9999));

@@ -1,6 +1,8 @@
 import { Application, Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
-import { ARENA, BOSS, BULLET, CORE, PLAYER, GHOST, ROUND, ULTIMATE, UPGRADE } from '../config/balance';
-import { bladeAngle, type Game, type GameEvent, type Ghost } from '../sim/game';
+import {
+  ARENA, BOSS, BULLET, COMBO, CORE, PLAYER, GHOST, ROUND, ULTIMATE, UPGRADE,
+} from '../config/balance';
+import { bladeAngle, type Beam, type Game, type GameEvent, type Ghost, type Ship } from '../sim/game';
 import { createTextures, type Textures } from './textures';
 
 const COLOR = { player: 0x7df9ff, core: 0xffd166, dim: 0x24304f, floor: 0x090c18, hurt: 0xff4d5e };
@@ -66,6 +68,8 @@ export class Renderer {
   private popups: { text: Text; life: number }[] = [];
   private banner: Text | null = null;
   private bannerLife = 0;
+  /** Railgun beams that have just fired, fading out. */
+  private flashes: { x: number; y: number; aim: number; color: number; life: number }[] = [];
   private shake = 0;
   /** The player's own setting. The system's reduced motion setting also turns shaking off. */
   shakes = true;
@@ -133,6 +137,7 @@ export class Renderer {
     this.particles = [];
     for (const p of this.popups) p.text.destroy();
     this.popups = [];
+    this.flashes = [];
     this.bannerLife = 0;
     this.shake = 0;
     this.capture(game);
@@ -144,6 +149,19 @@ export class Renderer {
       switch (e.type) {
         case 'shot':
           if (!e.hostile) this.burst(e.x, e.y, COLOR.player, 1, 1);
+          break;
+        case 'beam':
+          this.flashes.push({ x: e.x, y: e.y, aim: e.aim, color: e.hostile ? COLOR.hurt : COLOR.player, life: 1 });
+          this.shake = Math.max(this.shake, 5);
+          break;
+        case 'swap':
+          // Otherwise you would seem to fly there.
+          this.prev.x = e.x;
+          this.prev.y = e.y;
+          for (const [x, y] of [[e.fromX, e.fromY], [e.x, e.y]] as const) {
+            this.burst(x, y, COLOR.player, 24, 8);
+            this.ring(x, y, COLOR.player, 1.6);
+          }
           break;
         case 'dash':
           this.ring(e.x, e.y, COLOR.player, 0.5);
@@ -230,6 +248,9 @@ export class Renderer {
           this.shake = Math.max(this.shake, 5);
           break;
         }
+        case 'shieldBack':
+          this.ring(e.x, e.y, e.round === 0 ? COLOR.player : ghostColor(e.round), 0.8);
+          break;
         case 'playerHit':
           this.burst(e.x, e.y, COLOR.hurt, 30, 8);
           this.ring(e.x, e.y, COLOR.hurt, 1.5);
@@ -266,10 +287,11 @@ export class Renderer {
 
     this.drawBombs(game);
     this.drawBossWarnings(game);
+    this.drawBeams(game, dt);
 
     // Blade angles match where the last step tested them, blended like positions are.
-    const ghostBlade = bladeAngle(Math.max(0, game.ghostTime - game.rate * (2 - alpha)));
-    const ownBlade = bladeAngle(Math.max(0, game.tick - 2 + alpha));
+    const ghostBlades = Math.max(0, game.ghostTime - game.rate * (2 - alpha));
+    const ownBlades = Math.max(0, game.tick - 2 + alpha);
 
     this.bars.clear();
     // There can be fewer ghosts than last time, after erasing one or starting over.
@@ -302,7 +324,8 @@ export class Renderer {
       this.bars.rect(x - wide / 2, y - 26, wide, 4).fill({ color: COLOR.dim });
       this.bars.rect(x - wide / 2, y - 26, (wide * g.hp) / g.maxHp, 4).fill({ color });
       if (g.guard) this.drawGuard(x, y, color);
-      if (g.upgrades.includes('orbital')) this.drawBlade(x, y, ghostBlade, COLOR.hurt);
+      if (g.rage > 0) this.drawRage(x, y, time, COLOR.hurt);
+      this.drawBlades(g, x, y, ghostBlades, COLOR.hurt);
     });
 
     const p = game.player;
@@ -332,7 +355,8 @@ export class Renderer {
         here.tint = COLOR.player;
       }
       if (p.guard) this.drawGuard(x, y, COLOR.player);
-      if (p.upgrades.includes('orbital')) this.drawBlade(x, y, ownBlade, COLOR.player);
+      if (p.rage > 0) this.drawRage(x, y, time, COLOR.core);
+      this.drawBlades(p, x, y, ownBlades, COLOR.player);
       if (p.dashCooldown > 0) {
         const ready = 1 - p.dashCooldown / PLAYER.dashCooldown;
         this.bars.rect(x - 14, y + 22, 28, 3).fill({ color: COLOR.dim });
@@ -341,12 +365,12 @@ export class Renderer {
     }
 
     for (const b of game.bullets) {
-      const s = (b.hostile ? this.pools.ball : this.pools.streak).next();
+      const s = (b.blade ? this.pools.blade : b.hostile ? this.pools.ball : this.pools.streak).next();
       const behind = (1 - alpha) * (b.hostile ? game.rate : 1);
       s.position.set(b.x - b.vx * behind, b.y - b.vy * behind);
-      s.rotation = (b.aim / 1024) * Math.PI * 2;
-      s.scale.set(0.5);
-      s.tint = b.hostile ? bulletColor(b.owner) : COLOR.player;
+      s.rotation = b.blade ? time / 3 : (b.aim / 1024) * Math.PI * 2;
+      s.scale.set(b.blade ? 0.5 : (0.5 * b.radius) / BULLET.radius);
+      s.tint = b.blade && b.hostile ? COLOR.hurt : b.hostile ? bulletColor(b.owner) : COLOR.player;
       // Fade at the end of the range, but keep hostile shots readable.
       s.alpha = Math.max(b.hostile ? 0.6 : 0.2, Math.min(1, (b.ticksLeft * Math.abs(BULLET.speed)) / 60));
     }
@@ -432,16 +456,52 @@ export class Renderer {
     s.tint = color;
   }
 
-  private drawBlade(x: number, y: number, step: number, color: number): void {
-    const a = (step / 1024) * Math.PI * 2;
-    const s = this.pools.blade.next();
-    s.position.set(
-      x + Math.cos(a) * UPGRADE.orbital.distance,
-      y + Math.sin(a) * UPGRADE.orbital.distance,
-    );
-    s.rotation = a * 3;
-    s.scale.set(0.5);
+  private drawBlades(ship: Ship, x: number, y: number, at: number, color: number): void {
+    const { blades } = ship.build;
+    if (ship.bladesOut > 0) return;
+    for (let i = 0; i < blades; i++) {
+      const a = (bladeAngle(at, i, blades) / 1024) * Math.PI * 2;
+      const s = this.pools.blade.next();
+      s.position.set(
+        x + Math.cos(a) * UPGRADE.orbital.distance,
+        y + Math.sin(a) * UPGRADE.orbital.distance,
+      );
+      s.rotation = a * 3;
+      s.scale.set((0.5 * ship.build.bladeRadius) / UPGRADE.orbital.radius);
+      s.tint = color;
+    }
+  }
+
+  /** Last stand: a fast pulse for as long as it lasts. */
+  private drawRage(x: number, y: number, time: number, color: number): void {
+    const s = this.pools.ring.next();
+    s.position.set(x, y);
+    s.scale.set(0.3 + Math.sin(time / 2) * 0.05);
+    s.alpha = 0.9;
     s.tint = color;
+  }
+
+  /** The line a ghost's beam is about to take, then every beam that has just fired. */
+  private drawBeams(game: Game, dt: number): void {
+    const line = ({ x, y, aim }: Pick<Beam, 'x' | 'y' | 'aim'>, width: number, color: number, alpha: number) => {
+      const a = (aim / 1024) * Math.PI * 2;
+      const far = ARENA.w + ARENA.h;
+      this.warnings
+        .moveTo(x, y).lineTo(x + Math.cos(a) * far, y + Math.sin(a) * far)
+        .stroke({ width, color, alpha });
+    };
+    const { hostileRadius, radius, ghostFuse } = COMBO.railgun;
+    for (const b of game.beams) {
+      const near = 1 - b.fuse / ghostFuse;
+      line(b, hostileRadius * 2, COLOR.hurt, 0.1 + 0.2 * near);
+      line(b, 2, COLOR.hurt, 0.5 + 0.5 * near);
+    }
+    for (const f of this.flashes) {
+      line(f, radius * 2.4 * f.life, f.color, f.life * 0.7);
+      line(f, radius * f.life, 0xffffff, f.life);
+      f.life -= dt * 4;
+    }
+    this.flashes = this.flashes.filter((f) => f.life > 0);
   }
 
   /** Mines, and a filling circle that shows where and when a ghost's bomb goes off. */
@@ -450,11 +510,8 @@ export class Renderer {
     for (const b of game.bombs) {
       const hostile = b.owner !== 0;
       const color = hostile ? COLOR.hurt : COLOR.player;
-      const { radius, ghostFuse } = {
-        mine: UPGRADE.mines,
-        blast: UPGRADE.blast,
-        ultimate: { radius: ULTIMATE.ghostRadius, ghostFuse: ULTIMATE.ghostFuse },
-      }[b.kind];
+      // Storms and saws hit nothing by themselves: the circle only says who is about to let go.
+      const radius = b.radius || 46;
       if (b.kind === 'mine') {
         const armed = b.age >= UPGRADE.mines.armTicks;
         const fading = UPGRADE.mines.life - b.age < 45;
@@ -463,13 +520,18 @@ export class Renderer {
         s.scale.set(0.5);
         s.rotation = Math.PI / 4;
         s.tint = color;
+        if (b.homes) s.rotation += b.age / 8;
         s.alpha = !armed || fading ? 0.4 : 1;
+        if (b.pulls && armed) {
+          const wave = 1 - (b.age % 40) / 40;
+          this.warnings.circle(b.x, b.y, UPGRADE.mines.pullRadius * wave).stroke({ width: 1, color, alpha: 0.5 * (1 - wave) });
+        }
         if (hostile && armed && b.fuse === null) {
           this.warnings.circle(b.x, b.y, UPGRADE.mines.trigger).stroke({ width: 1, color, alpha: 0.35 });
         }
       }
       if (hostile && b.fuse !== null) {
-        const done = Math.min(1, Math.max(0, 1 - b.fuse / ghostFuse));
+        const done = Math.min(1, Math.max(0, 1 - b.fuse / Math.max(1, b.fuseFrom)));
         this.warnings
           .circle(b.x, b.y, radius).stroke({ width: 2, color, alpha: 0.9 })
           .circle(b.x, b.y, radius * done).fill({ color, alpha: 0.25 });
@@ -525,7 +587,7 @@ export class Renderer {
   }
 
   /** One line under the timer, drawn behind the ships so it never hides them. */
-  private announce(message: string, seconds: number): void {
+  announce(message: string, seconds: number): void {
     this.banner ??= this.makeText('', 24, this.warnings.parent!);
     this.banner.text = message;
     this.banner.tint = COLOR.core;

@@ -1,8 +1,8 @@
 import './style.css';
 import { Audio } from './audio/audio';
-import { ARENA, PLAYER, ROUND, SCORE, TICK_RATE, ULTIMATE, isBossRound } from './config/balance';
+import { ARENA, PLAYER, ROUND, SCORE, SWAP, TICK_RATE, ULTIMATE, isBossRound } from './config/balance';
 import { DIFFICULTIES, DIFFICULTY_IDS, type DifficultyId } from './config/difficulty';
-import type { UpgradeId } from './config/upgrades';
+import { comboHints, type UpgradeId } from './config/upgrades';
 import { autoAim } from './input/autoAim';
 import { Input } from './input/input';
 import { TouchControls } from './input/touch';
@@ -199,9 +199,12 @@ async function start(): Promise<void> {
 
   const riskIt = (g: Game, pick: UpgradeId | null, erase: number | null) => {
     audio.menu('pick');
+    const unlocked = pick ? comboHints(g.player.upgrades, pick).unlocks : [];
     g.nextRound(pick, erase);
     recordRound(log, pick, erase);
     beginCountdown();
+    if (unlocked.length) renderer.announce(`★ ${unlocked.map((c) => c.name).join(' and ')} unlocked!`, 3);
+    else if (g.round === SWAP.round) renderer.announce('Break a ghost and you take its place', 4);
   };
 
   const bankButton = (g: Game) => ({
@@ -240,6 +243,7 @@ async function start(): Promise<void> {
     const ghosts = g.tracks.length - (erase === null ? 0 : 1);
     const body = erase !== null ? `Ghost ${erase} is gone for good.`
       : g.round === 1 ? 'That round is now a ghost that repeats everything you did. Shoot it when you meet it.'
+      : next === SWAP.round ? 'Your ghosts aim at you again. Break one and you teleport to where it was.'
       : isBossRound(next) ? 'In a boss round your ghosts stop repeating themselves: they aim at you.'
       : !g.met ? 'No upgrade this time.'
       : '';
@@ -250,9 +254,11 @@ async function start(): Promise<void> {
       tone: g.met ? 'good' : 'bad',
       body,
       content: roundRecap(g, ghosts),
-      prompt: g.offers.length ? `Pick an upgrade to play round ${next}, or bank your score` : '',
+      prompt: g.offers.length ? !g.player.upgrades.length
+          ? 'Pick your Origin, the upgrade that shapes all the others, or bank your score'
+          : `Pick an upgrade to play round ${next}, or bank your score` : '',
       note: `If you die, you keep only ${kept} of your ${points(g.score)}.`,
-      cards: g.offers.map((id) => upgradeCard(id, () => riskIt(g, id, erase))),
+      cards: g.offers.map((id) => upgradeCard(id, g.player.upgrades, () => riskIt(g, id, erase))),
       buttons: g.offers.length ? [bankButton(g)] : [risk, bankButton(g)],
       afterPlay: true,
     });

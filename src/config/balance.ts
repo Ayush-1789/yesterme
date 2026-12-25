@@ -4,7 +4,7 @@ const sec = (s: number) => Math.round(s * TICK_RATE);
 const perSec = (v: number) => v / TICK_RATE;
 
 /** Bump whenever a change here or in sim/ would make old run logs replay differently. */
-export const RULES_VERSION = 7;
+export const RULES_VERSION = 8;
 
 export const ARENA = { w: 1280, h: 720 } as const;
 
@@ -132,19 +132,50 @@ export const SCORE = {
 /** How far past a hit still counts as a near miss. */
 export const NEAR_MISS_MARGIN = 30;
 
+/** Lists hold one value per level. */
 export const UPGRADE = {
   offers: 3,
-  ricochet: { bounces: 1 },
-  split: { spread: 26, damage: 1 }, // spread in aim steps, 1024 to a full turn
+  /** How much stronger or weaker your first pick makes certain others. */
+  originPower: 0.25,
+  ricochet: { bounces: [1, 2, 2], gain: [0, 0, 0.5], rangeAfter: 0.5 },
+  // Spread is in aim steps, 1024 to a full turn. The beam is for a Long shot origin.
+  split: { bullets: [3, 4, 5], damageScale: 0.5, spread: 26, beamSpread: 6 },
   // Ghost explosions wait for this fuse and show a warning circle first.
-  blast: { radius: 100, damage: 4, ghostFuse: sec(0.45) },
-  mines: { armTicks: sec(0.4), life: sec(5), trigger: 50, radius: 85, damage: 4, ghostFuse: sec(0.4) },
+  blast: { radius: [100, 135, 135], damage: 4, ghostFuse: sec(0.45) },
+  piercer: { bonus: [0, 0.5, 0.5], gain: [0, 0, 0.25], minDamageShare: 0.25 },
+  mines: {
+    perDash: [1, 2, 2], armTicks: sec(0.4), life: sec(5), trigger: 50, radius: 85, damage: 4,
+    ghostFuse: sec(0.4), pullRadius: 170, pull: 0.9, pullYou: 0.25,
+  },
   // The rate must be a multiple of 1/8: those add up exactly in floating point.
-  bulletTime: { rate: 0.375, ticks: sec(0.9), cooldown: sec(2.5) },
-  orbital: { distance: 58, radius: 12, damage: 2, stepsPerTick: 14, rehitTicks: sec(0.35) },
-  glass: { damageScale: 2, heartCost: 1 },
-  longshot: { rangeScale: 1.6 },
-  rapid: { cooldown: sec(0.1) },
+  bulletTime: { rate: 0.375, ticks: [sec(0.9), sec(1.4), sec(1.4)], cooldown: sec(2.5), ownSpeed: [0.8, 0.8, 1] },
+  orbital: { blades: [1, 2, 2], distance: 58, radius: 12, damage: 2, stepsPerTick: 14, rehitTicks: sec(0.35) },
+  glass: { bonus: [1, 2, 2], heartCost: 1, hasteTicks: sec(2), hasteSpeed: 1.3 },
+  longshot: { bonus: [0.6, 1, 1], farGain: [0, 0, 0.5], farFrom: 300 },
+  rapid: { bonus: [1 / 3, 0.6, 0.6], hotBonus: [0, 0, 0.5], hotTicks: sec(1.5) },
   // Turning is in aim steps per tick. Ghost bullets only bend, so a sidestep still works.
-  seeker: { turn: 9, sight: 260, ghostTurn: 2 },
+  seeker: { turn: [2, 3, 3], ghostTurn: [1, 2, 2], sight: 160 },
+  tail: { rear: [1, 1.5, 1.5], side: [0, 0, 1] },
+  shield: { push: 20, pushRadius: 240, pushYou: 16, rechargeTicks: sec(8) },
+  heavy: {
+    bonus: [1, 1, 1], radius: [9, 13, 13], hostileRadius: [8, 10, 10],
+    kick: 3, sway: 110, swayKept: 0.88, knock: 8,
+  },
 } as const;
+
+/** How a push wears off. Pushed ghosts drift back to their recorded path. */
+export const PUSH = { slows: 0.2, returns: 0.05, max: 120 } as const;
+
+export const COMBO = {
+  pinball: { spread: 40 },
+  lastStand: { ticks: sec(3), damageScale: 3, hostileRadiusScale: 1.7 },
+  /** Mines go off this many ticks apart, each bigger than the last by this much. */
+  chain: { gap: 6, growth: 0.25, most: 4 },
+  railgun: { every: 5, damageScale: 3, radius: 10, hostileRadius: 7, ghostFuse: sec(0.7), ghostCooldown: sec(2.5) },
+  storm: { every: sec(3), bullets: 16, ghostBullets: 10, ghostFuse: sec(0.7) },
+  buzzsaw: { perBlade: 2, least: 4, damage: 4, range: 460, ghostFuse: sec(0.4), backAfter: sec(0.8) },
+  timeBomb: { speed: 3.2, ghostSpeed: 1.8, ghostArmTicks: sec(0.8) },
+} as const;
+
+/** Breaking a ghost of this round's boss puts you where it was. */
+export const SWAP = { round: ROUND.final, invulnTicks: sec(1) } as const;
