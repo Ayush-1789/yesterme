@@ -86,7 +86,7 @@ export class Practice extends Game {
     for (const c of this.cores) c.bornTick = 0;
   }
 
-  protected override spawnCore(): void {
+  override spawnCore(): void {
     // Also called while Game is still being constructed, before lesson is set.
     if (this.lesson !== 'shoot' && this.lesson !== 'record') return;
     super.spawnCore();

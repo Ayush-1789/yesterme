@@ -1,6 +1,7 @@
-import { GHOST, PLAYER, ROUND, SCORE, TICK_RATE, isBossRound } from '../config/balance';
-import { quotaOn } from '../config/difficulty';
+import { GHOST, PLAYER, ROUND, TICK_RATE } from '../config/balance';
+import { isDoubleRound, isGhostRound } from '../config/twists';
 import type { Game } from '../sim/game';
+import { enemyChips } from './modeCards';
 import { make, plural, points, svg } from './dom';
 
 export const hearts = (left: number): HTMLElement => {
@@ -18,15 +19,24 @@ function tile(tone: string, label: string, value: Node | string, note: string): 
 export function roundRecap(g: Game, ghosts: number): HTMLElement {
   const next = g.round + 1;
   const left = plural(ghosts, 'ghost');
+  const quota = `Quota: ${g.quotaOf(next)} cores`;
+  const crowd = g.crowdOf(next);
+  const reversed = g.laws.reversed;
   return make('div', 'tiles',
     g.boss
       ? tile(g.met ? 'good' : 'bad', 'Boss', g.met ? 'Beaten' : 'Escaped', g.met ? 'You win back a heart' : 'You lost a heart')
+      : reversed
+        ? tile(g.met ? 'good' : 'bad', 'Your past self', `${g.progress} / ${g.quota}`,
+          g.met ? 'You stopped it' : 'It met its quota: you lost a heart')
       : tile(g.met ? 'good' : 'bad', 'Cores', `${g.progress} / ${g.quota}`, g.met ? 'Quota met' : 'Missed: you lost a heart'),
     tile('hurt', 'Hearts', hearts(g.player.hearts), g.player.hearts === 1 ? 'Last one!' : `${g.player.hearts} left`),
-    tile('gold', 'Score', points(g.score), `×${g.multiplier + SCORE.multiplierPerRound} next round`),
-    isBossRound(next)
+    tile('gold', 'Score', points(g.score), `×${g.multiplierOf(next)} next round`),
+    g.mode.isBoss(next)
       ? tile('hurt', `Round ${next}`, 'Boss', `${left}, fighting as one`)
-      : tile('ghosts', `Round ${next}`, left, `Quota: ${quotaOn(g.difficulty, next)} cores`),
+      : crowd ? tile('you', `Round ${next}`, enemyChips(crowd.kinds), quota)
+      : g.mode.id === 'twist'
+        ? tile('ghosts', `Round ${next}`, isDoubleRound(next) ? 'Two twists' : isGhostRound(next) ? left : 'New twist', 'You choose which')
+      : tile('ghosts', `Round ${next}`, left, quota),
   );
 }
 
