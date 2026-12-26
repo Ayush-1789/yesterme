@@ -144,6 +144,24 @@ npm run build    # type-check and build into dist/
 npm run deploy   # test, build and publish to GitHub Pages
 ```
 
+## Playing online (an early test)
+
+`online.html` is a separate page where two friends fly against each other. It is not part of the published game yet.
+One player makes a match and sends the link, the other opens it.
+
+```sh
+npm run build:online
+npm run server       # then open http://localhost:3000
+```
+
+The server in `server/` is plain Node.js. It hands out that page and brings the two players together. After that the
+phones talk directly (WebRTC) if their networks allow it, and through the server if not. They only send each other what
+their players press, and both work out the same fight from it. The server stores nothing.
+
+`render.yaml` sets it up on [Render](https://render.com)'s free plan:
+[deploy it there](https://render.com/deploy?repo=https://github.com/Ayush-1789/yesterme). That server sleeps after 15 minutes
+without visitors and takes about a minute to wake up.
+
 ## Credits
 
 The icons come from [game-icons.net](https://game-icons.net) under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
@@ -152,7 +170,7 @@ The icons come from [game-icons.net](https://game-icons.net) under [CC BY 3.0](h
 ## How it works
 
 Written in TypeScript with [PixiJS](https://pixijs.com) for drawing and Vite for building.
-There is no game engine, no server and no sound files: the music and effects are generated
+There is no game engine and there are no sound files: the music and effects are generated
 as you play.
 
 The simulation in `src/sim` runs at a fixed 60 ticks a second and is fully deterministic. The
@@ -165,4 +183,5 @@ can therefore be stored as a seed and a list of inputs, and replayed exactly.
 | `src/sim` | The rules. Knows nothing about screens, sound or input |
 | `src/replay` | Recording and replaying runs |
 | `src/render`, `src/audio`, `src/ui`, `src/input` | Drawing, sound, menus and controls |
+| `src/net`, `src/online`, `server` | Playing online: keeping two phones in step, the test page and the server |
 | `tests` | Tests, and a bot that plays whole runs |
