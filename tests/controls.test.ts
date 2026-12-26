@@ -11,7 +11,7 @@ import { Game } from '../src/sim/game';
 import { Rng } from '../src/sim/math';
 import { challengeCode, dailySeed, dayName, dayOf, parseChallenge } from '../src/ui/challenge';
 import { SLOW_MOTION, SlowMotion } from '../src/render/slowMotion';
-import { addWave, type Wave } from '../src/render/backdrop';
+import { bend } from '../src/render/backdrop';
 import { buzzFor } from '../src/ui/haptics';
 import { botCommand } from './bot';
 
@@ -226,14 +226,13 @@ describe('moments that stop time', () => {
   });
 });
 
-describe('the ground', () => {
-  it('has room for 8 waves, and then a big one replaces the smallest', () => {
-    const wave = (push: number): Wave => ({ x: 0, y: 0, push, age: 0, lasts: 1 });
-    const waves: Wave[] = [];
-    for (const push of [20, 20, 6, 20, 20, 20, 20, 20]) addWave(waves, wave(push));
-    addWave(waves, wave(5));
-    expect(waves.map((w) => w.push)).toEqual([20, 20, 6, 20, 20, 20, 20, 20]);
-    addWave(waves, wave(40));
-    expect(waves.map((w) => w.push)).toEqual([20, 20, 40, 20, 20, 20, 20, 20]);
+describe('the grid on the floor', () => {
+  it('bends away from a wave as it passes, and lies still elsewhere', () => {
+    const wave = { x: 600, y: 300, push: 20, age: 0.25, lasts: 1 };
+    const crest = bend(600 + 0.25 * 620, 300, [wave]);
+    expect(crest.x).toBeCloseTo(600 + 0.25 * 620 + 20 * 0.75);
+    expect(crest.y).toBeCloseTo(300);
+    expect(bend(1200, 300, [wave])).toEqual({ x: 1200, y: 300, bright: 0 });
+    expect(bend(600, 300, [wave])).toEqual({ x: 600, y: 300, bright: 0 });
   });
 });

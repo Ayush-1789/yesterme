@@ -5,8 +5,6 @@ import {
 import { ENEMIES, ENEMY_IDS, ownerOf, type EnemyId, type Threat } from '../config/enemies';
 import { GRAB } from '../config/grab';
 import { SURPRISES } from '../config/surprises';
-import { ARENAS } from '../config/arenas';
-import { TITANS } from '../config/bosses';
 import { WEAPON, type WeaponId } from '../config/weapons';
 import { DROP, DROPS, DROP_IDS, type DropId } from '../config/drops';
 import { SHIP_IDS, type ShipId } from '../config/ships';
@@ -25,7 +23,7 @@ import type { Wallet } from '../ui/wallet';
 export { ghostColor };
 
 /** Player changes with the colour you wear. */
-const COLOR = { player: 0x7df9ff, core: 0xffd166, dim: 0x24304f, floor: 0x080c0f, hurt: 0xff4d5e };
+const COLOR = { player: 0x7df9ff, core: 0xffd166, dim: 0x24304f, floor: 0x090c18, hurt: 0xff4d5e };
 /** A hostile bullet looks like whoever fired it. Owner 0 is the boss's heart. */
 const bulletColor = (owner: number): number => (owner === 0 ? 0xff7a8a : ghostColor(owner));
 
@@ -130,7 +128,7 @@ export class Renderer {
     host.appendChild(this.app.canvas);
     this.tex = createTextures();
 
-    this.backdrop = new Backdrop(this.scene);
+    this.backdrop = new Backdrop(this.scene, this.tex.spark);
     this.scene.addChild(this.world);
     const layer = () => this.world.addChild(new Container());
     this.flash.rect(0, 0, ARENA.w, ARENA.h).fill(0xffffff);
@@ -741,21 +739,19 @@ export class Renderer {
     this.twists.draw(game, time, ships.length ? ships : [p], place);
     pools.forEach((pool) => pool.end());
 
-    const titan = game.boss?.titan;
-    const color = titan ? TITANS[titan.id].color : game.boss ? COLOR.hurt : game.arena ? ARENAS[game.arena.id].color : null;
-    this.finish(dt, realDt, color);
+    this.finish(dt, realDt, game.player);
   }
 
   /** Only the floor, while there is nothing to show on it. */
   idle(dt: number): void {
     this.show = 0;
-    this.finish(dt, dt, null);
+    this.finish(dt, dt, { x: ARENA.w / 2, y: ARENA.h / 2 });
   }
 
-  private finish(dt: number, realDt: number, color: number | null): void {
+  private finish(dt: number, realDt: number, at: { x: number; y: number }): void {
     this.world.alpha = this.show ?? 1;
     this.world.visible = this.world.alpha > 0;
-    this.backdrop.draw(dt, color);
+    this.backdrop.draw(dt, at);
     this.shake *= Math.pow(0.001, realDt);
     const back = Math.exp(-realDt * 15);
     this.kick.x *= back;
@@ -954,9 +950,9 @@ export class Renderer {
         .stroke({ width: locked ? 3 : 1, color: COLOR.hurt, alpha: locked ? 0.9 : 0.5 });
     }
     if (boss.move === 'scatter' && since < BOSS.scatter.travel) {
-      for (const g of boss.selves) {
-        if (!g.alive || !g.track) continue;
-        const [x, y] = [g.track.x[boss.scatterFrom]!, g.track.y[boss.scatterFrom]!];
+      for (const [i, g] of boss.selves.entries()) {
+        if (!g.alive) continue;
+        const { x, y } = boss.spots[i]!;
         const color = ghostColor(g.round);
         this.warnings
           .moveTo(g.x, g.y).lineTo(x, y).stroke({ width: 2, color, alpha: 0.5 })
