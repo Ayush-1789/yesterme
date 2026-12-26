@@ -1,7 +1,7 @@
 import { ARENA, BULLET, GHOST, PLAYER, ROUND } from '../config/balance';
 import { OWNER } from '../config/enemies';
 import { TWIST, type TwistId } from '../config/twists';
-import { TRACK_DASHING, TRACK_FIRED } from '../replay/track';
+import { TRACK_BEAM, TRACK_DASHING, TRACK_FIRED } from '../replay/track';
 import { buildOf } from './build';
 import type { Ghost } from './game';
 import { AIM_STEPS, aimAlong, clamp, cosAim, dist2, sinAim, turnAim } from './math';
@@ -72,12 +72,15 @@ export class Rewind extends Twist {
     const speed = game.bulletSpeed(true);
     for (const g of game.ghosts) {
       const t = g.track;
-      if (!t) continue;
+      if (!t || g.ally > 0) continue;
       const { build } = g;
+      // Beams cannot fly back, so theirs are bullets here.
+      const shots = build.weapon === 'beam' ? TRACK_FIRED | TRACK_BEAM : TRACK_FIRED;
+      const spread = game.spreadOf(build, true);
       for (let i = 0; i < ROUND.ticks; i++) {
-        if (!(t.flags[i]! & TRACK_FIRED)) continue;
-        for (let n = 0; n < build.fan; n++) {
-          const aim = (t.aim[i]! + Math.round((n - (build.fan - 1) / 2) * build.spread)) & (AIM_STEPS - 1);
+        if (!(t.flags[i]! & shots)) continue;
+        for (let n = 0; n < build.hostileFan; n++) {
+          const aim = (t.aim[i]! + Math.round((n - (build.hostileFan - 1) / 2) * spread)) & (AIM_STEPS - 1);
           const [dx, dy] = [cosAim(aim), sinAim(aim)];
           const [x, y] = [t.x[i]!, t.y[i]!];
           // It ended where its range did, or at a wall.

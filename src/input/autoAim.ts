@@ -19,7 +19,8 @@ export function autoAim(game: Game): number | null {
     const distance = Math.hypot(x - p.x, y - p.y) + farther;
     if (distance >= nearest) return;
     nearest = distance;
-    const ticks = Math.min(distance, BULLET.range) / BULLET.speed;
+    // A beam is there at once.
+    const ticks = p.build.weapon === 'beam' && !game.hands.holding ? 0 : Math.min(distance, BULLET.range) / (BULLET.speed * p.build.pace);
     aim = aimOf(x + vx * ticks - p.x, y + vy * ticks - p.y);
   };
   for (const g of game.ghosts) {

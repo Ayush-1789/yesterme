@@ -418,7 +418,8 @@ export abstract class Fight {
     const shot = (aim: number, share: number) => this.launch({
       side: from.side, seat: from.seat, x: from.x + cosAim(aim) * BULLET.muzzle, y: from.y + sinAim(aim) * BULLET.muzzle, aim,
       speed: BULLET.speed * speed, left: BULLET.range * (long ? GEAR.longshot.range[long - 1]! : 1), damage: damage * share,
-      radius: heavy ? GEAR.heavy.radius[heavy - 1]! : BULLET.radius, ball,
+      // Past selves keep the narrower ones: nobody aims those.
+      radius: (heavy ? GEAR.heavy.radius[heavy - 1]! : BULLET.radius + BULLET.wider) - (ball ? BULLET.wider : 0), ball,
       bounces: bounce ? GEAR.ricochet.bounces[bounce - 1]! : 0, turn: seek ? GEAR.seeker.turn[seek - 1]! : 0, pierces: pierce > 0,
     });
     const bullets = split ? GEAR.split.bullets[split - 1]! : 1;

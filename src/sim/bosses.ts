@@ -257,7 +257,7 @@ export class Overseer extends Titan {
     for (const l of firing) {
       const a = Math.floor(l.aim);
       const [dx, dy] = [cosAim(a), sinAim(a)];
-      game.events.push({ type: 'beam', x: l.x, y: l.y, aim: a, hostile: true });
+      game.events.push({ type: 'beam', x: l.x, y: l.y, aim: a, hostile: true, reach: ARENA.w * 2, radius: width / 2, charged: false });
       const hit = game.bodies.some((o) => (o.x - l.x) * dx + (o.y - l.y) * dy > 0
         && Math.abs((o.y - l.y) * dx - (o.x - l.x) * dy) < width / 2 + PLAYER.radius - 2);
       if (hit && game.player.invuln === 0) game.hurtPlayer('beam', eye.round);

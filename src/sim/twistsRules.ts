@@ -28,9 +28,9 @@ export class OneBullet extends Twist {
   override adjust(build: Build): Build {
     const { damage, range, radius } = TWIST.oneBullet;
     return {
-      ...build, damage: build.damage * damage, range: build.range * range, pierces: true,
+      ...build, damage: build.damage * damage, power: build.power * damage, range: build.range * range, pierces: true,
       pierceGain: Math.max(0, build.pierceGain), bulletRadius: Math.max(radius, build.bulletRadius),
-      fan: 1, rearScale: 0, sideScale: 0, retargets: false,
+      fan: 1, hostileFan: 1, rearScale: 0, sideScale: 0, retargets: false,
       combos: without(build, 'railgun', 'storm', 'boomerang', 'pinball'),
     };
   }
