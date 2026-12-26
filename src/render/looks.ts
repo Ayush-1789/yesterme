@@ -3,8 +3,10 @@ import type { TitanId } from '../config/bosses';
 import { ENEMIES, OWNER, enemyOf, titanOfOwner, type EnemyId, type Threat } from '../config/enemies';
 import type { DropId } from '../config/drops';
 import type { ShipId, UltimateId } from '../config/ships';
+import type { BoosterId } from '../config/shop';
 import { SURPRISES } from '../config/surprises';
 import type { UpgradeId } from '../config/upgrades';
+import type { WeaponId } from '../config/weapons';
 import type { IconId } from './icons';
 
 /**
@@ -51,6 +53,14 @@ export const BOSS_ICON: IconId = 'daemon-skull';
 
 export const ARENA_ICONS: Readonly<Record<ArenaId, IconId>> = {
   bumpers: 'bouncing-spring', wormholes: 'magic-portal', clockwork: 'clockwork', embers: 'campfire', grinder: 'gears',
+};
+
+export const WEAPON_ICONS: Readonly<Record<WeaponId, IconId>> = {
+  blaster: 'ray-gun', shotgun: 'sawed-off-shotgun', beam: 'laser-turret', blade: 'crescent-blade',
+};
+
+export const BOOSTER_ICONS: Readonly<Record<BoosterId, IconId>> = {
+  reroll: 'rolling-dices', headStart: 'battery-100', wide: 'card-pick',
 };
 
 export const DROP_ICONS: Readonly<Record<DropId, IconId>> = { giant: 'giant', flame: 'flamer', speed: 'sprint' };

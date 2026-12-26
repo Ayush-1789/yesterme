@@ -169,6 +169,8 @@ export interface Panel {
   }[];
   /** Small print under the buttons. */
   note?: string;
+  /** The title screen: the arena shows through behind it. */
+  home?: boolean;
   /** The buttons that lead to controls, sound and screen settings. */
   showSettings?: boolean;
   /**
@@ -191,6 +193,8 @@ export class Ui {
   private shown = new Map<string, string>();
   private armedAt = 0;
   private cards: HTMLButtonElement[] = [];
+  /** Whether the title screen is up. */
+  home = false;
 
   constructor() {
     // Even an ignored click would focus a card, and the next Space would then pick it.
@@ -252,6 +256,9 @@ export class Ui {
     this.armedAt = performance.now() + (p.afterPlay ? GUARD_MS : 0);
     this.panel.classList.toggle('guarded', !!p.afterPlay);
 
+    this.home = !!p.home;
+    this.panel.classList.toggle('home', this.home);
+
     this.setCards(p.cards ?? []);
 
     el('panel-content').replaceChildren(...(p.content ? [p.content] : []));
@@ -310,8 +317,14 @@ export class Ui {
     el('cards').classList.toggle('crowded', this.cards.length > 4);
   }
 
+  /** Changes the small print by itself. */
+  note(text: string): void {
+    el('panel-note').textContent = text;
+  }
+
   hide(): void {
     this.panel.hidden = true;
+    this.home = false;
     (document.activeElement as HTMLElement | null)?.blur();
   }
 

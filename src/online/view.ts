@@ -1,8 +1,10 @@
 import { Application, Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
 import { ARENA, BULLET } from '../config/balance';
+import { ARENAS } from '../config/arenas';
 import { BOSS, HEIST } from '../config/online';
 import { SHIP_IDS, type ShipId } from '../config/ships';
 import { ArenaView } from '../render/arenaView';
+import { Backdrop } from '../render/backdrop';
 import { hexagon, dim } from '../render/shapes';
 import { SpritePool } from '../render/spritePool';
 import { createTextures, icon } from '../render/textures';
@@ -16,6 +18,8 @@ import { EMOTE_MS } from './emotes';
 
 const FLOOR = 0x090c18;
 const LINE = 0x24304f;
+/** The boss goes out in blasts: seconds after the first one, and how far from it. */
+const BOSS_BLASTS = [[0.18, 50], [0.36, 70], [0.56, 45], [0.8, 0]] as const;
 const RED = 0xff4d5e;
 const GOLD = 0xffd166;
 const ASLEEP = 0x7d8bb0;
@@ -59,6 +63,9 @@ export class FightView {
   private hulls!: Record<ShipId, { plain: SpritePool; hollow: SpritePool }>;
   private all: SpritePool[] = [];
   private arena!: ArenaView;
+  private backdrop!: Backdrop;
+  /** What still has to blow up. */
+  private due: { left: number; go: () => void }[] = [];
   private readonly floor = new Graphics();
   private readonly over = new Graphics();
   private readonly labels = new Container();
@@ -70,6 +77,7 @@ export class FightView {
   private counts: Text[] = [];
   private colors: number[] = [];
   private ships: readonly ShipId[] = [];
+  private bossSeat = -1;
   private emotes: { face: Text; left: number }[] = [];
   private sparks: Spark[] = [];
   /** How far from its true place each ship is drawn, shrinking to nothing. */
@@ -91,13 +99,10 @@ export class FightView {
     this.app.canvas.className = 'fight';
     host.appendChild(this.app.canvas);
     const tex = createTextures();
-    const grid = new Graphics();
-    for (let x = 80; x < ARENA.w; x += 80) grid.moveTo(x, 0).lineTo(x, ARENA.h);
-    for (let y = 80; y < ARENA.h; y += 80) grid.moveTo(0, y).lineTo(ARENA.w, y);
-    grid.stroke({ width: 1, color: LINE, alpha: 0.45 });
-    const [things, under, above] = [new Container(), new Container(), new Container()];
+    const [behind, things, under, above] = [new Container(), new Container(), new Container(), new Container()];
+    this.backdrop = new Backdrop(behind, tex.spark);
     this.arena = new ArenaView(under, above);
-    this.app.stage.addChild(grid, under, this.floor, this.marks, things, above, this.over, this.dark, this.labels);
+    this.app.stage.addChild(behind, under, this.floor, this.marks, things, above, this.over, this.dark, this.labels);
     const pool = (texture: Texture) => new SpritePool(things, texture);
     this.pools = {
       spark: pool(tex.spark), ring: pool(tex.ring), core: pool(tex.core), mine: pool(tex.enemies.mine),
@@ -118,12 +123,15 @@ export class FightView {
     fit();
   }
 
-  /** A new match. */
-  reset(names: readonly string[], colors: readonly number[], ships: readonly ShipId[]): void {
+  /** A new match. boss: the seat of the boss, or -1. */
+  reset(names: readonly string[], colors: readonly number[], ships: readonly ShipId[], boss: number): void {
+    this.bossSeat = boss;
     this.ships = ships;
     for (const e of this.emotes) e.face.destroy();
     this.emotes = names.map(() => ({ face: this.text('', 34, WHITE), left: 0 }));
     this.sparks = [];
+    this.due = [];
+    this.backdrop.clear();
     this.glides = names.map(() => ({ x: 0, y: 0 }));
     this.colors = [...colors];
     for (const t of this.names) t.destroy();
@@ -184,18 +192,25 @@ export class FightView {
     for (const { type, seat, x, y, size } of events) {
       const color = this.colors[seat] ?? WHITE;
       switch (type) {
+        case 'shot': this.burst(x, y, color, 2, 5); break;
         case 'dash': this.ring(x, y, color, 0.5); break;
         case 'back': case 'enter': case 'pick': this.ring(x, y, color, 1); break;
         case 'hit': case 'bodyHit': this.burst(x, y, color, 8, 4); break;
         case 'weak': this.burst(x, y, GOLD, 10, 6); break;
-        case 'bodyDown': this.burst(x, y, color, 20, 6); break;
+        case 'bodyDown':
+          this.burst(x, y, color, 20, 6);
+          this.backdrop.wave(x, y, 10);
+          break;
         case 'down':
           this.burst(x, y, color, 50, 9);
           this.ring(x, y, color, 1.8);
+          this.backdrop.wave(x, y, 24);
+          if (seat === this.bossSeat) this.bossDies(x, y);
           break;
         case 'blast':
           this.burst(x, y, color, 24, 8);
           this.ring(x, y, color, size / 56);
+          this.backdrop.wave(x, y, 18);
           break;
         case 'blocked': case 'shield': this.ring(x, y, WHITE, 0.6); break;
         case 'core': case 'steal': this.burst(x, y, GOLD, 8, 3); break;
@@ -211,6 +226,7 @@ export class FightView {
           this.ring(x, y, GOLD, 2);
           break;
         case 'ult':
+          this.backdrop.wave(x, y, 26);
           for (const k of [1, 0.6]) this.ring(x, y, this.ships[seat] === 'longshot' ? ICE : color, (size / 56) * k);
           this.burst(x, y, color, 36, 11);
           break;
@@ -219,10 +235,29 @@ export class FightView {
     }
   }
 
+  /** Everybody else plays on, so here time does not slow down for it. */
+  private bossDies(x: number, y: number): void {
+    this.due = BOSS_BLASTS.map(([left, away], i) => ({
+      left,
+      go: () => {
+        const [bx, by] = [x + Math.cos(i * 2.4) * away, y + Math.sin(i * 2.4) * away];
+        for (const color of [RED, GOLD, WHITE]) this.burst(bx, by, color, away ? 16 : 45, away ? 9 : 17);
+        this.ring(bx, by, GOLD, away ? 2.4 : 7);
+        this.backdrop.wave(bx, by, away ? 14 : 40);
+      },
+    }));
+  }
+
   /** share: how far between the last tick and the next one. dt: seconds since the last frame. */
   draw(f: Fight, seat: number, share: number, dt: number): void {
     const { pools, floor, over } = this;
     this.time += dt;
+    for (const d of this.due) d.left -= dt;
+    const now = this.due.filter((d) => d.left <= 0);
+    this.due = this.due.filter((d) => d.left > 0);
+    for (const d of now) d.go();
+    const place = f.scene ? ARENAS[f.scene.id].color : f instanceof Boss ? RED : null;
+    this.backdrop.draw(dt, place, f.ships[seat]!);
     for (const pool of this.all) pool.begin();
     for (const name of this.names) name.visible = false;
     this.arena.drawPlace(f.scene, f.tick + share);
