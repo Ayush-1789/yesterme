@@ -56,7 +56,7 @@ nothing to install and no account.
 |---|---|---|
 | **Possession** | 3 or 4 | Everyone for themselves, in an arena that shrinks. Die, and you are a ghost: take over a Chaser or a Sniper, set off mines or sweep a laser. Kill somebody and you are back. First to win two rounds |
 | **Heist** | 1 vs 1 or 2 vs 2 | Fill your vault with cores, or raid theirs. Your past selves come back each round as crew and do their job again. Fullest vault after five rounds |
-| **Be the boss** | 1 vs 3, or fewer | One of you is a huge boss with five attacks, three of them picked before the match. Each attack gives a warning and opens a weak spot. The others can bring each other back, and win if the boss falls in time |
+| **Be the boss** | 1 vs 3, or fewer | One of you is a huge boss with a cannon, a charge and two attacks picked before the match. Every attack gives a warning, and all but the cannon open a weak spot. The others can bring each other back, and win if the boss falls in time |
 
 Ships take many hits online and heal after five seconds without one. Between rounds, everybody picks one of three upgrades at
 the same time. In Be the boss that happens before the fight and once the boss is down to half its health.

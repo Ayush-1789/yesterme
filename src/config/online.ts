@@ -7,7 +7,7 @@ const sec = (s: number) => Math.round(s * TICK_RATE);
 const perSec = (v: number) => v / TICK_RATE;
 
 /** Bump whenever a change here or in sim/online would make two phones work out different fights. */
-export const ONLINE_VERSION = 2;
+export const ONLINE_VERSION = 3;
 
 export const NET = {
   players: 4,
@@ -133,11 +133,15 @@ export const HEIST = {
 export const BOSS = {
   ticks: sec(150),
   /** For one, two and three rivals. */
-  health: [3600, 7600, 12500],
-  /** The three against it. */
-  hunters: 150,
+  health: [2400, 6000, 10500],
+  /** Each of those rivals. */
+  hunters: [320, 240, 210],
   radius: 46,
-  speed: perSec(125),
+  speed: perSec(165),
+  /** The share of its speed that is left while it does anything but charge. */
+  busy: 0.5,
+  /** Time to read what the buttons do before the first fight. */
+  brief: sec(6),
   energy: 100,
   refill: perSec(10),
   /** Between the end of one attack and the next. */
@@ -147,12 +151,17 @@ export const BOSS = {
   /** What the armour lets through elsewhere. */
   armour: 0.4,
   ram: { hit: 15, again: sec(0.8), push: 9 },
-  ring: { warn: sec(0.65), bullets: 30, gap: 75, speed: perSec(320), range: 760 },
-  charge: { warn: sec(0.8), speed: perSec(880), hit: 35, stun: sec(1.8), most: sec(1.6) },
-  laser: { warn: sec(0.9), sweep: sec(2.2), turn: 4.4, hit: 28 },
-  hole: { warn: sec(0.7), ticks: sec(3.5), away: 250, radius: 290, pull: 2.9, core: 34, hit: 15, again: sec(0.5) },
+  /** What its aim follows stops moving this long before the attack, so that everybody can still get away. */
+  lock: sec(0.35),
+  /** The plain attack: free, as often as you like, and it opens no weak spot. turn: how little the shells bend, in aim steps. */
+  cannon: { warn: sec(0.2), rest: sec(0.75), shells: 3, spread: 24, speed: perSec(500), range: 950, radius: 12, hit: 10, turn: 1 },
+  /** Two waves, the second one through the gaps of the first. */
+  ring: { warn: sec(0.65), bullets: 22, again: sec(0.45), speed: perSec(320), range: 760 },
+  charge: { warn: sec(0.8), speed: perSec(980), hit: 35, stun: sec(1.8), most: sec(1.5) },
+  laser: { warn: sec(0.9), sweep: sec(2.8), turn: 2.4, hit: 20 },
+  hole: { warn: sec(0.8), ticks: sec(3.5), radius: 290, pull: 2.9, core: 34, hit: 15, again: sec(0.5) },
   summon: { warn: sec(0.7), chasers: 4, health: 30, speed: perSec(190), radius: 13, hit: 15, guard: { health: 180, radius: 24, away: 92, ticks: sec(14) } },
-  mines: { warn: sec(0.8), count: 6, life: sec(14), trigger: 46, blast: 85, hit: 25, fuse: sec(0.4), spread: 340, apart: 120 },
+  mines: { warn: sec(0.8), count: 6, life: sec(14), trigger: 46, blast: 85, hit: 25, fuse: sec(0.4), spread: 270, apart: 110 },
   dark: { warn: sec(0.7), ticks: sec(5), sight: 165 },
   cage: { warn: sec(0.85), radius: 62, inside: 40, health: 120, ticks: sec(8), alone: sec(2.5) },
   past: { warn: sec(1), ticks: sec(10) },
@@ -160,7 +169,7 @@ export const BOSS = {
   revive: { reach: 70, ticks: sec(3), health: 50 },
 } as const;
 
-export type AttackId = 'ring' | 'charge' | 'laser' | 'hole' | 'summon' | 'mines' | 'dark' | 'cage' | 'past';
+export type AttackId = 'cannon' | 'ring' | 'charge' | 'laser' | 'hole' | 'summon' | 'mines' | 'dark' | 'cage' | 'past';
 
 export interface Attack {
   id: AttackId;
@@ -171,21 +180,22 @@ export interface Attack {
 }
 
 export const ATTACKS: Readonly<Record<AttackId, Attack>> = {
-  ring: { id: 'ring', name: 'Bullet ring', help: 'Bullets fly out all around. You aim where the gap is.', cost: 22 },
+  cannon: { id: 'cannon', name: 'Cannon', help: 'Hold to fire three big shells where you aim.', cost: 0 },
   charge: { id: 'charge', name: 'Charge', help: 'Ram everyone in your way. Hitting a wall stuns you.', cost: 28 },
-  laser: { id: 'laser', name: 'Laser sweep', help: 'A beam that sweeps across half the arena.', cost: 35 },
-  hole: { id: 'hole', name: 'Black hole', help: 'Pulls everyone in, right in front of you.', cost: 38 },
+  ring: { id: 'ring', name: 'Bullet ring', help: 'Two waves of bullets fly out all around you.', cost: 30 },
+  laser: { id: 'laser', name: 'Laser', help: 'A long beam. Keep aiming to steer it.', cost: 35 },
+  hole: { id: 'hole', name: 'Black hole', help: 'Opens under the player with the red ring and pulls everyone in.', cost: 38 },
   summon: { id: 'summon', name: 'Summon', help: 'Four Chasers one time, a bodyguard the next.', cost: 38 },
-  mines: { id: 'mines', name: 'Minefield', help: 'Six mines that only you can see.', cost: 30 },
+  mines: { id: 'mines', name: 'Minefield', help: 'Six hidden mines around the player with the red ring.', cost: 30 },
   dark: { id: 'dark', name: 'Blackout', help: 'For 5 seconds the others see only what is close.', cost: 32 },
-  cage: { id: 'cage', name: 'Cage', help: 'Locks one of them in until a friend breaks it open.', cost: 34 },
+  cage: { id: 'cage', name: 'Cage', help: 'Locks in the player with the red ring until a friend breaks it open.', cost: 34 },
   past: { id: 'past', name: 'Your past', help: 'Copies of the others repeat their last 10 seconds on your side.', cost: 0 },
 };
-/** The boss picks three of these before the match. */
-export const EXTRA_ATTACKS = ['laser', 'hole', 'summon', 'mines', 'dark', 'cage'] as const satisfies readonly AttackId[];
+/** The boss picks two of these before the match. */
+export const EXTRA_ATTACKS = ['laser', 'ring', 'hole', 'summon', 'mines', 'dark', 'cage'] as const satisfies readonly AttackId[];
 export type ExtraAttackId = (typeof EXTRA_ATTACKS)[number];
-export const FIRST_ATTACKS: readonly ExtraAttackId[] = ['laser', 'hole', 'summon'];
-export const ATTACK_PICKS = 3;
+export const FIRST_ATTACKS: readonly ExtraAttackId[] = ['laser', 'hole'];
+export const ATTACK_PICKS = 2;
 export const areAttacks = (ids: unknown): ids is ExtraAttackId[] => Array.isArray(ids) && ids.length === ATTACK_PICKS
   && new Set(ids).size === ATTACK_PICKS && ids.every((id) => EXTRA_ATTACKS.some((known) => known === id));
 

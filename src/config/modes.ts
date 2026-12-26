@@ -14,6 +14,8 @@ export interface Mode {
   isBoss(round: number): boolean;
   /** Cores to collect, on medium and before ROUND.quotaCut. */
   quota(round: number): number;
+  /** Cores on top of that, the same on every difficulty. */
+  extra?: number;
   /**
    * Rounds have a clock. Without one, the arena never empties: a round is the stretch from
    * one upgrade to the next, it ends the moment you have its cores, and play goes on from there.
@@ -23,14 +25,14 @@ export interface Mode {
   keeps: number;
 }
 
-const TWIST_QUOTAS = [10, 13, 16, 18, 20, 22, 24, 27, 26, 0];
+const TWIST_QUOTAS = [12, 15, 19, 21, 23, 25, 27, 30, 29, 0];
 
 export const MODES: Readonly<Record<ModeId, Mode>> = {
   classic: {
     id: 'classic', name: 'Classic',
     pitch: 'Fight ghosts of your own past rounds.',
     ends: 'Beat the round 10 boss',
-    final: ROUND.final, isBoss: isBossRound, quota: quotaFor, timed: true, keeps: ROUND.maxGhosts,
+    final: ROUND.final, isBoss: isBossRound, quota: quotaFor, extra: ROUND.classicExtra, timed: true, keeps: ROUND.maxGhosts,
   },
   twist: {
     id: 'twist', name: 'Twist',
@@ -54,7 +56,7 @@ export const MODES: Readonly<Record<ModeId, Mode>> = {
     quota: (round) => {
       if (isBossRound(round)) return 0;
       const n = round - Math.floor(round / ROUND.bossEvery);
-      return Math.round(12 + 2 * n + (n * n) / 5);
+      return Math.round(15 + 2 * n + (n * n) / 5);
     },
     // Each boss is made of the stretches since the last one.
     keeps: ROUND.bossEvery - 1,

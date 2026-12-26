@@ -62,7 +62,7 @@ const beat = (game: Game) => {
 describe('round plan', () => {
   it('puts bosses every fifth round and a rising quota on the rest', () => {
     expect([1, 4, 5, 9, 10, 11, 15].map(isBossRound)).toEqual([false, false, true, false, true, false, true]);
-    expect([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(quotaFor)).toEqual([10, 14, 18, 22, 0, 24, 26, 28, 30, 0]);
+    expect([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(quotaFor)).toEqual([13, 18, 22, 27, 0, 30, 33, 37, 40, 0]);
   });
 
   it('caps ghosts by dropping the oldest', () => {
@@ -168,23 +168,32 @@ describe('boss', () => {
     expect(g.maxHp - g.hp).toBe(6);
   });
 
-  it('scatter replays the recordings exactly, flying there and back harmlessly', () => {
-    const game = at(5, packCommand(BTN.fire | BTN.right, 300));
+  it.each([0, 1, 2])('scatter: the ghosts stay where the lines say, away from you, and shoot in turn (%i)', (way) => {
+    const game = at(5, packCommand(BTN.fire | [BTN.right, BTN.left, BTN.down][way]!, 300));
     const { boss, player: p } = game;
     runTo(game, () => boss!.move === 'scatter' && game.ghostTime > boss!.moveStart);
     const g = boss!.selves[1]!;
+    const spots = boss!.spots.map((s) => ({ ...s }));
     expect(g.flying).toBe(true);
+    const home = { x: p.x, y: p.y };
     [p.x, p.y, p.invuln, p.hearts] = [g.x, g.y, 0, 3];
     game.bullets = [];
     game.step(0);
     expect(p.hearts).toBe(3);
+    [p.x, p.y] = [home.x, home.y];
     runTo(game, () => !g.flying);
-    for (let i = 0; i < 100; i++) {
+    game.bullets = [];
+    let shots = 0;
+    for (let i = 0; i < BOSS.scatter.hold - 2; i++) {
       p.hearts = 3;
+      game.events.length = 0;
       game.step(0);
-      const n = boss!.scatterFrom + game.ghostTime - 1 - boss!.moveStart - BOSS.scatter.travel;
-      expect([g.x, g.y, g.aim]).toEqual([g.track!.x[n], g.track!.y[n], g.track!.aim[n]]);
+      const fired = game.events.filter((e) => e.type === 'shot' && e.hostile).length;
+      expect(fired).toBeLessThan(2);
+      shots += fired;
+      boss!.selves.forEach((s, n) => expect(Math.hypot(s.x - spots[n]!.x, s.y - spots[n]!.y)).toBeLessThan(30));
     }
+    expect(shots).toBe(Math.ceil((BOSS.scatter.hold - BOSS.scatter.wait) / BOSS.scatter.shotGap));
     runTo(game, () => boss!.move !== 'scatter');
     game.step(0);
     expect(Math.hypot(g.x - boss!.heart.x, g.y - boss!.heart.y)).toBeCloseTo(BOSS.orbit, 5);

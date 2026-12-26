@@ -118,7 +118,7 @@ export function hashGame(game: Game): number {
   const { boss } = game;
   if (boss) {
     [
-      boss.moveCount, boss.moveStart, boss.orbit, boss.chargeAim, boss.stunnedAt, boss.scatterFrom,
+      boss.moveCount, boss.moveStart, boss.orbit, boss.chargeAim, boss.stunnedAt, ...boss.spots.flatMap((s) => [s.x, s.y]),
       boss.active?.round ?? -1, boss.turnEnds, boss.lastShot, boss.lastTurn, boss.exposedAt,
       boss.shadowTime, boss.extraTicks, boss.outro,
       boss.defeated ? 1 : 0, ...(boss.titan?.state() ?? []),

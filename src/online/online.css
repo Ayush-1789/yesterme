@@ -116,8 +116,6 @@ body:not(.online) #online-hud, .online #arena canvas:not(.fight), body:not(.onli
   gap: 0.6cqw;
   pointer-events: none;
 }
-#energy { width: 34cqw; height: max(6px, 0.8cqw); border-radius: 4px; background: var(--line); overflow: hidden; }
-#energy-fill { display: block; height: 100%; background: var(--core); transform-origin: left; }
 #attack-buttons { display: flex; gap: 0.7cqw; }
 .attack {
   display: grid;
@@ -127,21 +125,41 @@ body:not(.online) #online-hud, .online #arena canvas:not(.fight), body:not(.onli
   padding: 0.5em 0.7em;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: rgb(16 23 42 / 0.85);
+  /* Fills up with the energy it needs. */
+  background: linear-gradient(to top, rgb(255 107 120 / 0.3) calc(var(--full, 0) * 100%), transparent 0), rgb(16 23 42 / 0.85);
   color: var(--soft);
   font: inherit;
   font-size: max(11px, 1.05cqw);
-  opacity: 0.35;
+  opacity: 0.55;
   touch-action: none;
 }
 .attack svg { width: 2em; height: 2em; }
-.attack.ready { border-color: var(--hurt); color: var(--text); opacity: 0.8; }
+.attack.ready { border-color: var(--hurt); color: var(--text); opacity: 1; }
 .attack.now { border-color: var(--core); color: var(--core); opacity: 1; }
-/* Thumbs have Ring and Charge on the right already. The rest goes to the top, between them and the score. */
-.touch .attack kbd, .touch .attack:nth-child(-n + 2), .touch .attack:nth-child(6) { display: none; }
+/* Thumbs have the cannon and Charge on the right already. The rest goes to the top, between them and the score. */
+.touch .attack kbd, .touch .attack:nth-child(-n + 2), .touch .attack:last-child { display: none; }
 .touch.is-boss #attacks { z-index: 2; inset: auto 0 6px; }
 .touch .attack { min-width: 62px; padding: 6px; pointer-events: auto; }
-.touch #energy { width: 200px; }
+
+#boss-brief {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  width: min(94cqw, 44em);
+  padding: 1em 1.4em;
+  border: 1px solid var(--hurt);
+  border-radius: 8px;
+  background: rgb(10 14 28 / 0.94);
+  font-size: max(13px, 1.5cqw);
+  pointer-events: none;
+}
+#boss-brief h2 { margin: 0 0 0.4em; color: var(--hurt); font-size: 1.5em; }
+#boss-brief p { margin: 0.7em 0 0; color: var(--soft); }
+#brief-list { display: grid; gap: 0.5em; margin: 0; padding: 0; list-style: none; }
+#brief-list li { display: flex; align-items: center; gap: 0.7em; }
+#brief-list svg { flex: none; width: 1.8em; height: 1.8em; color: var(--hurt); }
+#brief-list kbd { margin-left: auto; }
+.touch #brief-list kbd { display: none; }
 
 /* Before a match. */
 .name-row { display: flex; align-items: center; gap: 0.8em; font-size: max(16px, 1.7cqw); }

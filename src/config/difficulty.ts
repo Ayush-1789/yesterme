@@ -35,7 +35,7 @@ export const DIFFICULTIES: Readonly<Record<DifficultyId, Difficulty>> = {
   },
   hard: {
     id: 'hard', name: 'Hard',
-    quotaScale: 1.2, bulletSpeedScale: 0.75, maxGhosts: ROUND.maxGhosts, bossExtraTicks: -5 * TICK_RATE,
+    quotaScale: 1.15, bulletSpeedScale: 0.75, maxGhosts: ROUND.maxGhosts, bossExtraTicks: -5 * TICK_RATE,
     scoreScale: 1.5, enemyPace: 1.15, fewerEnemies: 0,
   },
 };
@@ -47,7 +47,7 @@ export const isDifficulty = (id: unknown): id is DifficultyId =>
 
 /** share: how much of it a twist leaves. */
 export const quotaOn = (d: Difficulty, round: number, mode: Mode = MODES.classic, share = 1): number =>
-  mode.isBoss(round) ? 0 : Math.round(mode.quota(round) * d.quotaScale * share) - ROUND.quotaCut;
+  mode.isBoss(round) ? 0 : Math.round(mode.quota(round) * d.quotaScale * share) - ROUND.quotaCut + (mode.extra ?? 0);
 
 export const bossTicksOn = (d: Difficulty, selves: number): number =>
   BOSS.roundTicks(selves) + d.bossExtraTicks;

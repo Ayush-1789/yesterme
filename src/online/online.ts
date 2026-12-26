@@ -1,7 +1,7 @@
 import './online.css';
 import type { Audio } from '../audio/audio';
 import { ARENA, BULLET, TICK_RATE } from '../config/balance';
-import { NET, ONLINE_VERSION, ULTS, isOnlineMode, type AttackId, type ExtraAttackId } from '../config/online';
+import { BOSS, NET, ONLINE_VERSION, ULTS, isOnlineMode, type AttackId, type ExtraAttackId } from '../config/online';
 import type { Input } from '../input/input';
 import { nudge } from '../input/aimAssist';
 import type { TouchControls } from '../input/touch';
@@ -10,7 +10,7 @@ import { Match } from '../net/match';
 import { CODE_LETTERS, ROOM_CODE, type Player } from '../net/messages';
 import { decode, encode } from '../net/packet';
 import type { Profile, Setup, Talk } from '../net/talk';
-import { BTN, commandAim, packCommand, withSlot } from '../sim/command';
+import { BTN, packCommand, withSlot } from '../sim/command';
 import { Boss } from '../sim/online/boss';
 import type { Fight, FightEvent, Plan } from '../sim/online/fight';
 import { ultimateOf } from '../sim/online/ultimates';
@@ -378,7 +378,7 @@ export async function createOnline({ ui, input, touch, audio, leave: backToTitle
     owed = 0;
     tapped = 0;
     lastRoute = null;
-    view.reset(names, cast.colors, plan.ships, plan.mode === 'boss' ? plan.sides.indexOf(0) : -1);
+    view.reset(names, cast.colors, plan.ships, plan.mode === 'boss' ? plan.sides.indexOf(0) : -1, seat);
     hud.begin(match.now, cast, useAttack);
     tellMe();
     audio.startRound(4, 'versus');
@@ -396,7 +396,7 @@ export async function createOnline({ ui, input, touch, audio, leave: backToTitle
   const useAttack = (id: AttackId) => {
     const boss = playing?.match.now;
     if (!(boss instanceof Boss)) return;
-    tapped |= id === 'ring' ? BTN.fire : id === 'charge' ? BTN.dash : id === 'past' ? BTN.ultimate
+    tapped |= id === 'cannon' ? BTN.fire : id === 'charge' ? BTN.dash : id === 'past' ? BTN.ultimate
       : withSlot(0, boss.extras.indexOf(id) + 1);
   };
 
@@ -429,29 +429,26 @@ export async function createOnline({ ui, input, touch, audio, leave: backToTitle
     tapped |= withSlot(0, slot);
   };
 
-  const assist = (f: Fight, seat: number, aim: number): number =>
-    nudge(aim, f.ships[seat]!, f.targets(seat), BULLET.range, (d) => d / BULLET.speed);
-
   const command = (f: Fight, seat: number): number => {
     const you = f.ships[seat]!;
-    const boss = f instanceof Boss && f.boss === seat;
+    const { speed, range } = f instanceof Boss && f.boss === seat ? BOSS.cannon : BULLET;
     const taps = tapped;
     tapped = 0;
     if (!input.enabled) return packCommand(0, you.aim) | taps;
-    // The boss's Fire leaves a gap in a ring, which is nothing to point at somebody.
-    const cmd = (ONLINE_BITS & input.command(you.x, you.y, ARENA.w, (aim) => (boss ? aim : assist(f, seat, aim)))) | taps;
-    if (!boss || !touch.active || !(cmd & (BTN.dash | withSlot(0, 3)))) return cmd;
-    return packCommand(0, assist(f, seat, commandAim(cmd))) | (cmd & ~(1023 << 6));
+    const assist = (aim: number) => nudge(aim, you, f.targets(seat), range, (d) => d / speed);
+    return (ONLINE_BITS & input.command(you.x, you.y, ARENA.w, assist)) | taps;
   };
 
   const hear = (f: Fight, events: readonly FightEvent[], seat: number) => {
+    const isBoss = f instanceof Boss && f.boss === seat;
     const sounds = events.flatMap((e): GameEvent[] => {
       const own = e.seat === seat;
       const { x, y } = e;
       switch (e.type) {
         case 'shot': return [{ type: 'shot', x, y, aim: 0, hostile: !own }];
         case 'dash': return own ? [{ type: 'dash', x, y }] : [];
-        case 'hit': return own ? [{ type: 'playerHit', x, y }] : [{ type: 'ghostHit', x, y, round: 1 }];
+        // The boss should hear that it got somebody.
+        case 'hit': return isBoss && !own ? [{ type: 'ghostHit', x, y, round: 1 }, { type: 'coreSmashed', x, y }] : own ? [{ type: 'playerHit', x, y }] : [{ type: 'ghostHit', x, y, round: 1 }];
         case 'bodyHit': return [{ type: 'ghostHit', x, y, round: 1 }];
         case 'weak': return [{ type: 'coreHit', x, y }];
         case 'down': case 'bodyDown': return [{ type: 'ghostKilled', x, y, round: 1, worth: 0 }];
@@ -477,6 +474,7 @@ export async function createOnline({ ui, input, touch, audio, leave: backToTitle
     audio.onEvents({ progress: 4 }, sounds);
     if (events.some((e) => e.type === 'count')) audio.countdownBeep();
     if (touch.active && events.some((e) => e.seat === seat && (e.type === 'hit' || e.type === 'down'))) navigator.vibrate?.(60);
+    else if (touch.active && isBoss && events.some((e) => e.type === 'hit')) navigator.vibrate?.(20);
   };
 
   /** Between rounds the upgrades come up, and go away once you have one. */

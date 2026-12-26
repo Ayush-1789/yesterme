@@ -11,14 +11,14 @@ const { easy, medium, hard } = DIFFICULTIES;
 describe('difficulties', () => {
   it('medium is the game in balance.ts', () => {
     for (let round = 1; round <= 20; round++) {
-      expect(quotaOn(medium, round)).toBe(isBossRound(round) ? 0 : quotaFor(round) - ROUND.quotaCut);
+      expect(quotaOn(medium, round)).toBe(isBossRound(round) ? 0 : quotaFor(round) - ROUND.quotaCut + ROUND.classicExtra);
     }
     expect(new Game(1).difficulty).toBe(medium);
   });
 
   it('ask for fewer or more cores', () => {
-    expect([1, 2, 5, 9].map((r) => quotaOn(easy, r))).toEqual([6, 9, 0, 22]);
-    expect([1, 2, 5, 9].map((r) => quotaOn(hard, r))).toEqual([10, 15, 0, 34]);
+    expect([1, 2, 5, 9].map((r) => quotaOn(easy, r))).toEqual([11, 15, 0, 33]);
+    expect([1, 2, 5, 9].map((r) => quotaOn(hard, r))).toEqual([16, 22, 0, 47]);
   });
 
   it('replay exactly, with their own bullets, bosses, ghosts and scores', { timeout: 40000 }, () => {

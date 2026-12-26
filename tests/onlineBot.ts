@@ -5,7 +5,7 @@ import { createMind, type Mind } from '../src/sim/online/mind';
 
 /** A plain match between people. */
 export const planOf = (mode: Plan['mode'], sides: readonly number[], more: Partial<Plan> = {}): Plan => ({
-  mode, sides, seed: 1, attacks: ['laser', 'hole', 'summon'], ships: sides.map(() => 'dart'), arena: null, bots: sides.map(() => false), ...more,
+  mode, sides, seed: 1, attacks: ['laser', 'hole'], ships: sides.map(() => 'dart'), arena: null, bots: sides.map(() => false), ...more,
 });
 
 /** The game's own computer player, in the place of a person. */

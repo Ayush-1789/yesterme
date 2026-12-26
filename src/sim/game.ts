@@ -40,6 +40,8 @@ import type { Place, Rule, Twist } from './twist';
 import { createTwist } from './twists';
 import { endUltimate, startUltimate, stepAllies } from './ultimates';
 
+interface Spot { x: number; y: number }
+
 /** What you and your ghosts have in common: enough for the upgrades to work on either. */
 export interface Ship {
   x: number;
@@ -247,8 +249,8 @@ export interface Boss {
   chargeAim: number;
   /** Ghost time at which a charge hit the wall, or -1. */
   stunnedAt: number;
-  /** Where in their recordings the selves pick up during a scatter. */
-  scatterFrom: number;
+  /** Where each self stays during a scatter. */
+  spots: Spot[];
   /** The self whose turn it is to attack. */
   active: Ghost | null;
   turnEnds: number;
@@ -1071,7 +1073,7 @@ export class Game {
     return {
       titan: null, heart, selves, shadow: null,
       move: BOSS.shieldedMoves[0], moveCount: 0, moveStart: 0,
-      orbit: 0, chargeAim: 0, stunnedAt: -1, scatterFrom: 0,
+      orbit: 0, chargeAim: 0, stunnedAt: -1, spots: [],
       active: null, turnEnds: 0, lastShot: 0, lastTurn: -1, exposedAt: -1,
       shadowTime: 0, shadowSeen: -1, extraTicks: 0, defeated: false, outro: BOSS.outroTicks,
     };
@@ -1449,9 +1451,7 @@ export class Game {
     boss.stunnedAt = -1;
     boss.active = null;
     boss.turnEnds = at;
-    if (boss.move === 'scatter') {
-      boss.scatterFrom = Math.floor(this.rng.next() * (ROUND.ticks - BOSS.scatter.hold));
-    }
+    if (boss.move === 'scatter') boss.spots = this.scatterSpots(boss);
     if (boss.move === 'charge') boss.chargeAim = this.aimAtPlayer(boss.heart);
     this.events.push({ type: 'bossMove', move: boss.move, x: boss.heart.x, y: boss.heart.y });
   }
@@ -1587,39 +1587,62 @@ export class Game {
     return false;
   }
 
-  /** The formation breaks: every self replays a stretch of its own round, exactly as recorded. */
+  /** Where each self goes: a place it has been in its round, away from you and from the others. */
+  private scatterSpots(boss: Boss): Spot[] {
+    const { fromYou, apart, tries, wallMargin: m } = BOSS.scatter;
+    const { x0, y0, x1, y1 } = this.field;
+    const spots: Spot[] = [];
+    for (const g of boss.selves) {
+      let best = { x: g.x, y: g.y };
+      let most = -1;
+      for (let i = 0; i < tries && most < 1; i++) {
+        const at = Math.floor(this.rng.next() * ROUND.ticks);
+        const spot = { x: clamp(g.track?.x[at] ?? g.x, x0 + m, x1 - m), y: clamp(g.track?.y[at] ?? g.y, y0 + m, y1 - m) };
+        // Squared, as only the order matters: 1 or more is far enough from everything.
+        const room = Math.min(
+          dist2(spot.x, spot.y, this.player.x, this.player.y) / (fromYou * fromYou),
+          ...spots.map((s) => dist2(spot.x, spot.y, s.x, s.y) / (apart * apart)),
+        );
+        if (room > most) [best, most] = [spot, room];
+      }
+      spots.push(best);
+    }
+    return spots;
+  }
+
+  /** The formation breaks: every self goes to its spot, stays around it, and they shoot in turn. */
   private moveScatter(boss: Boss, since: number, fresh: boolean): boolean {
-    const { travel, hold } = BOSS.scatter;
-    const part = this.ghostTime - Math.floor(this.ghostTime);
+    const { travel, hold, wait, shotGap, sway } = BOSS.scatter;
+    const time = since + this.ghostTime - Math.floor(this.ghostTime);
+    const there = since >= travel && since < travel + hold;
     boss.selves.forEach((g, i) => {
-      const t = g.track;
-      if (!g.alive || !t) return;
-      const into = clamp(since - travel, 0, hold - 1);
-      const at = boss.scatterFrom + (this.laws.backwards ? hold - 1 - into : into);
-      const replaying = since >= travel && since < travel + hold;
-      g.flying = !replaying;
-      if (replaying) {
-        const { backwards } = this.laws;
-        const next = backwards ? Math.max(at - 1, boss.scatterFrom) : Math.min(at + 1, boss.scatterFrom + hold - 1);
-        const flags = backwards ? rewound(t.flags[at]!) | (t.flags[at]! & TRACK_FIRED) : t.flags[at]!;
-        g.x = between(t.x, at, next, part, leaps(t, at, next));
-        g.y = between(t.y, at, next, part, leaps(t, at, next));
-        g.aim = this.lured(g, t.aim[at]!);
-        g.dashing = (flags & TRACK_DASHING) !== 0;
-        if (fresh) this.act(flags, g, g.round);
+      if (!g.alive) return;
+      const spot = boss.spots[i]!;
+      g.flying = !there;
+      g.dashing = false;
+      if (there) {
+        // Once around a small figure of eight, which ends where it began.
+        const turn = Math.floor(((time - travel) / hold) * AIM_STEPS);
+        g.x = spot.x + sinAim(turn & (AIM_STEPS - 1)) * sway;
+        g.y = spot.y + sinAim((turn * 2) & (AIM_STEPS - 1)) * sway * 0.6;
+        g.aim = turnAim(g.aim, this.aimAtPlayer(g), Math.floor(BOSS.aimStep * this.rate));
         return;
       }
-      // Out: 0 to 1. Back: 1 to 0.
-      const away = since < travel
-        ? (since + part) / travel
-        : 1 - (since + part - travel - hold) / travel;
+      // Out: 0 to 1. Back: 1 to 0. It slows down before it arrives.
+      const part = clamp(since < travel ? time / travel : 1 - (time - travel - hold) / travel, 0, 1);
+      const away = part * (2 - part);
       const a = this.orbitAim(boss, i);
       const homeX = boss.heart.x + cosAim(a) * BOSS.orbit;
       const homeY = boss.heart.y + sinAim(a) * BOSS.orbit;
-      g.x = homeX + (t.x[at]! - homeX) * away;
-      g.y = homeY + (t.y[at]! - homeY) * away;
-      g.dashing = false;
+      g.x = homeX + (spot.x - homeX) * away;
+      g.y = homeY + (spot.y - homeY) * away;
     });
+    const into = since - travel - wait;
+    if (fresh && there && into >= 0 && into % shotGap === 0) {
+      const ready = boss.selves.filter((g) => g.alive && g.ally === 0);
+      const g = ready[(into / shotGap) % ready.length];
+      if (g) this.act(TRACK_FIRED, g, g.round);
+    }
     return since >= travel * 2 + hold - 1;
   }
 

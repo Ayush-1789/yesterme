@@ -180,7 +180,7 @@ export interface FightEvent {
   seat: number;
   x: number;
   y: number;
-  /** How big an explosion or an ultimate is. */
+  /** How big an explosion or an ultimate is, or how much a hit did. */
   size: number;
 }
 
@@ -293,7 +293,7 @@ export abstract class Fight {
     this.left--;
     if (phase === 'pick') this.choose(commands);
     else if (phase === 'ready') {
-      if (this.left > 0 && this.left % 60 === 0) this.say('count', -1, 0, 0);
+      if (this.left > 0 && this.left <= PHASES.ready && this.left % 60 === 0) this.say('count', -1, 0, 0);
       if (this.left <= 0) {
         this.phase = 'play';
         this.say('go', -1, 0, 0);
@@ -536,7 +536,7 @@ export abstract class Fight {
       s.hurtBy = by;
       s.hurtAgo = 0;
     }
-    this.say('hit', s.seat, x, y);
+    this.say('hit', s.seat, x, y, damage);
     if (s.health > 0) return true;
     s.health = 0;
     s.in = false;

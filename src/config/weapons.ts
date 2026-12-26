@@ -66,7 +66,7 @@ export const isWeapon = (id: unknown): id is WeaponId => WEAPON_IDS.some((known)
 export const WEAPON = {
   beam: {
     /** Ticks to a full charge, and the pause after each beam. */
-    full: 40, rest: 6,
+    full: 34, rest: 6,
     /** Times the damage of a plain shot: at once, and what a full charge adds. It grows with the square of the charge. */
     least: 0.5, most: 3,
     /** Between two beams of the same ghost. */
