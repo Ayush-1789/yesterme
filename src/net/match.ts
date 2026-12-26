@@ -6,6 +6,9 @@ import type { Packet } from './packet';
 
 const TICK_MS = 1000 / TICK_RATE;
 const CHECK_EVERY = 60;
+const FIRST_DELAY = ONLINE.delays[0].ticks;
+/** The delay moves by one tick at a time, this many ticks apart. */
+const DELAY_EVERY = 30;
 /** Without news for this long, a friend is taken to do nothing at all. */
 const GUESS_TICKS = 15;
 
@@ -21,9 +24,10 @@ export class Match {
   now = new Duel();
   /** The fight as far as both inputs are known. */
   private settled = new Duel();
-  private readonly mine: number[] = Array(ONLINE.delay).fill(0);
-  private readonly theirs: number[] = Array(ONLINE.delay).fill(0);
-  private friendHas: number = ONLINE.delay;
+  private readonly mine: number[] = Array(FIRST_DELAY).fill(0);
+  private readonly theirs: number[] = Array(FIRST_DELAY).fill(0);
+  private friendHas: number = FIRST_DELAY;
+  private delayChangedAt = 0;
   private dirty = false;
   /** The state at some settled ticks. */
   private readonly checks = new Map<number, number>();
@@ -86,7 +90,7 @@ export class Match {
     this.heardAt = time;
     if (p.echo) {
       this.rounds.push(Math.max(0, time - p.echo - p.held));
-      if (this.rounds.length > 25) this.rounds.shift();
+      if (this.rounds.length > 50) this.rounds.shift();
     }
     const theirTick = p.tick + (this.ping ?? 0) / 2 / TICK_MS;
     this.lead += (this.now.tick - theirTick - this.lead) * 0.1;
@@ -127,11 +131,36 @@ export class Match {
 
   /** Plays one tick with your input. Not while waiting. Returns what you did in it, to be heard at once. */
   advance(input: number): DuelEvent[] {
-    this.mine.push(input);
+    this.queue(input);
     this.now.step(this.inputs(this.now.tick));
     // If their input for it is here already, it can settle.
     this.dirty = true;
     return this.now.events.filter((e) => e.seat === this.seat && (e.type === 'shot' || e.type === 'dash'));
+  }
+
+  /** How many ticks your input waits right now. */
+  get delay(): number {
+    return this.mine.length - this.now.tick;
+  }
+
+  /** Lines up your input. Each phone picks its own delay, and the other one need not know. */
+  private queue(input: number): void {
+    const { delay, ping } = this;
+    const wanted = (slack: number) => [...ONLINE.delays].reverse().find((d) => d.ping === 0 || (ping ?? 0) >= d.ping - slack)!.ticks;
+    if (this.now.tick - this.delayChangedAt >= DELAY_EVERY && ping !== null) {
+      const last = this.mine[this.mine.length - 1]!;
+      // Leaving one out must not lose a press.
+      if (delay > wanted(ONLINE.delaySlack) && (input & 63) === (last & 63)) {
+        this.delayChangedAt = this.now.tick;
+        return;
+      }
+      if (delay < wanted(0)) {
+        this.delayChangedAt = this.now.tick;
+        this.mine.push(input, again(input));
+        return;
+      }
+    }
+    this.mine.push(input);
   }
 
   private inputs(tick: number): number[] {

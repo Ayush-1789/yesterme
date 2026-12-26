@@ -1,4 +1,4 @@
-/** What the phones send each other about 30 times a second. Small, and never needed twice: the next one has it all again. */
+/** What the phones send each other about 60 times a second. Small, and never needed twice: the next one has it all again. */
 export interface Packet {
   /** Which match this belongs to. */
   match: number;

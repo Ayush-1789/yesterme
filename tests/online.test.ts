@@ -109,7 +109,6 @@ function playOver(net: { delay: number; jitter: number; loss: number }, seconds:
         p.owed = Math.min(p.owed, 1);
         if (frame > frames / 2) p.stalled++;
       }
-      if (frame % 2) return;
       const bytes = encode(match.packet(p.clock + time));
       p.sent += bytes.length;
       if (rng.next() >= net.loss) wire.push({ at: time + net.delay + rng.next() * net.jitter, to: 1 - seat, bytes: bytes.buffer });
@@ -120,13 +119,17 @@ function playOver(net: { delay: number; jitter: number; loss: number }, seconds:
 
 describe('a match over the internet', () => {
   for (const [name, net] of Object.entries({
-    'same Wi-Fi': { delay: 4, jitter: 4, loss: 0 },
-    'through the server': { delay: 70, jitter: 30, loss: 0 },
-    'a bad mobile network': { delay: 90, jitter: 80, loss: 0.1 },
+    'same Wi-Fi': { delay: 4, jitter: 4, loss: 0, ticks: 2, jumps: 0.1 },
+    'two networks': { delay: 50, jitter: 10, loss: 0.01, ticks: 4, jumps: 0.3 },
+    'through the server': { delay: 70, jitter: 30, loss: 0, ticks: 4, jumps: 2 },
+    'a bad mobile network': { delay: 90, jitter: 80, loss: 0.1, ticks: 4, jumps: 3 },
   })) {
     it(`stays the same fight on both phones: ${name}`, () => {
       const phones = playOver(net, 60);
-      for (const { match, stalled } of phones) {
+      for (const { match, stalled, jumps } of phones) {
+        expect(match.delay).toBe(net.ticks);
+        // How often a second your friend's ship visibly slides.
+        expect(jumps.filter((j) => j > 10).length / 30).toBeLessThan(net.jumps);
         expect(match.differs).toBe(false);
         expect(stalled).toBe(0);
         expect(match.now.tick).toBeGreaterThan(3400);
@@ -148,10 +151,31 @@ describe('a match over the internet', () => {
     expect(Math.abs(phones[0]!.match.now.tick - phones[1]!.match.now.tick)).toBeLessThanOrEqual(3);
   });
 
+  it('shortens the delay again when the ping falls, without losing a press', () => {
+    const [a, b] = [new Match(1, 0), new Match(1, 1)];
+    let dashes = 0;
+    const seen: number[] = [];
+    for (let i = 1; i <= 1200; i++) {
+      const time = i * 16;
+      // The answer pretends to have been on its way for this long.
+      const ping = i < 400 ? 120 : 20;
+      b.receive(a.packet(time), time);
+      a.receive({ ...b.packet(time), echo: time - ping, held: 0 }, time);
+      dashes += a.settle().events.filter((e) => e.type === 'dash').length;
+      b.settle();
+      a.advance(i % 60 === 0 ? BTN.dash : 0);
+      b.advance(0);
+      seen.push(a.delay);
+    }
+    expect(seen[390]).toBe(4);
+    expect(seen.at(-1)).toBe(2);
+    expect(dashes).toBe(19);
+  });
+
   it('never runs further ahead than allowed', () => {
     const match = new Match(1, 0);
     while (!match.waiting) match.advance(0);
-    expect(match.now.tick).toBe(ONLINE.delay + ONLINE.mostAhead);
+    expect(match.now.tick).toBe(ONLINE.delays[0].ticks + ONLINE.mostAhead);
     expect(match.now.fighters[0]!.x).toBeLessThan(ARENA.w);
   });
 

@@ -4,7 +4,7 @@ import { ROOM_CODE, type ClientMessage } from '../src/net/messages.ts';
 import type { Page } from './files.ts';
 import { Rooms } from './rooms.ts';
 
-/** A match sends about 30 messages a second. More than this is not a match. */
+/** A match sends about 60 messages a second. More than this is not a match. */
 const MOST_PER_SECOND = 200;
 const PING_MS = 20_000;
 
