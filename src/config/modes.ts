@@ -40,14 +40,14 @@ export const MODES: Readonly<Record<ModeId, Mode>> = {
   },
   obsession: {
     id: 'obsession', name: 'Obsession',
-    pitch: 'Pick one of the 17 twists and live with it for the whole run.',
+    pitch: 'Pick one of the 17 twists and live with it for the whole run. The arena changes on the way.',
     ends: 'Beat the round 10 boss',
     final: ROUND.final, isBoss: (round) => round === ROUND.final,
     quota: (round) => TWIST_QUOTAS[round - 1] ?? 0, timed: true, keeps: ROUND.maxGhosts,
   },
   endless: {
     id: 'endless', name: 'Endless',
-    pitch: 'No rounds and no clock. Every few cores bring an upgrade, and every fifth stretch a boss made of you.',
+    pitch: 'No rounds and no clock. Every few cores bring an upgrade, every fifth stretch a boss, and every boss a new arena.',
     ends: 'Play until you die or bank',
     final: null, isBoss: isBossRound, timed: false,
     quota: (round) => {

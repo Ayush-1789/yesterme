@@ -1,4 +1,6 @@
-import { ENEMIES, OWNER, enemyOf, type EnemyId, type Threat } from '../config/enemies';
+import { ARENAS, type ArenaId } from '../config/arenas';
+import type { TitanId } from '../config/bosses';
+import { ENEMIES, OWNER, enemyOf, titanOfOwner, type EnemyId, type Threat } from '../config/enemies';
 
 /**
  * How everything that can hurt you looks. Shapes are drawn once from the same outline in
@@ -42,6 +44,30 @@ export const ENEMY_LOOKS: Readonly<Record<EnemyId, Look>> = {
   },
 };
 
+const HEX = 'M9 0L4.5 7.8H-4.5L-9 0L-4.5 -7.8H4.5Z';
+const hex = (x: number, y: number) => `M${x + 5} ${y}l-2.5 4.3h-5l-2.5 -4.3l2.5 -4.3h5Z`;
+
+/** Bosses of their own kind, for cards: they are too big and too lively for one picture in the arena. */
+export const TITAN_ICONS: Readonly<Record<TitanId, { path: string; detail: string }>> = {
+  colossus: { path: circle(18), detail: `${circle(8, -9)}${circle(8, 9)}${circle(3, -12.5)}${circle(3, -5.5)}${circle(3, 5.5)}${circle(3, 12.5)}` },
+  overseer: { path: 'M-19 0C-10 -13 10 -13 19 0C10 13 -10 13 -19 0Z', detail: `${circle(7)}${circle(2)}M0 -10V-18M0 10V18M-9 -9L-14 -15M9 -9L14 -15M-9 9L-14 15M9 9L14 15` },
+  hive: {
+    path: HEX,
+    detail: [0, 1, 2, 3, 4, 5].map((i) => hex(Math.round(Math.cos(i * 1.047 + 0.52) * 145) / 10, Math.round(Math.sin(i * 1.047 + 0.52) * 145) / 10)).join(''),
+  },
+  serpent: { path: 'M18 -8L6 -15L2 -8L6 -1Z', detail: `${circle(4.5, -4, -6)}${circle(4, -12, -1)}${circle(3.6, -13, 7)}${circle(3.2, -6, 12)}${circle(3, 2, 13)}${circle(3.6, 11, 12)}` },
+  warden: { path: circle(8), detail: 'M-11.5 -13.8A18 18 0 1 0 11.5 -13.8M-8 -10A13 13 0 1 0 8 -10' },
+};
+
+/** 24 by 24 line icons, one per arena. */
+export const ARENA_ICONS: Readonly<Record<ArenaId, string>> = {
+  bumpers: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M5 3a2 2 0 1 0 0 4 2 2 0 0 0 0-4M19 3a2 2 0 1 0 0 4 2 2 0 0 0 0-4M5 17a2 2 0 1 0 0 4 2 2 0 0 0 0-4M19 17a2 2 0 1 0 0 4 2 2 0 0 0 0-4',
+  wormholes: 'M6 5a4 7 0 1 0 0 14 4 7 0 0 0 0-14M18 5a4 7 0 1 0 0 14 4 7 0 0 0 0-14M8 12h8M13 9l3 3-3 3',
+  clockwork: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 12V5M12 12l5 3M12 11v2',
+  embers: 'M4 19c4 0 3-6 7-6s4 4 8 1M12 3c1 3 4 4 4 7M8 8c0-2 1-3 1-5M19 7v2M5 14v1',
+  grinder: 'M2 4l4 3-4 3 4 3-4 3 4 3M22 4l-4 3 4 3-4 3 4 3-4 3M9 9h6M13 7l2 2-2 2M15 15H9M11 13l-2 2 2 2',
+};
+
 /** One for each round that can leave a ghost. No cyan or gold: those are you and the cores. */
 const GHOST_COLORS = [
   0xff5fa2, 0x6f8fff, 0xff8a3d, 0x62f08c, 0xd9a688, 0xa974ff, 0xff4f4f, 0xb4e643, 0xf56bff,
@@ -55,8 +81,9 @@ export const ghostColor = (round: number): number =>
     : GHOST_COLORS[(round - 1) % GHOST_COLORS.length]!;
 
 function enemyColor(owner: number): number | null {
+  if (owner === OWNER.arena) return ARENAS.bumpers.color;
   const enemy = enemyOf(owner);
-  return enemy && ENEMY_LOOKS[enemy.id].color;
+  return enemy ? ENEMY_LOOKS[enemy.id].color : titanOfOwner(owner)?.color ?? null;
 }
 
 /** What to write above a ghost. Empty for one that needs no name. */

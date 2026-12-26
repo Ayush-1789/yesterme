@@ -6,7 +6,9 @@ import { ENEMIES, ENEMY_IDS, type EnemyId, type Threat } from '../config/enemies
 import { lookOf } from '../config/shop';
 import { bladeAngle, type Beam, type Game, type GameEvent, type Ghost, type Ship } from '../sim/game';
 import { ENEMY_LOOKS, SHADOW_COLOR, ghostColor, labelOf } from './looks';
+import { ArenaView } from './arenaView';
 import { createTextures, type Textures } from './textures';
+import { TitanView } from './titanView';
 import { TWIN_COLOR, TwistView } from './twistView';
 import type { Wallet } from '../ui/wallet';
 
@@ -22,6 +24,8 @@ const MOVE_NAMES = { charge: 'Charge!', crossfire: 'Crossfire!', scatter: 'Break
 const FIRST_COLOR = COLOR.player;
 const GLITCH_SECONDS = 1;
 
+/** Nothing flies this far in one step. */
+const LEAP = 80;
 const MAX_PARTICLES = 500;
 /** Radius of the ring texture as drawn at particle size 1. */
 const RING_RADIUS = 56;
@@ -66,8 +70,12 @@ export class Renderer {
   private pools!: Record<'core' | 'orb' | 'streak' | 'ball' | 'spark' | 'ring' | 'ship' | 'blade' | 'mine' | 'heart' | 'hollow' | 'wisp', SpritePool>;
   private enemies!: Record<EnemyId, SpritePool>;
   private twists!: TwistView;
+  private place!: ArenaView;
+  private titans!: TitanView;
   /** Enemies you already know need no name above them. */
   met: ReadonlySet<Threat> = new Set();
+  /** The ghost that has got you most, by its round. */
+  rival: number | null = null;
   private wearing: Wallet['wearing'] = {};
   /** Where you broke up into static, and seconds left of it. */
   private static = { x: 0, y: 0, left: 0 };
@@ -112,7 +120,9 @@ export class Renderer {
     const [floor, fx, things, ships, dark, alerts, shots, over, text] = Array.from({ length: 9 }, layer) as [
       Container, Container, Container, Container, Container, Container, Container, Container, Container,
     ];
+    this.place = new ArenaView(floor, over);
     this.twists = new TwistView(floor, dark, over);
+    this.titans = new TitanView(fx, ships, over);
     fx.addChild(this.warnings);
     this.alertLayers = { light: fx, dark: alerts };
     this.pools = {
@@ -244,6 +254,15 @@ export class Renderer {
           );
           this.shake = Math.max(this.shake, 18);
           break;
+        case 'bossPiece':
+          this.burst(e.x, e.y, ghostColor(e.round), 40, 11);
+          this.ring(e.x, e.y, ghostColor(e.round), 1.8);
+          this.shake = Math.max(this.shake, 10);
+          break;
+        case 'strike':
+          this.ring(e.x, e.y, 0xffffff, 6);
+          this.shake = Math.max(this.shake, 9);
+          break;
         case 'bossExposed':
           this.ring(e.x, e.y, COLOR.hurt, 3);
           this.announce('The heart is exposed!', 1.6);
@@ -279,6 +298,7 @@ export class Renderer {
         case 'ghostKilled':
           this.burst(e.x, e.y, ghostColor(e.round), 34, 8);
           this.ring(e.x, e.y, ghostColor(e.round), 1.2);
+          if (e.round > 0 && e.round === this.rival) this.popup(e.x, e.y - 34, 'Rival down!', 0xffffff);
           if (e.worth > 0) this.popup(e.x, e.y, `+${e.worth}`);
           this.shake = Math.max(this.shake, 8);
           break;
@@ -325,7 +345,7 @@ export class Renderer {
     }
     if (game.tick % 3 === 0) {
       for (const g of game.ghosts) {
-        if (g.alive && g.npc?.kind !== 'lurker' && (g.role !== 'heart' && (g.role !== 'self' || game.boss?.move === 'scatter'))) this.trail(g.x, g.y, g.ally > 0 ? COLOR.player : ghostColor(g.round));
+        if (g.alive && g.npc?.kind !== 'lurker' && (g.role !== 'heart' && g.role !== 'titan' && (g.role !== 'self' || game.boss?.move === 'scatter'))) this.trail(g.x, g.y, g.ally > 0 ? COLOR.player : ghostColor(g.round));
       }
     }
     this.wake(game);
@@ -405,6 +425,12 @@ export class Renderer {
   /** dt runs slow in slow motion, realDt never does. alpha: how far we are between the previous tick and the current one, 0 to 1. */
   draw(game: Game, alpha: number, dt: number, realDt = dt): void {
     const mix = (a: number, b: number) => a + (b - a) * alpha;
+    const place = (g: Ghost) => {
+      const from = this.prev.ghosts.get(g) ?? g;
+      // Whoever went through a wormhole did not fly there.
+      const far = Math.abs(from.x - g.x) + Math.abs(from.y - g.y) > LEAP;
+      return far ? { x: g.x, y: g.y } : { x: mix(from.x, g.x), y: mix(from.y, g.y) };
+    };
     const pools = [...Object.values(this.pools), ...Object.values(this.enemies)];
     pools.forEach((p) => p.begin());
     const time = game.tick + alpha;
@@ -439,13 +465,13 @@ export class Renderer {
     for (const l of this.labels.slice(game.ghosts.length)) l.visible = false;
     game.ghosts.forEach((g, i) => {
       const label = this.label(i);
-      const name = labelOf(g.round, this.met);
+      const rival = g.round > 0 && g.round === this.rival && (g.role === 'ghost' || g.role === 'self');
+      const name = rival ? `Rival ${g.round}` : labelOf(g.round, this.met);
       const seen = game.sees(g.x, g.y);
       label.visible = g.alive && name !== '' && seen;
-      if (!g.alive) return;
-      const from = this.prev.ghosts.get(g) ?? g;
-      const x = mix(from.x, g.x);
-      const y = mix(from.y, g.y);
+      if (g.role === 'titan') label.visible = false;
+      if (!g.alive || g.role === 'titan') return;
+      const { x, y } = place(g);
       if (g.role === 'heart') {
         this.drawHeart(g, x, y, time, game.bossStunned);
         if (!seen) this.bars.circle(x, y, 9 + Math.sin(time / 10) * 2).fill({ color: COLOR.hurt });
@@ -474,6 +500,7 @@ export class Renderer {
         for (const side of [-1, 1]) this.bars.circle(x + side * 6, y - 2, 3).fill({ color });
         return;
       }
+      if (rival) this.drawRival(x, y, time, color);
       if (g.role === 'self' && game.bossStunned) s.rotation += Math.sin(time / 2) * 0.4;
       const wide = g.role === 'shadow' ? 80 : 32;
       this.bars.rect(x - wide / 2, y - 26, wide, 4).fill({ color: COLOR.dim });
@@ -548,10 +575,9 @@ export class Renderer {
       s.alpha = Math.max(b.hostile ? 0.6 : 0.2, Math.min(1, (b.ticksLeft * Math.abs(BULLET.speed)) / 60));
     }
 
-    this.twists.draw(game, time, ships.length ? ships : [p], (g) => {
-      const from = this.prev.ghosts.get(g) ?? g;
-      return { x: mix(from.x, g.x), y: mix(from.y, g.y) };
-    });
+    this.place.draw(game, time);
+    this.titans.draw(game, time, place);
+    this.twists.draw(game, time, ships.length ? ships : [p], place);
     pools.forEach((pool) => pool.end());
 
     this.shake *= Math.pow(0.001, realDt);
@@ -630,7 +656,7 @@ export class Renderer {
   /** The line a charge will take, and where scattering ghosts are headed. */
   private drawBossWarnings(game: Game): void {
     const { boss } = game;
-    if (!boss || boss.defeated || boss.shadow) return;
+    if (!boss || boss.titan || boss.defeated || boss.shadow) return;
     const { heart } = boss;
     const since = game.ghostTime - boss.moveStart;
     if (boss.move === 'charge' && boss.stunnedAt < 0) {
@@ -689,6 +715,15 @@ export class Renderer {
     }
     this.bars.rect(x - 60, y - 56, 120, 7).fill({ color: COLOR.dim });
     this.bars.rect(x - 60, y - 56, (120 * g.hp) / g.maxHp, 7).fill({ color: COLOR.hurt });
+  }
+
+  /** The one you have a score to settle with. */
+  private drawRival(x: number, y: number, time: number, color: number): void {
+    for (let i = 0; i < 3; i++) {
+      const a = time / 40 + (i * Math.PI * 2) / 3;
+      this.bars.moveTo(x + Math.cos(a) * 24, y + Math.sin(a) * 24).arc(x, y, 24, a, a + 1.2);
+    }
+    this.bars.stroke({ width: 2.5, color, alpha: 0.9 });
   }
 
   /** A Shield that has not been used yet. */

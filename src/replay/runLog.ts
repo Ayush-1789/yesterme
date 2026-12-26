@@ -1,4 +1,6 @@
 import { RULES_VERSION } from '../config/balance';
+import type { ArenaId } from '../config/arenas';
+import type { DailyRuleId } from '../config/daily';
 import type { DifficultyId } from '../config/difficulty';
 import type { ModeId } from '../config/modes';
 import type { BoosterId } from '../config/shop';
@@ -32,15 +34,18 @@ export interface RunLog {
   booster: BoosterId | null;
   /** The one an Obsession run is about. */
   twist: TwistId | null;
+  arena: ArenaId | null;
+  /** What was different in a daily challenge. */
+  rule: DailyRuleId | null;
   rounds: RoundLog[];
   banked: boolean;
 }
 
 export const createRunLog = (
   seed: number, difficulty: DifficultyId = 'medium', mode: ModeId = 'classic',
-  { ship = FIRST_SHIP, booster = null, twist = null }: Partial<Loadout> = {},
+  { ship = FIRST_SHIP, booster = null, twist = null, arena = null, rule = null }: Partial<Loadout> = {},
 ): RunLog => ({
-  rules: RULES_VERSION, seed, difficulty, mode, ship, booster, twist,
+  rules: RULES_VERSION, seed, difficulty, mode, ship, booster, twist, arena, rule,
   rounds: [{ pick: null, erase: null, twist: null, extras: [], commands: [] }], banked: false,
 });
 
@@ -105,7 +110,7 @@ export function hashGame(game: Game): number {
     p.guardIn, p.recharges, p.rage, p.bladesOut, p.chained, p.pushX, p.pushY, p.sway, p.shots, p.heat,
     p.stormIn, p.haste, game.hunted, game.nextArrival, game.arrivals.length, game.twin?.x ?? -1,
     game.streak, game.ultimateLeft, game.decoy?.x ?? -1, game.decoy?.y ?? -1, game.depth, game.crowd?.size ?? 0,
-    game.laws.hostilePace, ...Object.values(game.field), ...game.twists.flatMap((t) => t.state()),
+    game.laws.hostilePace, ...Object.values(game.field), ...game.rules.flatMap((t) => t.state()),
   ].forEach(add);
   addText(game.twistOffers.join());
   const { boss } = game;
@@ -114,7 +119,7 @@ export function hashGame(game: Game): number {
       boss.moveCount, boss.moveStart, boss.orbit, boss.chargeAim, boss.stunnedAt, boss.scatterFrom,
       boss.active?.round ?? -1, boss.turnEnds, boss.lastShot, boss.lastTurn, boss.exposedAt,
       boss.shadowTime, boss.extraTicks, boss.outro,
-      boss.defeated ? 1 : 0,
+      boss.defeated ? 1 : 0, ...(boss.titan?.state() ?? []),
     ].forEach(add);
   }
   for (const g of game.ghosts) {
@@ -128,7 +133,7 @@ export function hashGame(game: Game): number {
     [
       b.x, b.y, b.vx, b.vy, b.ticksLeft, b.hostile ? 1 : 0, b.damage, b.bounces,
       b.pierced?.length ?? -1, b.nearMiss.length, b.radius, b.flown, b.split ? 1 : 0, b.returns ? 1 : 0,
-      b.blade ? 1 : 0, b.pace, b.wild ? 1 : 0,
+      b.blade ? 1 : 0, b.pace, b.wild ? 1 : 0, b.warped ? 1 : 0,
     ].forEach(add);
   }
   for (const b of game.bombs) {

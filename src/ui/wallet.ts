@@ -2,6 +2,7 @@ import {
   FEATS, LOOKS, isLook, lookOf, type Feat, type LookId, type LookSlot,
 } from '../config/shop';
 import { FIRST_SHIP, SHIPS, isShip, type ShipId } from '../config/ships';
+import { parseRivals, parseStreak, type Rivals, type Streak } from './history';
 import { COMBOS, type ComboId } from '../config/upgrades';
 
 /** Everything you own. It lives on this device only. */
@@ -85,11 +86,13 @@ export interface Backup {
   wallet: Wallet;
   /** Best scores, by the name they are stored under. */
   bests: Record<string, unknown>;
+  streak: Streak;
+  rivals: Rivals;
 }
 
 /** Everything in one line of plain letters, to keep somewhere safe. */
-export function backupCode(wallet: Wallet, bests: Record<string, number>): string {
-  const body = btoa(JSON.stringify({ wallet, bests })).replace(/=+$/, '');
+export function backupCode(wallet: Wallet, bests: Record<string, number>, streak?: Streak, rivals?: Rivals): string {
+  const body = btoa(JSON.stringify({ wallet, bests, streak, rivals })).replace(/=+$/, '');
   return `${PREFIX}${body}-${checksum(body)}`;
 }
 
@@ -101,10 +104,12 @@ export function readBackup(code: string): Backup | null {
   const body = clean.slice(PREFIX.length, cut);
   if (checksum(body) !== clean.slice(cut + 1)) return null;
   try {
-    const { wallet, bests } = JSON.parse(atob(body)) as Record<string, unknown>;
+    const { wallet, bests, streak, rivals } = JSON.parse(atob(body)) as Record<string, unknown>;
     return {
       wallet: parseWallet(wallet),
       bests: (bests && typeof bests === 'object' ? bests : {}) as Record<string, unknown>,
+      streak: parseStreak(streak),
+      rivals: parseRivals(rivals),
     };
   } catch {
     return null;

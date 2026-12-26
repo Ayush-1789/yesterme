@@ -1,4 +1,6 @@
+import { ARENA_IDS, type ArenaId } from './arenas';
 import { TICK_RATE } from './balance';
+import { TITANS, TITAN_IDS, type TitanId, type TitanInfo } from './bosses';
 
 const sec = (s: number) => Math.round(s * TICK_RATE);
 const perSec = (v: number) => v / TICK_RATE;
@@ -61,19 +63,25 @@ export const ENEMIES: Readonly<Record<EnemyId, Enemy>> = {
 export const ENEMY_IDS = Object.keys(ENEMIES) as EnemyId[];
 
 /** Everything that gets introduced before you first face it: enemies, and what your past makes of you. */
-export type Threat = EnemyId | 'ghost' | 'boss';
-export const THREATS: readonly Threat[] = [...ENEMY_IDS, 'ghost', 'boss'];
+export type Threat = EnemyId | 'ghost' | 'boss' | TitanId | ArenaId;
+export const THREATS: readonly Threat[] = [...ENEMY_IDS, 'ghost', 'boss', ...TITAN_IDS, ...ARENA_IDS];
 
 /**
  * Bullets, bombs and hits remember who they came from by number. Your ghosts use the
  * round they were recorded in, so everything else is below zero, and 0 is you or the boss.
  */
-export const OWNER = { shadow: -1, echo: -2, mirror: -3, friend: -4, enemies: -10 } as const;
+export const OWNER = { shadow: -1, echo: -2, mirror: -3, friend: -4, arena: -5, enemies: -10, titans: -30 } as const;
 
 export const ownerOf = (id: EnemyId): number => OWNER.enemies - ENEMY_IDS.indexOf(id);
 export const enemyOf = (owner: number): Enemy | null => {
   const id = ENEMY_IDS[OWNER.enemies - owner];
   return id ? ENEMIES[id] : null;
+};
+
+export const titanOwner = (id: TitanId): number => OWNER.titans - TITAN_IDS.indexOf(id);
+export const titanOfOwner = (owner: number): TitanInfo | null => {
+  const id = TITAN_IDS[OWNER.titans - owner];
+  return id ? TITANS[id] : null;
 };
 
 /** How each of them behaves. Aim is in steps, 1024 to a full turn. */

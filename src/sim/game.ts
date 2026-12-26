@@ -3,6 +3,9 @@ import {
   SWAP, ULTIMATE, UPGRADE,
   type BossMove,
 } from '../config/balance';
+import { ARENAS, ARENA_IDS, type ArenaId } from '../config/arenas';
+import { TITAN, TITANS, TITAN_IDS, type TitanId } from '../config/bosses';
+import { dailyRule, type DailyRule, type DailyRuleId } from '../config/daily';
 import { DIFFICULTIES, bossTicksOn, quotaOn, type Difficulty, type DifficultyId } from '../config/difficulty';
 import { BRAIN, CROWD } from '../config/enemies';
 import { MODES, endlessCrowd, type Crowd, type Mode, type ModeId } from '../config/modes';
@@ -16,6 +19,8 @@ import {
   TRACK_BEAM, TRACK_DASHING, TRACK_DASH_END, TRACK_DASH_START, TRACK_FIRED, TRACK_STORM, TRACK_ULTIMATE,
   createTrack, cut, extend, type Track,
 } from '../replay/track';
+import { createArena } from './arenas';
+import { createTitan, type Titan } from './bosses';
 import { buildOf, type Build } from './build';
 import { BTN, commandAim } from './command';
 import {
@@ -24,7 +29,7 @@ import {
 import {
   AIM_STEPS, Rng, aimAlong, clamp, cosAim, dist2, sinAim, streamSeed, touching, turnAim,
 } from './math';
-import type { Twist } from './twist';
+import type { Place, Rule, Twist } from './twist';
 import { createTwist } from './twists';
 import { endUltimate, startUltimate, stepAllies } from './ultimates';
 
@@ -82,8 +87,8 @@ export interface Player extends Ship {
  * become selves that circle a shared heart instead.
  */
 export interface Ghost extends Ship {
-  /** 'npc' is flown by the computer, and 'double' by a twist. */
-  role: 'ghost' | 'self' | 'heart' | 'shadow' | 'npc' | 'double';
+  /** 'npc' is flown by the computer, 'double' by a twist, and 'titan' is a piece of a boss of its own kind. */
+  role: 'ghost' | 'self' | 'heart' | 'shadow' | 'npc' | 'double' | 'titan';
   /** Round it was recorded in. 0 for the heart, and below 0 one of OWNER in enemies.ts. */
   round: number;
   npc: Npc | null;
@@ -111,6 +116,8 @@ export interface Ghost extends Ship {
   /** How it moved in the last tick, for aiming ahead of it. */
   vx: number;
   vy: number;
+  /** Behind a shield all around it, except here. In aim steps. */
+  gap: number | null;
 }
 
 export interface Bullet {
@@ -145,6 +152,8 @@ export interface Bullet {
   wild: boolean;
   /** Fired by your twin. */
   twin: boolean;
+  /** Has been through a wormhole. */
+  warped: boolean;
   /** Piercing bullets remember their targets, so each is hit once. Null: does not pierce. */
   pierced: (Ghost | Core)[] | null;
   /** Hostile bullets only: closed in on you, then passed without hitting. */
@@ -195,6 +204,8 @@ export interface Beam {
 }
 
 export interface Boss {
+  /** One of its own kind, which does all of its own fighting. Then heart is just the first piece of it. */
+  titan: Titan | null;
   heart: Ghost;
   selves: Ghost[];
   shadow: Ghost | null;
@@ -231,7 +242,7 @@ export interface Boss {
 /** What last cost you a heart. Owner is a ghost's round, 0 for the heart, -1 for the shadow. */
 export interface Hurt {
   how: 'bullet' | 'touch' | 'blade' | 'time' | 'beam' | Bomb['kind']
-    | 'walls' | 'laser' | 'lava' | 'hole' | 'spikes' | 'hotCore' | 'own' | 'rival';
+    | 'hand' | 'embers' | 'grinder' | 'walls' | 'laser' | 'lava' | 'hole' | 'spikes' | 'hotCore' | 'own' | 'rival';
   owner: number;
 }
 
@@ -287,6 +298,8 @@ export type GameEvent =
         | 'grabbed' | 'stolen'
         /** A core is gone and nobody gets it, or your rival does. */
         | 'coreLost' | 'coreTaken'
+        /** The clock hands turn around. */
+        | 'strike'
         /** The Hunter ran into a mine. */
         | 'stunned'
         /** You have your bullet or your hot core back. */
@@ -300,6 +313,8 @@ export type GameEvent =
   /** Another step up in what close dodges in a row are worth, as a share of all points. */
   | { type: 'streak'; x: number; y: number; bonus: number }
   | { type: 'bossMove'; move: BossMove; x: number; y: number }
+  /** A piece of a boss breaks, but not the last. */
+  | { type: 'bossPiece'; x: number; y: number; round: number }
   | { type: 'bulletTime' | 'ultimateReady' | 'quotaMet' | 'quotaMissed' | 'pressure' };
 
 /** What you bring along from outside the run. */
@@ -308,6 +323,10 @@ export interface Loadout {
   booster: BoosterId | null;
   /** The one an Obsession run is about. */
   twist: TwistId | null;
+  /** Where Classic is played. Null: the plain arena. */
+  arena: ArenaId | null;
+  /** What is different in a daily challenge. */
+  rule: DailyRuleId | null;
 }
 
 const DIAGONAL = 0.7071067811865476;
@@ -318,7 +337,7 @@ const SPAWNS: ReadonlyArray<readonly [number, number]> = [
 ];
 
 /** Purposes for streamSeed. */
-const STREAM = { round: 1, offers: 2, twists: 3, crowd: 4, reroll: 5 } as const;
+const STREAM = { round: 1, offers: 2, twists: 3, crowd: 4, reroll: 5, arenas: 6, titans: 7 } as const;
 
 const PLAIN = buildOf([]);
 
@@ -329,6 +348,14 @@ const TWIST_GHOSTS = 6;
 const rewound = (flags: number): number =>
   (flags & ~(TRACK_FIRED | TRACK_BEAM | TRACK_STORM | TRACK_DASH_START | TRACK_DASH_END))
   | (flags & TRACK_DASH_START ? TRACK_DASH_END : 0) | (flags & TRACK_DASH_END ? TRACK_DASH_START : 0);
+
+/** Whether you were somewhere else a tick later, through a wormhole or by taking a ghost's place. */
+const leaps = (t: Readonly<Track>, a: number, b: number): boolean =>
+  dist2(t.x[a]!, t.y[a]!, t.x[b]!, t.y[b]!) > 60 * 60;
+
+/** A point on the way from one tick to the next. There is none if you leapt. */
+const between = (v: Float64Array, a: number, b: number, part: number, leap: boolean): number =>
+  (leap ? v[a]! : v[a]! + (v[b]! - v[a]!) * part);
 
 const smashes = (twin: boolean, c: Core): boolean => c.team === undefined || (c.team === 1) === twin;
 
@@ -407,8 +434,14 @@ export class Game {
   /** Twist mode: the choices for this round, while choosing, and everything chosen so far. */
   twistOffers: TwistPick[] = [];
   usedTwists: TwistId[] = [];
-  /** The rules that hold this round. */
+  /** The ones that hold this round. */
   twists: Twist[] = [];
+  /** Where you are, if that is not the plain arena. */
+  arena: Place | null = null;
+  /** What the daily challenge changes. */
+  readonly special: DailyRule | null;
+  /** The arena of a whole Classic run. */
+  readonly picked: ArenaId | null;
   laws = { ...LAWS };
   /** Where everything has to stay. Smaller than the arena if walls close in. */
   field: { x0: number; y0: number; x1: number; y1: number } = { x0: 0, y0: 0, x1: ARENA.w, y1: ARENA.h };
@@ -434,13 +467,24 @@ export class Game {
     this.model = SHIPS[loadout.ship ?? 'dart'];
     this.booster = loadout.booster ?? null;
     this.obsession = mode === 'obsession' ? loadout.twist ?? 'blackout' : null;
+    this.special = loadout.rule ? dailyRule(loadout.rule) : null;
+    this.picked = mode === 'classic' ? this.special?.arena ?? loadout.arena ?? null : null;
     if (this.booster === 'headStart') this.charge = ULTIMATE.charge;
     this.player = {
-      ...newShip(PLAIN), hearts: PLAYER.hearts, fireCooldown: 0, dashTicks: 0, dashCooldown: 0,
+      ...newShip(PLAIN), hearts: this.maxHearts, fireCooldown: 0, dashTicks: 0, dashCooldown: 0,
       dashX: 0, dashY: 0, invuln: 0, pushX: 0, pushY: 0, sway: 0, shots: 0, heat: 0, stormIn: 0,
-      haste: 0, upgrades: [],
+      haste: 0, upgrades: [...(this.special?.start ?? [])],
     };
     this.openRound();
+  }
+
+  /** Everything that holds this round: the arena and the twists. */
+  get rules(): readonly Rule[] {
+    return this.arena ? [this.arena, ...this.twists] : this.twists;
+  }
+
+  get maxHearts(): number {
+    return this.special?.hearts ?? PLAYER.hearts;
   }
 
   get quota(): number {
@@ -461,7 +505,8 @@ export class Game {
   get roundTicks(): number {
     if (!this.mode.timed) return Infinity;
     return this.boss
-      ? bossTicksOn(this.difficulty, this.tracks.length) + this.boss.extraTicks
+      ? (this.boss.titan ? TITAN.roundTicks + this.difficulty.bossExtraTicks : bossTicksOn(this.difficulty, this.tracks.length))
+        + this.boss.extraTicks
       : ROUND.ticks;
   }
 
@@ -471,7 +516,8 @@ export class Game {
   }
 
   get multiplier(): number {
-    return this.multiplierOf(this.round) * payOf(this.twists.map((t) => t.id));
+    return this.multiplierOf(this.round) * payOf(this.twists.map((t) => t.id))
+      * (this.arena ? ARENAS[this.arena.id].pay : 1);
   }
 
   /** What your streak adds to all points, as a share. */
@@ -490,7 +536,40 @@ export class Game {
     return this.mode.id === 'classic' || (this.mode.id === 'twist' && isGhostRound(round));
   }
 
-  /** Without what a twist pays on top. */
+  /**
+   * Where a round is played. Bosses clear the arena. Endless moves on after each of them,
+   * and Obsession in rounds 4 and 7.
+   */
+  arenaOf(round: number): ArenaId | null {
+    if (this.mode.isBoss(round)) return null;
+    if (this.mode.id === 'classic') return this.picked;
+    if (this.mode.id === 'twist') return null;
+    const { obsession } = this;
+    const open = ARENA_IDS.filter((id) => !obsession || !ARENAS[id].clashes.includes(obsession));
+    const chapter = obsession ? Math.floor((round - 1) / 3) : Math.floor((round - 1) / ROUND.bossEvery);
+    if (chapter === 0 || open.length === 0) return null;
+    return this.shuffled(open, STREAM.arenas)[(chapter - 1) % open.length]!;
+  }
+
+  /** The boss of a round, if it is not made of your ghosts. In Endless the two kinds take turns. */
+  titanOf(round: number): TitanId | null {
+    if (!this.mode.isBoss(round)) return null;
+    const all = this.shuffled(TITAN_IDS, STREAM.titans);
+    if (this.mode.id === 'twist') return all[0]!;
+    const nth = round / ROUND.bossEvery - 1;
+    return this.mode.id === 'endless' && nth % 2 === 0 ? all[(nth / 2) % all.length]! : null;
+  }
+
+  /** The same order for everyone on this seed. */
+  private shuffled<T>(items: readonly T[], stream: number): T[] {
+    const rng = new Rng(streamSeed(this.seed, 0, stream));
+    const pool = [...items];
+    const order: T[] = [];
+    while (pool.length > 0) order.push(...pool.splice(Math.floor(rng.next() * pool.length), 1));
+    return order;
+  }
+
+  /** Without what a twist or an arena pays on top. */
   multiplierOf(round: number): number {
     return 1 + (round - 1) * SCORE.multiplierPerRound;
   }
@@ -525,16 +604,16 @@ export class Game {
   }
 
   avoids(x: number, y: number): boolean {
-    return this.twists.some((t) => t.avoids(x, y));
+    return this.rules.some((t) => t.avoids(x, y));
   }
 
   /** Whether you can see that far. */
   sees(x: number, y: number): boolean {
-    return this.twists.every((t) => t.sees(x, y));
+    return this.rules.every((t) => t.sees(x, y));
   }
 
   loot(): { x: number; y: number } | null {
-    for (const t of this.twists) {
+    for (const t of this.rules) {
       const loot = t.loot();
       if (loot) return loot;
     }
@@ -542,12 +621,12 @@ export class Game {
   }
 
   carried(g: Ghost): void {
-    for (const t of this.twists) t.carried(g);
+    for (const t of this.rules) t.carried(g);
   }
 
   /** A Thief no longer has what it was carrying. */
   lost(g: Ghost): void {
-    for (const t of this.twists) t.lost(g);
+    for (const t of this.rules) t.lost(g);
     if (g.npc?.carrying === 'core') this.spawnCore();
   }
 
@@ -586,7 +665,9 @@ export class Game {
     this.mustErase = false;
     if (pick) {
       const first = !this.player.upgrades.includes(pick);
-      this.player.upgrades.push(pick);
+      for (let i = 0; i < (this.special?.levels ?? 1); i++) {
+        if (levelOf(this.player.upgrades, pick) < MAX_LEVEL) this.player.upgrades.push(pick);
+      }
       if (pick === 'glass' && first) this.player.hearts -= UPGRADE.glass.heartCost;
     }
     this.round++;
@@ -658,10 +739,10 @@ export class Game {
     if (this.slowCooldown > 0) this.slowCooldown--;
     this.rate = this.stopped ? 0 : this.slowTicks > 0 ? UPGRADE.bulletTime.rate : 1;
     if (this.slowTicks > 0 && !this.stopped) this.slowTicks--;
-    this.ownRate = this.twists.some((t) => t.stops(cmd)) ? 0 : 1;
+    this.ownRate = this.rules.some((t) => t.stops(cmd)) ? 0 : 1;
     this.rate *= this.ownRate;
     // Your ghosts stay in the list, but there is no end to the others.
-    this.ghosts = this.ghosts.filter((g) => g.alive || (g.role !== 'npc' && g.role !== 'double'));
+    this.ghosts = this.ghosts.filter((g) => g.alive || (g.role !== 'npc' && g.role !== 'double' && g.role !== 'titan'));
 
     if (this.boss?.defeated) {
       // Nothing can take the win away during the outro.
@@ -682,7 +763,7 @@ export class Game {
     this.stepBeams();
     this.stepBullets();
     this.stepBlades();
-    if (!this.boss?.defeated) for (const t of this.twists) t.step();
+    if (!this.boss?.defeated) for (const t of this.rules) t.step();
     this.checkContact();
     if (this.player.hearts <= 0) {
       this.status = 'dead';
@@ -759,7 +840,10 @@ export class Game {
     this.hunted = 0;
     this.fitted.clear();
     this.cores = [];
+    if (this.special?.hostilePace) this.laws.hostilePace = this.special.hostilePace;
     this.twists = twists.map((id) => createTwist(id, this));
+    const arena = this.arenaOf(this.round);
+    this.arena = arena && createArena(arena, this);
     if (!this.mode.timed && this.marks.length > 0) {
       // One long flight. Each self of the boss gets the last piece before one of its upgrades.
       const { marks, recording } = this;
@@ -769,7 +853,7 @@ export class Game {
     }
     const { upgrades } = this.player;
     if (this.mode.isBoss(this.round)) {
-      const longest = bossTicksOn(this.difficulty, this.tracks.length) + BOSS.shadow.extraTicks;
+      const longest = TITAN.roundTicks + bossTicksOn(this.difficulty, this.tracks.length) + BOSS.shadow.extraTicks;
       this.recording = createTrack(this.round, longest, upgrades, this.model.id);
       this.formBoss();
     } else {
@@ -777,7 +861,7 @@ export class Game {
       this.boss = null;
       this.ghosts = this.pastSelves().map((t) => this.createGhost('ghost', t, GHOST.radius, GHOST.hp));
     }
-    for (const t of this.twists) t.begin();
+    for (const t of this.rules) t.begin();
 
     const { player: p } = this;
     // Without a clock you stay where you are, unless a boss is about to appear there.
@@ -811,10 +895,10 @@ export class Game {
 
   /** A build as this round's twists allow it. */
   private fit(build: Build): Build {
-    if (this.twists.length === 0) return build;
+    if (this.rules.length === 0) return build;
     let fitted = this.fitted.get(build);
     if (!fitted) {
-      fitted = this.twists.reduce((b, t) => t.adjust(b), build);
+      fitted = this.rules.reduce((b, t) => t.adjust(b), build);
       this.fitted.set(build, fitted);
     }
     return fitted;
@@ -846,10 +930,16 @@ export class Game {
       vx: 0,
       vy: 0,
       npc: null,
+      gap: null,
     };
   }
 
   private formBoss(): void {
+    const kind = this.titanOf(this.round);
+    if (kind) {
+      this.formTitan(kind);
+      return;
+    }
     const late = 1 + Math.max(0, this.round - ROUND.final) * BOSS.lateHp;
     const heart = this.createGhost('heart', null, BOSS.heartRadius, Math.round(BOSS.heartHp(this.round) * late));
     heart.x = ARENA.w / 2;
@@ -859,14 +949,26 @@ export class Game {
       this.createGhost('self', t, GHOST.radius, Math.round(BOSS.selfHp(this.round) * late)),
     );
     this.ghosts = [...selves, heart];
-    this.boss = {
-      heart, selves, shadow: null,
+    this.boss = this.freshBoss(heart, selves);
+    this.placeSelves(this.boss);
+  }
+
+  private formTitan(kind: TitanId): void {
+    this.ghosts = [];
+    const titan = createTitan(kind, this);
+    const late = 1 + Math.max(0, this.round - ROUND.final) * BOSS.lateHp;
+    titan.begin(Math.round(TITAN.hp(this.round) * TITANS[kind].hp * late));
+    this.boss = { ...this.freshBoss(this.ghosts[0]!, []), titan };
+  }
+
+  private freshBoss(heart: Ghost, selves: Ghost[]): Boss {
+    return {
+      titan: null, heart, selves, shadow: null,
       move: BOSS.shieldedMoves[0], moveCount: 0, moveStart: 0,
       orbit: 0, chargeAim: 0, stunnedAt: -1, scatterFrom: 0,
       active: null, turnEnds: 0, lastShot: 0, lastTurn: -1, exposedAt: -1,
       shadowTime: 0, shadowSeen: -1, extraTicks: 0, defeated: false, outro: BOSS.outroTicks,
     };
-    this.placeSelves(this.boss);
   }
 
   private orbitAim(boss: Boss, i: number): number {
@@ -904,7 +1006,7 @@ export class Game {
       this.status = 'dead';
       return;
     }
-    if (this.boss && met) this.player.hearts = Math.min(PLAYER.hearts, this.player.hearts + 1);
+    if (this.boss && met) this.player.hearts = Math.min(this.maxHearts, this.player.hearts + 1);
     if (this.round === this.mode.final) {
       // Nothing left to risk it for, so whoever gets here keeps the score.
       this.won = met;
@@ -928,7 +1030,8 @@ export class Game {
     const p = this.player;
     const rng = new Rng(streamSeed(this.seed, this.round, instead.length ? STREAM.reroll : STREAM.offers));
     const useless = this.obsession ? twistOf(this.obsession).useless ?? [] : [];
-    const pool = UPGRADES.map((u) => u.id).filter((id) => !useless.includes(id));
+    const kinds = this.special?.kinds;
+    const pool = UPGRADES.filter((u) => !useless.includes(u.id) && (!kinds || kinds.includes(u.kind))).map((u) => u.id);
     const shuffled: UpgradeId[] = [];
     while (pool.length > 0) shuffled.push(...pool.splice(Math.floor(rng.next() * pool.length), 1));
     const owned = (id: UpgradeId) => p.upgrades.includes(id);
@@ -970,18 +1073,18 @@ export class Game {
     let y = 0;
     for (let attempt = 0; attempt < 24; attempt++) {
       let spot: [number, number] | null = null;
-      for (const t of this.twists) spot ??= t.coreSpot();
+      for (const t of this.rules) spot ??= t.coreSpot();
       [x, y] = spot ?? [this.rng.range(x0 + m, x1 - m), this.rng.range(y0 + m, y1 - m)];
       const farFromPlayer =
         dist2(x, y, this.player.x, this.player.y) >= CORE.minPlayerDist * CORE.minPlayerDist;
       const farFromCores = this.cores.every(
         (c) => dist2(x, y, c.x, c.y) >= CORE.minCoreDist * CORE.minCoreDist,
       );
-      if (farFromPlayer && farFromCores) break;
+      if (farFromPlayer && farFromCores && this.rules.every((t) => t.coreFits(x, y))) break;
     }
     const core: Core = { x, y, hp: CORE.hp, bornTick: this.tick, bladeReady: 0 };
     this.cores.push(core);
-    for (const t of this.twists) t.dress(core);
+    for (const t of this.rules) t.dress(core);
   }
 
   private removeCore(c: Core, type: 'coreLost' | 'coreTaken'): void {
@@ -997,7 +1100,7 @@ export class Game {
   }
 
   private stepPlayer(pressed: number): void {
-    const cmd = this.twists.reduce((c, t) => t.control(c), pressed);
+    const cmd = this.rules.reduce((c, t) => t.control(c), pressed);
     const p = this.player;
     p.build = this.fit(buildOf(p.upgrades, this.model.id));
     const { build } = p;
@@ -1046,7 +1149,7 @@ export class Game {
     }
     p.pushX *= 1 - PUSH.slows;
     p.pushY *= 1 - PUSH.slows;
-    for (const t of this.twists) t.drag(p);
+    for (const t of this.rules) t.drag(p);
     // Closing walls check for themselves: running into them has to hurt.
     p.x = clamp(p.x, PLAYER.radius, ARENA.w - PLAYER.radius);
     p.y = clamp(p.y, PLAYER.radius, ARENA.h - PLAYER.radius);
@@ -1106,8 +1209,8 @@ export class Game {
       const flags = backwards ? rewound(t.flags[at]!) : t.flags[at]!;
       this.drift(g);
       const { x, y } = g;
-      g.x = clamp(t.x[at]! + (t.x[next]! - t.x[at]!) * part + g.offX, g.radius, ARENA.w - g.radius);
-      g.y = clamp(t.y[at]! + (t.y[next]! - t.y[at]!) * part + g.offY, g.radius, ARENA.h - g.radius);
+      g.x = clamp(between(t.x, at, next, part, leaps(t, at, next)) + g.offX, g.radius, ARENA.w - g.radius);
+      g.y = clamp(between(t.y, at, next, part, leaps(t, at, next)) + g.offY, g.radius, ARENA.h - g.radius);
       g.vx = g.x - x;
       g.vy = g.y - y;
       g.aim = this.lured(g, t.aim[at]!);
@@ -1129,7 +1232,7 @@ export class Game {
 
   /** Bosses are too heavy to push. */
   private push(o: Ghost | Player, aim: number, speed: number): void {
-    if ('role' in o && (this.boss || o.shielded)) return;
+    if ('role' in o && ((this.boss && o.role !== 'npc') || o.shielded)) return;
     o.pushX += cosAim(aim) * speed;
     o.pushY += sinAim(aim) * speed;
   }
@@ -1174,6 +1277,11 @@ export class Game {
     const fresh = now !== this.lastTrackTick;
     this.lastTrackTick = now;
     if (boss.defeated) return;
+    if (boss.titan) {
+      boss.titan.step();
+      this.ghostTime += this.rate;
+      return;
+    }
     if (boss.shadow) this.stepShadow(boss, boss.shadow, now);
     else {
       const since = now - boss.moveStart;
@@ -1351,8 +1459,8 @@ export class Game {
         const { backwards } = this.laws;
         const next = backwards ? Math.max(at - 1, boss.scatterFrom) : Math.min(at + 1, boss.scatterFrom + hold - 1);
         const flags = backwards ? rewound(t.flags[at]!) | (t.flags[at]! & TRACK_FIRED) : t.flags[at]!;
-        g.x = t.x[at]! + (t.x[next]! - t.x[at]!) * part;
-        g.y = t.y[at]! + (t.y[next]! - t.y[at]!) * part;
+        g.x = between(t.x, at, next, part, leaps(t, at, next));
+        g.y = between(t.y, at, next, part, leaps(t, at, next));
         g.aim = this.lured(g, t.aim[at]!);
         g.dashing = (flags & TRACK_DASHING) !== 0;
         if (fresh) this.act(flags, g, g.round);
@@ -1395,8 +1503,8 @@ export class Game {
     const t = this.recording;
     const at = Math.floor(boss.shadowTime);
     const part = boss.shadowTime - at;
-    const x = t.x[at]! + (t.x[at + 1]! - t.x[at]!) * part;
-    const y = t.y[at]! + (t.y[at + 1]! - t.y[at]!) * part;
+    const x = between(t.x, at, at + 1, part, leaps(t, at, at + 1));
+    const y = between(t.y, at, at + 1, part, leaps(t, at, at + 1));
     const flags = t.flags[at]!;
     const rising = now - boss.moveStart;
     if (rising < BOSS.shadow.rise) {
@@ -1540,6 +1648,7 @@ export class Game {
       pace,
       wild: false,
       twin: o.twin ?? false,
+      warped: false,
       pierced: build.pierces || returns || o.blade ? [] : null,
       nearMiss: 'none',
     });
@@ -1721,6 +1830,7 @@ export class Game {
 
   private stepBullets(): void {
     const kept: Bullet[] = [];
+    const { rules } = this;
     for (const b of this.bullets) {
       const rate = b.hostile ? this.rate : this.ownRate;
       this.steer(b);
@@ -1732,6 +1842,7 @@ export class Game {
         if (!b.returns) continue;
         this.turnBack(b);
       }
+      for (const t of rules) kept.push(...t.meets(b));
       const { x0, y0, x1, y1 } = this.field;
       const inside = b.x > x0 && b.y > y0 && b.x < x1 && b.y < y1;
       if (!inside) {
@@ -1750,7 +1861,7 @@ export class Game {
     this.bullets = kept;
   }
 
-  private setAim(b: Bullet, aim: number): void {
+  setAim(b: Bullet, aim: number): void {
     const speed = this.bulletSpeed(b.hostile) * b.pace;
     b.aim = aim & (AIM_STEPS - 1);
     b.vx = cosAim(b.aim) * speed;
@@ -2015,6 +2126,10 @@ export class Game {
     this.bombs = this.bombs.filter((b) => b.owner !== round);
     this.beams = this.beams.filter((b) => b.owner !== round);
     const { boss } = this;
+    if (boss?.titan && g.role === 'titan') {
+      this.breakPiece(boss, boss.titan, g);
+      return;
+    }
     if (boss && (g.role === 'heart' || g.role === 'shadow')) {
       this.addScore(g.role === 'heart' ? SCORE.bossHeart : SCORE.bossShadow);
       if (g.role === 'heart' && this.round >= ROUND.final) this.raiseShadow(boss);
@@ -2033,7 +2148,7 @@ export class Game {
     this.onKill(g);
     this.addScore(score);
     if (this.laws.swaps && (yours || g.role === 'ghost')) this.swapWith(g);
-    for (const t of this.twists) t.killed(g);
+    for (const t of this.rules) t.killed(g);
     if (!yours) {
       this.addProgress(cores);
       return;
@@ -2043,6 +2158,24 @@ export class Game {
     boss.exposedAt = Math.floor(this.ghostTime);
     this.events.push({ type: 'bossExposed', x: boss.heart.x, y: boss.heart.y });
     this.startMove(boss, boss.exposedAt, 0);
+  }
+
+  private breakPiece(boss: Boss, titan: Titan, g: Ghost): void {
+    titan.broken(g);
+    this.addScore(TITAN.partScore);
+    this.addCharge();
+    this.onKill(g);
+    for (const t of this.rules) t.killed(g);
+    if (!titan.beaten) {
+      this.events.push({ type: 'bossPiece', x: g.x, y: g.y, round: g.round });
+      return;
+    }
+    // What is left of it, and everyone it sent, goes too.
+    for (const o of this.ghosts) o.alive = false;
+    this.addScore(TITAN.score);
+    boss.defeated = true;
+    this.stats.bosses++;
+    this.events.push({ type: 'bossKilled', x: g.x, y: g.y });
   }
 
   /** What upgrades make of a dead ghost. */
@@ -2072,15 +2205,16 @@ export class Game {
     this.cores.splice(this.cores.indexOf(c), 1);
     this.events.push({ type: 'coreSmashed', x: c.x, y: c.y });
     this.stats.cores++;
-    this.addScore(SCORE.core);
-    this.addProgress(1);
-    for (const t of this.twists) t.smashed(c);
+    const worth = this.special?.coreValue ?? 1;
+    this.addScore(SCORE.core * worth);
+    this.addProgress(worth);
+    for (const t of this.rules) t.smashed(c);
     this.spawnCore();
   }
 
   private addCharge(): void {
     if (this.unleashing || this.ultimateLeft > 0 || this.charge >= ULTIMATE.charge) return;
-    this.charge++;
+    this.charge = Math.min(ULTIMATE.charge, this.charge + (this.special?.charge ?? 1));
     if (this.charge === ULTIMATE.charge) this.events.push({ type: 'ultimateReady' });
   }
 
@@ -2092,6 +2226,7 @@ export class Game {
 
   private addProgress(amount: number): void {
     if (this.laws.reversed) return; // that one counts for your past self
+    if (this.boss) return; // whoever a boss sends does not count
     const before = this.progress;
     this.progress += amount;
     this.depth += amount;

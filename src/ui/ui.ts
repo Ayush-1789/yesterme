@@ -1,4 +1,5 @@
-import { ARENA, PLAYER, TICK_RATE, ULTIMATE } from '../config/balance';
+import type { ArenaId } from '../config/arenas';
+import { ARENA, TICK_RATE, ULTIMATE } from '../config/balance';
 import type { Difficulty, DifficultyId } from '../config/difficulty';
 import {
   comboHints, combosOf, levelOf, originEffect, upgradeOf, type Combo, type Picks, type UpgradeId,
@@ -8,7 +9,7 @@ import { ULTIMATES } from '../config/ships';
 import type { TwistId } from '../config/twists';
 import type { Track } from '../replay/track';
 import type { Game } from '../sim/game';
-import { twistChip } from './modeCards';
+import { arenaChip, twistChip } from './modeCards';
 import { el, make, points, svg } from './dom';
 
 const DANGER: Record<DifficultyId, { ships: number; color: string; pitch: string }> = {
@@ -262,11 +263,37 @@ export class Ui {
     this.armedAt = performance.now() + (p.afterPlay ? GUARD_MS : 0);
     this.panel.classList.toggle('guarded', !!p.afterPlay);
 
-    const once = (action: () => void) => () => {
+    this.setCards(p.cards ?? []);
+
+    el('panel-content').replaceChildren(...(p.content ? [p.content] : []));
+
+    const buttons = p.buttons.map(({ label, action, quiet, gold, disabled }) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = gold ? 'action gold' : quiet ? 'action quiet' : 'action';
+      b.textContent = label;
+      b.disabled = !!disabled;
+      b.addEventListener('click', this.once(() => action(b)));
+      return b;
+    });
+    el('buttons').replaceChildren(...buttons);
+
+    this.panel.hidden = false;
+    if (p.afterPlay) this.panel.focus();
+    else (p.focusCard === undefined ? buttons[0] : this.cards[p.focusCard])?.focus();
+  }
+
+  /** Nothing happens before the panel is ready, or after it has gone. */
+  private once(action: () => void): () => void {
+    return () => {
       if (this.panel.hidden || performance.now() < this.armedAt) return;
       action();
     };
-    this.cards = (p.cards ?? []).map((c, i) => {
+  }
+
+  /** Also by itself, when another choice on the same panel changes them. */
+  setCards(cards: readonly Card[]): void {
+    this.cards = cards.map((c, i) => {
       const card = document.createElement('button');
       card.type = 'button';
       card.className = `card ${c.kind ?? ''}`;
@@ -284,7 +311,7 @@ export class Ui {
         ...(c.keyed ? [make('span', 'card-key', String(i + 1))] : []),
       );
       if (c.color) card.style.setProperty('--path', c.color);
-      card.addEventListener('click', once(c.action));
+      card.addEventListener('click', this.once(c.action));
       return card;
     });
     el('cards').replaceChildren(...this.cards);
@@ -292,23 +319,6 @@ export class Ui {
     el('cards').classList.toggle('pair', this.cards.length < 3);
     el('cards').classList.toggle('many', this.cards.length > 3);
     el('cards').classList.toggle('crowded', this.cards.length > 4);
-
-    el('panel-content').replaceChildren(...(p.content ? [p.content] : []));
-
-    const buttons = p.buttons.map(({ label, action, quiet, gold, disabled }) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = gold ? 'action gold' : quiet ? 'action quiet' : 'action';
-      b.textContent = label;
-      b.disabled = !!disabled;
-      b.addEventListener('click', once(() => action(b)));
-      return b;
-    });
-    el('buttons').replaceChildren(...buttons);
-
-    this.panel.hidden = false;
-    if (p.afterPlay) this.panel.focus();
-    else (p.focusCard === undefined ? buttons[0] : this.cards[p.focusCard])?.focus();
   }
 
   hide(): void {
@@ -332,11 +342,11 @@ export class Ui {
     el('frame').classList.remove('boss');
   }
 
-  private showUpgrades(ids: Picks, twists: readonly TwistId[] = []): void {
-    const key = `${twists.join()}|${ids.join()}`;
+  private showUpgrades(ids: Picks, twists: readonly TwistId[] = [], arena: ArenaId | null = null): void {
+    const key = `${arena}|${twists.join()}|${ids.join()}`;
     if (this.shown.get('upgrades') === key) return;
     this.shown.set('upgrades', key);
-    el('hud-upgrades').replaceChildren(...twists.map(twistChip), ...chipsFor(ids), ...combosOf(ids).map(comboChip));
+    el('hud-upgrades').replaceChildren(...(arena ? [arenaChip(arena)] : []), ...twists.map(twistChip), ...chipsFor(ids), ...combosOf(ids).map(comboChip));
   }
 
   /** The tutorial has no HUD, only this one reminder of why you keep shooting. */
@@ -355,7 +365,7 @@ export class Ui {
     const hearts = Math.max(0, game.player.hearts);
     const seconds = Math.ceil((game.roundTicks - game.tick) / TICK_RATE);
     if (this.set('hearts-left', '♥'.repeat(hearts))) el('hud-hearts').ariaLabel = `${hearts} hearts`;
-    this.set('hearts-lost', '♥'.repeat(Math.max(0, PLAYER.hearts - hearts)));
+    this.set('hearts-lost', '♥'.repeat(Math.max(0, game.maxHearts - hearts)));
     const { timed } = game.mode;
     this.set('hud-round', !timed ? (game.boss ? 'Boss fight' : 'Cores smashed')
       : game.boss ? `Round ${game.round}: boss` : `Round ${game.round}`);
@@ -365,7 +375,7 @@ export class Ui {
     this.set('hud-streak', game.streak >= 2
       ? `Streak ${game.streak}${game.streakBonus ? `: +${Math.round(game.streakBonus * 100)}% points` : ''}` : '');
     this.set('hud-points', points(game.score));
-    this.set('hud-mult', `×${game.multiplier}`);
+    this.set('hud-mult', `×${Math.round(game.multiplier * 100) / 100}`);
     const selves = game.ghosts.filter((g) => g.role === 'self' && g.alive).length;
     const { boss } = game;
     const { reversed } = game.laws;
@@ -375,6 +385,7 @@ export class Ui {
       'hud-cores',
       !boss ? `${reversed ? 'Past self: ' : ''}${game.progress} / ${game.quota}${reversed ? '' : timed ? ' cores' : ' to upgrade'}`
         : boss.defeated ? 'Beaten!'
+        : boss.titan ? boss.titan.goal
         : boss.shadow ? 'Outlive your shadow!'
         : game.bossStunned ? 'Stunned: hit it now!'
         : selves > 0 ? `Break ${selves} ${selves === 1 ? 'ghost' : 'ghosts'}`
@@ -389,7 +400,7 @@ export class Ui {
     this.set('ult-label', ready ? `Press E: ${name}` : name);
     el('hud-ult').classList.toggle('ready', ready || running);
     el('ult-fill').style.transform = `scaleX(${running ? ultimateRunning(game) : game.charge / ULTIMATE.charge})`;
-    this.showUpgrades(game.player.upgrades, game.twists.map((t) => t.id));
+    this.showUpgrades(game.player.upgrades, game.twists.map((t) => t.id), game.arena?.id);
     el('hud-goal').classList.toggle('theirs', reversed);
     el('hud-goal').classList.toggle('met', done);
     el('hud-time').classList.toggle('low', seconds <= (boss ? 10 : 5) && !done);

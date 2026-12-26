@@ -4,7 +4,7 @@ const sec = (s: number) => Math.round(s * TICK_RATE);
 const perSec = (v: number) => v / TICK_RATE;
 
 /** Bump whenever a change here or in sim/ would make old run logs replay differently. */
-export const RULES_VERSION = 10;
+export const RULES_VERSION = 11;
 
 export const ARENA = { w: 1280, h: 720 } as const;
 
