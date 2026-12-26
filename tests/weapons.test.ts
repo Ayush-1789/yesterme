@@ -1,14 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { BULLET, CORE, PLAYER, ROUND } from '../src/config/balance';
 import { FRIEND, GRAB } from '../src/config/grab';
-import { SURPRISE } from '../src/config/surprises';
 import { UPGRADES, type UpgradeId } from '../src/config/upgrades';
 import { WEAPON, WEAPONS, WEAPON_IDS, type WeaponId } from '../src/config/weapons';
 import { hashGame, replayRun } from '../src/replay/runLog';
 import { TRACK_THROW } from '../src/replay/track';
 import { buildOf } from '../src/sim/build';
 import { BTN, packCommand } from '../src/sim/command';
-import { Game, type Ghost } from '../src/sim/game';
+import { Game } from '../src/sim/game';
 import { challengeCode, parseChallenge } from '../src/ui/challenge';
 import { casual, grabby, playBot } from './bot';
 import { bullet } from './bullet';
@@ -38,7 +37,6 @@ const later = (game: Game, round: number): Game => {
     }
   }
   game.cores = [];
-  game.surprises = null;
   game.player.hearts = 99;
   return game;
 };
@@ -235,67 +233,5 @@ describe('grab and throw', () => {
       expect(friend.ally).toBe(1);
     }
     expect([...seen]).toEqual([2]);
-  });
-});
-
-describe('surprises', () => {
-  const start = (kind: 'meteors' | 'rush' | 'bounty') => {
-    const fresh = new Game(4);
-    later(fresh, 1);
-    while (fresh.status === 'playing') fresh.step(0);
-    fresh.player.hearts = 99;
-    fresh.nextRound();
-    const s = fresh.surprises!;
-    s.start(kind);
-    return { game: fresh, s };
-  };
-
-  it('turn up only in Classic, and never in the first round or a boss fight', () => {
-    expect(new Game(1).surprises).toBeNull();
-    expect(later(new Game(1), 5).surprises).toBeNull();
-    expect(new Game(1, 'medium', 'endless').surprises).toBeNull();
-    let seen = 0;
-    for (let seed = 1; seed <= 12; seed++) {
-      playBot(seed, 2, false, 'medium', 'classic', {}, (g) => {
-        seen += count(g, 'surprise');
-        return 0;
-      });
-    }
-    expect(seen).toBeGreaterThan(6);
-    expect(seen).toBeLessThanOrEqual(12);
-  });
-
-  it('meteors hit whoever stands under them', () => {
-    const { game, s } = start('meteors');
-    game.player.invuln = 0;
-    const g = game.ghosts[0] as Ghost;
-    s.meteors = [{ x: game.player.x, y: game.player.y, left: 1 }, { x: g.x, y: g.y, left: 1 }];
-    game.step(0);
-    expect(game.lastHurt?.how).toBe('meteor');
-    expect(g.alive).toBe(false);
-  });
-
-  it('extra cores burst when nobody smashes them, and leave the usual ones', () => {
-    const { game } = start('rush');
-    expect(game.cores.filter((c) => c.extra)).toHaveLength(SURPRISE.rush.cores);
-    let burst = 0;
-    game.ghosts = [];
-    for (let i = 0; i <= SURPRISE.rush.lasts; i++) {
-      game.step(0);
-      burst += count(game, 'coreBurst');
-    }
-    expect(burst).toBe(SURPRISE.rush.cores);
-    expect(game.cores).toHaveLength(CORE.onScreen);
-  });
-
-  it('a bounty pays if you are quick', () => {
-    const { game, s } = start('bounty');
-    const before = game.progress;
-    game.damageGhost(s.marked!, 99);
-    expect(game.progress - before).toBe(3 + SURPRISE.bounty.worth);
-    const slow = start('bounty');
-    slow.s.left = 1;
-    slow.game.step(0);
-    expect(slow.game.bullets.filter((b) => b.hostile).length).toBeGreaterThanOrEqual(SURPRISE.bounty.bullets);
   });
 });

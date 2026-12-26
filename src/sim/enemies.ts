@@ -1,6 +1,7 @@
 import { GHOST, SCORE } from '../config/balance';
 import { TITAN } from '../config/bosses';
 import { BRAIN, CROWD, ENEMIES, ownerOf, type EnemyId } from '../config/enemies';
+import { SURPRISE } from '../config/surprises';
 import type { Game, Ghost } from './game';
 import { AIM_STEPS, aimAlong, aimOff, clamp, cosAim, dist2, sinAim, touching, turnAim } from './math';
 
@@ -75,16 +76,25 @@ export function announceNew(game: Game): void {
   }
 }
 
-function plan(game: Game): Arrival | null {
+/** Fills up the crowd at once, and then some. */
+export function summon(game: Game, more: number): void {
+  for (let i = 0; i < 12; i++) {
+    const a = plan(game, more);
+    if (!a) return;
+    game.arrivals.push(a);
+  }
+}
+
+function plan(game: Game, more = 0): Arrival | null {
   const { crowd } = game;
   if (!crowd) return null;
   const here: EnemyId[] = [
     ...game.ghosts.filter((g) => g.alive && isNpc(g) && !g.npc.small).map((g) => g.npc!.kind),
     ...game.arrivals.map((a) => a.kind),
   ];
-  if (here.length >= crowd.size) return null;
+  if (here.length >= crowd.size + more) return null;
   const open = (Object.keys(crowd.kinds) as EnemyId[]).filter(
-    (id) => id !== 'mine' && here.filter((k) => k === id).length < crowd.kinds[id]!,
+    (id) => id !== 'mine' && here.filter((k) => k === id).length < crowd.kinds[id]! + more,
   );
   if (open.length === 0) return null;
   const kind = open[Math.floor(game.rng.next() * open.length)]!;
@@ -135,7 +145,8 @@ export function stepEnemies(game: Game): void {
   for (const g of npcs) {
     const { x, y } = g;
     g.npc.left -= rate;
-    BRAINS[g.npc.kind](game, g);
+    if (rages(game, g)) rage(game, g);
+    else BRAINS[g.npc.kind](game, g);
     g.x += g.pushX * rate;
     g.y += g.pushY * rate;
     g.pushX *= 1 - 0.12 * rate;
@@ -170,6 +181,19 @@ function wayTo(game: Game, g: Ghost): { x: number; y: number } {
 function chase(game: Game, g: Flown, turn: number, speed = g.npc.speed): void {
   g.aim = turnAim(g.aim, towards(g, wayTo(game, g)), Math.ceil(turn * game.rate));
   go(g, g.aim, speed * game.rate);
+}
+
+/** One that is carrying something gets away with it, and one that reels cannot. */
+const rages = (game: Game, g: Flown): boolean =>
+  !!game.surprises?.raging && g.npc.kind !== 'hunter' && g.npc.phase !== 'stunned' && !g.npc.carrying;
+
+/** Whatever it usually does, it now comes straight at you. */
+function rage(game: Game, g: Flown): void {
+  const { speed, faster, turn } = SURPRISE.rage;
+  g.npc.phase = 'roam';
+  // No volley from everyone the moment it is over.
+  g.npc.left = Math.max(g.npc.left, 30);
+  chase(game, g, turn, Math.max(g.npc.speed * faster, speed * game.difficulty.enemyPace));
 }
 
 /** A slow shot straight ahead, or a fan of them from the tougher ones. */
@@ -252,6 +276,7 @@ const BRAINS: Record<EnemyId, (game: Game, g: Flown) => void> = {
     let goal: { x: number; y: number } | null = loot;
     for (const c of game.cores) {
       if (loot) break;
+      if (c.fake !== undefined) continue;
       if (!goal || dist2(g.x, g.y, c.x, c.y) < dist2(g.x, g.y, goal.x, goal.y)) goal = c;
     }
     if (!goal) return chase(game, g, BRAIN.chaser.turn, npc.speed / 2);

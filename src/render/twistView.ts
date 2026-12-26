@@ -1,4 +1,4 @@
-import { Container, Graphics, Sprite, Texture } from 'pixi.js';
+import { Container, Graphics } from 'pixi.js';
 import { ARENA } from '../config/balance';
 import { BRAIN } from '../config/enemies';
 import { TWIST } from '../config/twists';
@@ -6,6 +6,7 @@ import type { Game, Ghost } from '../sim/game';
 import { BlackHole, Blackout, Lasers, Lava, Shrink, gapAim } from '../sim/twistsArena';
 import { Rewind, Swap } from '../sim/twistsGhosts';
 import { HotCore, OneBullet } from '../sim/twistsRules';
+import { Darkness } from './darkness';
 import { ENEMY_LOOKS, ghostColor } from './looks';
 
 type Spot = { x: number; y: number };
@@ -15,8 +16,6 @@ const LAVA = 0xff6a1f;
 export const TWIN_COLOR = 0xff8df2;
 
 const radians = (aim: number): number => (aim / 1024) * Math.PI * 2;
-/** The darkness is soft anyway, so it is drawn small and stretched. */
-const DARK_SCALE = 4;
 
 /** Where a shield cracks, one after the other: from -1 to 1 along it, and how far each crack leans. */
 const CRACKS = [[0.12, 0.07], [-0.45, 0.06], [0.6, -0.08], [-0.15, -0.07], [0.35, 0.05], [-0.75, 0.07], [0.85, 0.05]] as const;
@@ -28,20 +27,14 @@ export class TwistView {
   readonly floor = new Graphics();
   /** On top of everything, the darkness included. */
   readonly over = new Graphics();
-  readonly dark: Sprite;
-  private readonly shade: CanvasRenderingContext2D;
+  private readonly dark: Darkness;
 
   /** How worn each shield was when it was last hit, and when that was. */
   private readonly worn = new WeakMap<Ghost, { worn: number; at: number }>();
 
   constructor(floor: Container, dark: Container, over: Container) {
-    const canvas = document.createElement('canvas');
-    canvas.width = ARENA.w / DARK_SCALE;
-    canvas.height = ARENA.h / DARK_SCALE;
-    this.shade = canvas.getContext('2d')!;
-    this.dark = new Sprite({ texture: Texture.from(canvas), scale: DARK_SCALE, visible: false });
+    this.dark = new Darkness(dark);
     floor.addChild(this.floor);
-    dark.addChild(this.dark);
     over.addChild(this.over);
   }
 
@@ -50,7 +43,7 @@ export class TwistView {
     const { floor, over } = this;
     floor.clear();
     over.clear();
-    this.dark.visible = false;
+    this.dark.hide();
     for (const t of game.twists) {
       if (t instanceof Lava) this.lava(t, time);
       else if (t instanceof BlackHole) this.hole(t, time);
@@ -239,26 +232,7 @@ export class TwistView {
   }
 
   private darkness(game: Game, t: Blackout, at: { x: number; y: number }[]): void {
-    const c = this.shade;
-    const { width, height } = c.canvas;
-    c.globalCompositeOperation = 'source-over';
-    c.clearRect(0, 0, width, height);
-    c.fillStyle = 'rgb(2 3 8 / 0.985)';
-    c.fillRect(0, 0, width, height);
-    c.globalCompositeOperation = 'destination-out';
-    const light = (x: number, y: number, radius: number, strength: number) => {
-      const [cx, cy, r] = [x / DARK_SCALE, y / DARK_SCALE, radius / DARK_SCALE];
-      const g = c.createRadialGradient(cx, cy, r * 0.55, cx, cy, r);
-      g.addColorStop(0, `rgb(0 0 0 / ${strength})`);
-      g.addColorStop(1, 'rgb(0 0 0 / 0)');
-      c.fillStyle = g;
-      c.beginPath();
-      c.arc(cx, cy, r, 0, Math.PI * 2);
-      c.fill();
-    };
-    for (const o of at) light(o.x, o.y, t.light * 1.08, 1);
-    this.dark.texture.source.update();
-    this.dark.visible = true;
+    this.dark.draw(at, t.light * 1.08);
 
     for (const g of t.glows) {
       // A fake looks exactly like the real thing.
