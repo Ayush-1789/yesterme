@@ -42,6 +42,16 @@ export const TITANS: Readonly<Record<TitanId, TitanInfo>> = {
 export const TITAN_IDS = Object.keys(TITANS) as TitanId[];
 export const isTitan = (id: unknown): id is TitanId => TITAN_IDS.some((known) => known === id);
 
+/** Boss Rush: all of them in a row, against the clock. */
+export const RUSH = {
+  /** You start without any upgrades, so they start out weaker too. */
+  hp: (nth: number) => 70 + 55 * nth,
+  /** Hearts you get back for each: there is no other round to recover in. */
+  heals: 2,
+  /** Beat one faster than this, and every tick you save is worth this many points. */
+  par: sec(75), perTick: 1,
+} as const;
+
 /** Every number of every one of them. Distances are pixels, times are ticks, aim is in steps. */
 export const TITAN = {
   /** Before difficulty has its say. */

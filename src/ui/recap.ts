@@ -3,7 +3,8 @@ import { GHOST, ROUND, TICK_RATE } from '../config/balance';
 import { isDoubleRound } from '../config/twists';
 import type { Game } from '../sim/game';
 import { enemyChips, titanChip } from './modeCards';
-import { make, plural, points, svg } from './dom';
+import type { IconId } from '../render/icons';
+import { clockText, icon, make, plural, points } from './dom';
 
 export const hearts = (left: number, most: number): HTMLElement => {
   const kept = Math.max(0, left);
@@ -63,7 +64,8 @@ function stretchRecap(g: Game): HTMLElement {
   const crowd = g.crowdOf(next);
   const titan = g.titanOf(next);
   return make('div', 'tiles',
-    tile('gold', 'Cores so far', points(g.depth), g.boss ? 'Boss beaten' : `Upgrade ${g.round} earned`),
+    g.mode.id === 'rush' ? tile('you', 'Clock', clockText(g.clock), `Boss ${g.round} of ${g.mode.final} beaten`)
+      : tile('gold', 'Cores so far', points(g.depth), g.boss ? 'Boss beaten' : `Upgrade ${g.round} earned`),
     tile('hurt', 'Hearts', hearts(g.player.hearts, g.maxHearts), g.player.hearts === 1 ? 'Last one!' : `${g.player.hearts} left`),
     tile('gold', 'Score', points(g.score), `×${nextPay(g)} from here on`),
     crowd ? tile('you', 'Next', enemyChips(crowd.kinds), newArena(g) || `${g.quotaOf(next)} cores to the next upgrade`)
@@ -74,12 +76,11 @@ function stretchRecap(g: Game): HTMLElement {
 
 /** The whole game in three pictures, for the title screen. */
 export function howItWorks(): HTMLElement {
-  const step = (tone: string, d: string, title: string, text: string) =>
-    make('li', tone, svg('0 0 24 24', d), make('div', '', make('strong', '', title), text));
-  const ship = 'M21 12 5 4l4 8-4 8Z';
+  const step = (tone: string, id: IconId, title: string, text: string) =>
+    make('li', tone, icon(id), make('div', '', make('strong', '', title), text));
   return make('ol', 'steps',
-    step('gold', 'M12 3 21 12 12 21 3 12ZM12 9l3 3-3 3-3-3Z', 'Smash cores', `Meet the quota in ${ROUND.ticks / TICK_RATE} seconds to earn an upgrade.`),
-    step('ghosts', ship, 'Meet yourself', `Each round returns as a ghost. Killing it counts as ${GHOST.coreValue} cores.`),
-    step('you', 'M12 4v11M7 10l5 5 5-5M4 20h16', 'Bank or risk', 'Leave with your score, or play on for more.'),
+    step('gold', 'cut-diamond', 'Smash cores', `Meet the quota in ${ROUND.ticks / TICK_RATE} seconds to earn an upgrade.`),
+    step('ghosts', 'two-shadows', 'Meet yourself', `Each round returns as a ghost. Killing it counts as ${GHOST.coreValue} cores.`),
+    step('you', 'piggy-bank', 'Bank or risk', 'Leave with your score, or play on for more.'),
   );
 }

@@ -88,11 +88,15 @@ export interface Backup {
   bests: Record<string, unknown>;
   streak: Streak;
   rivals: Rivals;
+  /** Fastest Boss Rush on each difficulty, in ticks. */
+  times: Record<string, unknown>;
 }
 
 /** Everything in one line of plain letters, to keep somewhere safe. */
-export function backupCode(wallet: Wallet, bests: Record<string, number>, streak?: Streak, rivals?: Rivals): string {
-  const body = btoa(JSON.stringify({ wallet, bests, streak, rivals })).replace(/=+$/, '');
+export function backupCode(
+  wallet: Wallet, bests: Record<string, number>, streak?: Streak, rivals?: Rivals, times?: Record<string, number>,
+): string {
+  const body = btoa(JSON.stringify({ wallet, bests, streak, rivals, times })).replace(/=+$/, '');
   return `${PREFIX}${body}-${checksum(body)}`;
 }
 
@@ -104,12 +108,13 @@ export function readBackup(code: string): Backup | null {
   const body = clean.slice(PREFIX.length, cut);
   if (checksum(body) !== clean.slice(cut + 1)) return null;
   try {
-    const { wallet, bests, streak, rivals } = JSON.parse(atob(body)) as Record<string, unknown>;
+    const { wallet, bests, streak, rivals, times } = JSON.parse(atob(body)) as Record<string, unknown>;
     return {
       wallet: parseWallet(wallet),
       bests: (bests && typeof bests === 'object' ? bests : {}) as Record<string, unknown>,
       streak: parseStreak(streak),
       rivals: parseRivals(rivals),
+      times: (times && typeof times === 'object' ? times : {}) as Record<string, unknown>,
     };
   } catch {
     return null;

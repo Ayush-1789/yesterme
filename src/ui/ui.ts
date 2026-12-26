@@ -2,7 +2,7 @@ import type { ArenaId } from '../config/arenas';
 import { ARENA, TICK_RATE, ULTIMATE } from '../config/balance';
 import type { Difficulty, DifficultyId } from '../config/difficulty';
 import {
-  comboHints, combosOf, levelOf, originEffect, upgradeOf, type Combo, type Picks, type UpgradeId,
+  comboHints, combosOf, levelOf, originEffect, upgradeOf, type Combo, type ComboId, type Picks, type UpgradeId,
   type UpgradeKind,
 } from '../config/upgrades';
 import { ULTIMATES } from '../config/ships';
@@ -10,45 +10,38 @@ import type { TwistId } from '../config/twists';
 import type { Track } from '../replay/track';
 import type { Game } from '../sim/game';
 import { arenaChip, twistChip } from './modeCards';
-import { el, make, points, svg } from './dom';
+import { clockText, el, icon, make, points, svg } from './dom';
+import type { IconId } from '../render/icons';
 
-const DANGER: Record<DifficultyId, { ships: number; color: string; pitch: string }> = {
-  easy: { ships: 1, color: '#8fe0a4', pitch: 'Slower bullets, smaller quotas and more time for bosses.' },
-  medium: { ships: 2, color: '#ffd166', pitch: 'The game as it was meant to be.' },
-  hard: { ships: 3, color: '#ff6b78', pitch: 'Faster bullets, bigger quotas and less time for bosses.' },
+const DANGER: Record<DifficultyId, { icon: IconId; color: string; pitch: string }> = {
+  easy: { icon: 'feather', color: '#8fe0a4', pitch: 'Slower bullets, smaller quotas and more time for bosses.' },
+  medium: { icon: 'crossed-swords', color: '#ffd166', pitch: 'The game as it was meant to be.' },
+  hard: { icon: 'skull-crossed-bones', color: '#ff6b78', pitch: 'Faster bullets, bigger quotas and less time for bosses.' },
 };
 
-export function difficultyCard(d: Difficulty, best: number, action: () => void): Card {
-  const { ships, color, pitch } = DANGER[d.id];
-  const path = Array.from({ length: ships }, (_, i) => `M${21 + i * 22} 12 ${5 + i * 22} 4l4 8-4 8Z`).join('');
-  const picture = svg(`0 0 ${ships * 22 + 2} 24`, path, 'ships');
+/** best: what you have reached so far, in words. */
+export function difficultyCard(d: Difficulty, best: string, action: () => void): Card {
+  const { icon: id, color, pitch } = DANGER[d.id];
   return {
-    picture, name: d.name, color, keyed: true, action,
+    picture: icon(id), name: d.name, color, keyed: true, action,
     help: make('span', '', pitch,
       make('span', 'card-fact', `Score ×${d.scoreScale}`),
-      make('span', 'card-fact', best ? `Your best: ${points(best)}` : 'Not played yet')),
+      make('span', 'card-fact', best)),
   };
 }
 
 /** Matches the fade-in of .guarded in style.css. */
 const GUARD_MS = 800;
 
-/** 24 by 24 line icons, one per upgrade. */
-const ICONS: Record<UpgradeId, string> = {
-  ricochet: 'M3 5 12 19 21 5M21 5h-5M21 5v5',
-  split: 'M4 12h16M4 12 19 5M4 12l15 7',
-  blast: 'M12 2v5M12 17v5M2 12h5M17 12h5M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3',
-  piercer: 'M2 12h19M17 8l4 4-4 4M8 6v12M13 6v12',
-  bulletTime: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 3',
-  mines: 'M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10M12 3v4M12 17v4M3 12h4M17 12h4',
-  orbital: 'M12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4M20 12a8 8 0 1 1-4-6.9M16 2v4h4',
-  longshot: 'M2 12h20M18 8l4 4-4 4M2 8v8M7 10v4M12 10v4',
-  rapid: 'M3 6l6 6-6 6M9 6l6 6-6 6M15 6l6 6-6 6',
-  seeker: 'M3 20C3 11 9 7 16 7M12 3l4 4-4 4M20 5v4M18 7h4',
-  tail: 'M12 12h10M18 8l4 4-4 4M12 12H2M6 8l-4 4 4 4',
-  shield: 'M12 3 20 6v6c0 5-4 8-8 9-4-1-8-4-8-9V6Z',
-  heavy: 'M13 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12M2 8h3M1 12h4M2 16h3',
-  glass: 'M12 3 21 12 12 21 3 12ZM12 3 9 11l4 3-1 7',
+const ICONS: Record<UpgradeId, IconId> = {
+  ricochet: 'bouncing-sword', split: 'striking-arrows', blast: 'fire-dash', piercer: 'supersonic-arrow',
+  bulletTime: 'stopwatch', mines: 'land-mine', orbital: 'orbital', glass: 'cracked-glass', longshot: 'spyglass',
+  rapid: 'minigun', seeker: 'missile-swarm', tail: 'scorpion-tail', shield: 'checked-shield', heavy: 'cannon',
+};
+
+const COMBO_ICONS: Record<ComboId, IconId> = {
+  pinball: 'pinball-flipper', lastStand: 'broken-shield', chain: 'mine-explosion', railgun: 'laser-blast',
+  storm: 'spiky-explosion', boomerang: 'boomerang', buzzsaw: 'circular-saw', timeBomb: 'time-bomb',
 };
 
 const KIND_NAMES = { weapon: 'Weapon', dash: 'Dash', defence: 'Defence' } as const;
@@ -61,14 +54,14 @@ const upgradeChip = (picks: Picks, id: UpgradeId): HTMLElement => {
   const level = levelOf(picks, id);
   const origin = id === picks[0];
   const chip = make('span', `chip ${u.kind}${origin ? ' origin' : ''}`,
-    svg('0 0 24 24', ICONS[id]), make('span', 'chip-name', u.name),
+    icon(ICONS[id]), make('span', 'chip-name', u.name),
     ...(level > 1 ? [make('span', 'chip-level', LEVELS[level]!)] : []));
   chip.title = `${u.name}, level ${level}${origin ? ', your Origin' : ''}`;
   return chip;
 };
 
 const comboChip = (c: Combo): HTMLElement => {
-  const chip = make('span', 'chip combo', '★', make('span', 'chip-name', c.name));
+  const chip = make('span', 'chip combo', icon(COMBO_ICONS[c.id]), make('span', 'chip-name', c.name));
   chip.title = `${c.name}: ${c.help}`;
   return chip;
 };
@@ -80,7 +73,7 @@ const chipsFor = (picks: Picks): HTMLElement[] => [...new Set(picks)].map((id) =
 export const upgradeChips = (picks: Picks, rules: HTMLElement[] = []): HTMLElement =>
   make('div', 'loadout', ...rules,
     make('div', 'chips', ...chipsFor(picks)),
-    ...combosOf(picks).map((c) => make('div', 'combo-line', make('strong', '', `★ ${c.name}`), ` ${c.help} ${c.ghost}`)));
+    ...combosOf(picks).map((c) => make('div', 'combo-line', icon(COMBO_ICONS[c.id]), make('strong', '', c.name), ` ${c.help} ${c.ghost}`)));
 
 /** A big choice with a picture. */
 export interface Card {
@@ -107,7 +100,8 @@ const names = (ids: readonly UpgradeId[]): string => ids.map((id) => upgradeOf(i
 /** What gets stronger or weaker, and which combos this completes or brings within one pick. */
 function pickNotes(picks: Picks, id: UpgradeId, useless: readonly UpgradeId[]): HTMLElement[] {
   const notes: HTMLElement[] = [];
-  const note = (tone: string, text: string) => notes.push(make('span', `note ${tone}`, text));
+  const note = (tone: string, text: string, picture?: IconId) =>
+    notes.push(make('span', `note ${tone}`, ...(picture ? [icon(picture), ' '] : []), text));
   if (picks.length === 0) {
     const { stronger, weaker, reshapes = {} } = upgradeOf(id).origin;
     note('up', `▲ Boosts ${names(stronger)}`);
@@ -122,25 +116,25 @@ function pickNotes(picks: Picks, id: UpgradeId, useless: readonly UpgradeId[]): 
     if (reshaped) note('up', `▲ With your Origin it ${reshaped}`);
   }
   const { unlocks, near } = comboHints(picks, id);
-  for (const c of unlocks) note('unlocks', `★ ${c.name}: ${c.help}`);
+  for (const c of unlocks) note('unlocks', `${c.name}: ${c.help}`, COMBO_ICONS[c.id]);
   // The rarer the combo, the more a hint is worth. More than two would not fit.
   const hints = near.filter((n) => !useless.includes(n.missing)).sort((a, b) => b.combo.needs.length - a.combo.needs.length);
   for (const { combo, missing } of hints.slice(0, unlocks.length ? 1 : 2)) {
-    note('near', `☆ Add ${names([missing])} for ${combo.name}`);
+    note('near', `Add ${names([missing])} for ${combo.name}`, COMBO_ICONS[combo.id]);
   }
   return notes;
 }
 
-/** useless: upgrades that cannot turn up in this run. */
-export function upgradeCard(id: UpgradeId, picks: Picks, useless: readonly UpgradeId[], action: () => void): Card {
+/** useless: upgrades that cannot turn up in this run. ghosts: whether this run has any. */
+export function upgradeCard(id: UpgradeId, picks: Picks, useless: readonly UpgradeId[], ghosts: boolean, action: () => void): Card {
   const u = upgradeOf(id);
   const level = levelOf(picks, id) + 1;
   const { unlocks } = comboHints(picks, id);
   const combos = unlocks.length ? `They get ${unlocks.map((c) => c.name).join(' and ')} too.` : null;
   const ghost = [u.ghost[level - 1], combos].filter(Boolean);
   return {
-    picture: svg('0 0 24 24', ICONS[id]), name: u.name, help: u.help[level - 1]!, kind: u.kind, level,
-    notes: pickNotes(picks, id, useless), ghost: ghost.join(' ') || null, keyed: true, action,
+    picture: icon(ICONS[id]), name: u.name, help: u.help[level - 1]!, kind: u.kind, level,
+    notes: pickNotes(picks, id, useless), ...(ghosts && { ghost: ghost.join(' ') || null }), keyed: true, action,
   };
 }
 
@@ -367,11 +361,12 @@ export class Ui {
     if (this.set('hearts-left', '♥'.repeat(hearts))) el('hud-hearts').ariaLabel = `${hearts} hearts`;
     this.set('hearts-lost', '♥'.repeat(Math.max(0, game.maxHearts - hearts)));
     const { timed } = game.mode;
-    this.set('hud-round', !timed ? (game.boss ? 'Boss fight' : 'Cores smashed')
+    this.set('hud-round', game.mode.id === 'rush' ? `Boss ${game.round} of ${game.mode.final}`
+      : !timed ? (game.boss ? 'Boss fight' : 'Cores smashed')
       : game.boss ? `Round ${game.round}: boss` : `Round ${game.round}`);
     el('frame').classList.toggle('boss', !!game.boss);
     // Endless counts up what you have done, not down what is left.
-    this.set('hud-time', timed ? String(seconds) : game.boss ? '' : points(game.depth));
+    this.set('hud-time', timed ? String(seconds) : game.mode.id === 'rush' ? clockText(game.clock, false) : game.boss ? '' : points(game.depth));
     this.set('hud-streak', game.streak >= 2
       ? `Streak ${game.streak}${game.streakBonus ? `: +${Math.round(game.streakBonus * 100)}% points` : ''}` : '');
     this.set('hud-points', points(game.score));

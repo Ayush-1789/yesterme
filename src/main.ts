@@ -29,10 +29,11 @@ import { bindFireKey } from './ui/keybind';
 import { LessonView } from './ui/lesson';
 import {
   hasPlayed, loadArena, loadBest, loadDaily, loadDifficulty, loadFireKey, loadKindBest, loadMet, loadMode,
-  loadModeBest, loadRivals, loadStreak, loadTaught, loadTwist, loadWallet, saveBest, saveDaily, saveDifficulty,
-  saveFireKey, saveMet, saveMode, saveRivals, saveStreak, saveTaught, saveTwist, saveWallet, type RunKind,
+  loadModeBest, loadRivals, loadStreak, loadTaught, loadTime, loadTwist, loadWallet, saveBest, saveDaily, saveDifficulty,
+  saveFireKey, saveMet, saveMode, saveRivals, saveStreak, saveTaught, saveTime, saveTwist, saveWallet, type RunKind,
 } from './ui/storage';
-import { copyText, make, plural, points } from './ui/dom';
+import { clockText, copyText, make, plural, points } from './ui/dom';
+import { FullscreenTip } from './ui/fullscreen';
 import { bindInstall } from './ui/install';
 import { loadoutPicker, type Packed } from './ui/loadout';
 import { meetCards, meetTitle, threatsOf } from './ui/meet';
@@ -90,7 +91,13 @@ async function start(): Promise<void> {
   bindArrange(touch);
   const settings = new SettingsMenu();
   bindShake(renderer);
-  bindFullscreen(() => pause());
+  const fullscreenTip = new FullscreenTip();
+  bindFullscreen(() => {
+    const playing = mode === 'playing' || mode === 'countdown';
+    pause();
+    // Swiped out of it by accident, most likely.
+    if (playing) fullscreenTip.offer(true);
+  });
 
   const savedKey = loadFireKey();
   let fireKeyName = savedKey?.label ?? null;
@@ -165,11 +172,11 @@ async function start(): Promise<void> {
     }
     setMode('menu');
     renderer.reset(g);
-    const endless = !g.mode.timed && g.round === 1;
+    const endless = g.mode.id === 'endless' && g.round === 1;
     ui.show({
       title: endless ? 'Endless' : meetTitle(fresh),
       body: endless ? `There are no rounds and no clock. Every ${g.quota} cores or so bring an upgrade, and a kill counts as 3. Take too long and the enemies get tougher. You start against:` : '',
-      content: meetCards(fresh),
+      content: meetCards(fresh, g.model.id),
       buttons: [
         { label: g.round === 1 ? 'Start' : 'Fight', action: beginCountdown },
         ...(g.round === 1 ? [{ label: 'Menu', quiet: true, action: showTitle }] : []),
@@ -272,6 +279,9 @@ async function start(): Promise<void> {
     newRun(randomRun(setup.difficulty, setup.mode, { twist: setup.twist, arena: setup.arena, booster: unused ? setup.booster : null }));
   };
 
+  const bestScore = (score: number) => (score ? `Your best: ${points(score)}` : 'Not played yet');
+  const bestTime = (ticks: number) => (ticks && Number.isFinite(ticks) ? `Your fastest: ${clockText(ticks)}` : 'Not beaten yet');
+
   const chooseMode = () => {
     setMode('menu');
     game = null;
@@ -279,7 +289,7 @@ async function start(): Promise<void> {
     ui.show({
       title: 'Choose a mode',
       body: '',
-      cards: MODE_IDS.map((id) => modeCard(MODES[id], loadModeBest(id), () => {
+      cards: MODE_IDS.map((id) => modeCard(MODES[id], id === 'rush' ? bestTime(Math.min(...DIFFICULTY_IDS.map((d) => loadTime(d) || Infinity))) : bestScore(loadModeBest(id)), () => {
         saveMode(id);
         if (id === 'obsession') chooseObsession();
         else chooseDifficulty(id);
@@ -315,7 +325,7 @@ async function start(): Promise<void> {
     // Each arena has its own best scores.
     const cards = () => DIFFICULTY_IDS.map((id) => {
       const arena = packed.arena ?? null;
-      return difficultyCard(DIFFICULTIES[id], loadBest(id, gameMode, twist ?? arena), () => {
+      return difficultyCard(DIFFICULTIES[id], gameMode === 'rush' ? bestTime(loadTime(id)) : bestScore(loadBest(id, gameMode, twist ?? arena)), () => {
         saveDifficulty(id);
         newRun(randomRun(id, gameMode, { twist, arena, booster: charge(packed.booster) }));
       });
@@ -432,7 +442,7 @@ async function start(): Promise<void> {
     if (!practice) saveWallet(findCombos(loadWallet(), combosOf(g.player.upgrades).map((c) => c.id)));
     openRound(g);
     if (g.status === 'choosing') return;
-    if (unlocked.length) renderer.announce(`★ ${unlocked.map((c) => c.name).join(' and ')} unlocked!`, 3);
+    if (unlocked.length) renderer.announce(`${unlocked.map((c) => c.name).join(' and ')} unlocked!`, 3);
     else if (g.laws.swaps && g.mode.id === 'classic') renderer.announce('Break a ghost and you take its place', 4);
   };
 
@@ -523,7 +533,7 @@ async function start(): Promise<void> {
           ? 'Pick your Origin, the upgrade that shapes all the others, or bank your score'
           : `Pick an upgrade to play ${timed ? `round ${next}` : 'on'}, or bank your score` : '',
       note: `If you die, you keep only ${kept} of your ${points(g.score)}.`,
-      cards: g.offers.map((id) => upgradeCard(id, g.player.upgrades, useless, () => riskIt(g, id, erase))),
+      cards: g.offers.map((id) => upgradeCard(id, g.player.upgrades, useless, g.mode.id !== 'rush', () => riskIt(g, id, erase))),
       buttons: [...(g.offers.length ? [] : [risk]), ...extraButtons(g, () => roundOver(g, erase, true)), bankButton(g)],
       ...(g.offers.length ? { focusCard: 0 } : {}),
       afterPlay: !redraw,
@@ -540,9 +550,12 @@ async function start(): Promise<void> {
     // A day's special rule makes scores that no other run can be measured against.
     const best = g.special ? null : loadBest(difficulty, g.mode.id, kind);
     if (best !== null && g.finalScore > best && !practice) saveBest(difficulty, g.mode.id, kind, g.finalScore);
+    const rush = g.mode.id === 'rush';
+    const fastest = rush ? loadTime(difficulty) : 0;
+    if (rush && g.won && !practice) saveTime(difficulty, g.clock);
     const earned = practice ? 0 : creditsFor(g.finalScore);
     const { wallet, won: prizes } = reward(earn(loadWallet(), earned), practice ? {} : {
-      hardWin: g.won && difficulty === 'hard',
+      hardWin: g.won && !rush && difficulty === 'hard',
       allCombos: loadWallet().combos.length === COMBOS.length,
     });
     const dead = g.status === 'dead';
@@ -573,15 +586,18 @@ async function start(): Promise<void> {
     const gotAway = !dead && !g.won && g.round === g.mode.final;
     const showEnd = (afterPlay: boolean) => ui.show({
       tone: dead ? 'bad' : wonNow ? 'good' : 'gold',
-      title: dead ? causeOfDeath(g) : wonNow ? 'You outlived yourself' : gotAway ? 'The boss got away' : 'Score banked',
+      title: dead ? causeOfDeath(g) : wonNow ? (rush ? 'Every boss beaten' : 'You outlived yourself') : gotAway ? 'The boss got away' : 'Score banked',
       body: (dead
-        ? g.mode.timed ? `You fell in round ${g.round}.` : `You smashed ${plural(g.depth, 'core')} before you fell.`
+        ? rush ? `Boss ${g.round} of ${g.mode.final} got you after ${clockText(g.clock)}.`
+          : g.mode.timed ? `You fell in round ${g.round}.` : `You smashed ${plural(g.depth, 'core')} before you fell.`
+        : wonNow && rush ? `All ${g.mode.final} bosses in ${clockText(g.clock)}.`
+        : rush ? `You walked away after ${g.stats.bosses} of ${g.mode.final} bosses.`
         : wonNow ? 'You beat the final boss and walked away a winner.'
         : gotAway ? `You lived through all ${g.round} rounds and keep your score, but it doesn’t count as a win.`
         : g.mode.timed ? `You walked away after round ${g.round}.` : `You walked away after ${plural(g.depth, 'core')}.`)
         + (prizes.length ? `\nNew in your shop: ${prizes.map((id) => lookOf(id).name).join(' and ')}, for free.` : ''),
       content: summary({
-        game: g, best, practice, daily, rival, target: practice ? null : setup.target,
+        game: g, best, fastest, practice, daily, rival, target: practice ? null : setup.target,
         credits: { earned, total: wallet.credits },
         ghostColor: (round) => `#${ghostColor(round).toString(16).padStart(6, '0')}`,
       }),
@@ -717,6 +733,7 @@ async function start(): Promise<void> {
   });
   document.addEventListener('visibilitychange', () => document.hidden && pause());
   addEventListener('keydown', (e) => {
+    if (fullscreenTip.isOpen) return;
     if (settings.isOpen) {
       if (e.code === 'Escape' && !e.repeat && !touch.arranging) settings.close();
       return;
@@ -856,6 +873,7 @@ async function start(): Promise<void> {
     });
   };
   showTitle();
+  fullscreenTip.offer();
 
   if (import.meta.env.DEV) Object.assign(window, { debugGame: () => game });
 }

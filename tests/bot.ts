@@ -97,6 +97,9 @@ export function botCommand(game: Game): number {
   /** How close it wants to be. */
   const ideal = loose ? 0 : dashes ? 95 : 210;
   const target = targets.reduce((a, b) => (dist(b) < dist(a) ? b : a), targets[0] ?? { x: 640, y: 360 });
+  // Worth a detour, but not a trip across the arena.
+  const { lying } = game.drops;
+  const goal = !loose && lying && dist(lying) < 380 ? { x: lying.x, y: lying.y, ideal: 0 } : { x: target.x, y: target.y, ideal };
 
   const danger = (x: number, y: number, t: number): number => {
     let cost = 0;
@@ -152,7 +155,7 @@ export function botCommand(game: Game): number {
       const y = Math.min(ARENA.h - 14, Math.max(14, p.y + move[1] * PLAYER.speed * game.model.speed * t));
       cost += danger(x, y, t) * (30 / (t + 8));
       if (game.twin) cost += danger(ARENA.w - x, y, t) * (30 / (t + 8));
-      if (t === 25) cost += Math.abs(Math.hypot(target.x - x, target.y - y) - ideal) / (loose ? 25 : 90);
+      if (t === 25) cost += Math.abs(Math.hypot(goal.x - x, goal.y - y) - goal.ideal) / (loose ? 25 : 90);
     }
     if (cost < bestCost) {
       bestCost = cost;
