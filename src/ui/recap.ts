@@ -1,5 +1,5 @@
 import { ARENAS } from '../config/arenas';
-import { GHOST, ROUND, TICK_RATE } from '../config/balance';
+import { GHOST } from '../config/balance';
 import { isDoubleRound } from '../config/twists';
 import type { Game } from '../sim/game';
 import { enemyChips, titanChip } from './modeCards';
@@ -79,7 +79,7 @@ export function howItWorks(): HTMLElement {
   const step = (tone: string, id: IconId, title: string, text: string) =>
     make('li', tone, icon(id), make('div', '', make('strong', '', title), text));
   return make('ol', 'steps',
-    step('gold', 'cut-diamond', 'Smash cores', `Meet the quota in ${ROUND.ticks / TICK_RATE} seconds to earn an upgrade.`),
+    step('gold', 'cut-diamond', 'Smash cores', 'Meet the quota before time runs out to earn an upgrade.'),
     step('ghosts', 'two-shadows', 'Meet yourself', `Each round returns as a ghost. Killing it counts as ${GHOST.coreValue} cores.`),
     step('you', 'piggy-bank', 'Bank or risk', 'Leave with your score, or play on for more.'),
   );

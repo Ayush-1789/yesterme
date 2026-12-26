@@ -49,7 +49,7 @@ export function aimAssist(game: Game, aim: number): number {
   // In the dark it knows no more than you do.
   const targets: Target[] = [
     ...game.ghosts.filter((g) => game.canHurt(g) && !blocksFront(g, aimOf(g.x - p.x, g.y - p.y))),
-    ...game.cores.filter((c) => c.team !== 1).map(({ x, y }) => ({ x, y, vx: 0, vy: 0 })),
+    ...game.cores.filter((c) => c.team !== 1 && c.fake === undefined).map(({ x, y }) => ({ x, y, vx: 0, vy: 0 })),
   ].filter((t) => game.sees(t.x, t.y));
   // A beam is there at once.
   const instant = build.weapon === 'beam' && !game.hands.holding;

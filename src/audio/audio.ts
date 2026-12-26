@@ -199,6 +199,13 @@ export class Audio {
         case 'bounty':
           [76, 81, 88].forEach((m, i) => this.blip(m, 0.22, 0.13, 'triangle', i * 0.06));
           break;
+        case 'flip':
+          synth.note(out, { at, midi: 40, slideTo: 64, length: 0.5, gain: 0.2, wave: 'sine' });
+          break;
+        case 'lightning':
+          synth.hiss(out, { at, length: 0.12, gain: 0.35, type: 'bandpass', freq: 5000, sweepTo: 1500 });
+          synth.hiss(out, { at: at + 0.12, length: 1, gain: 0.4, type: 'lowpass', freq: 420, sweepTo: 60 });
+          break;
         case 'coreBurst':
           synth.note(out, { at, midi: 72, slideTo: 40, length: 0.2, gain: 0.18, wave: 'triangle' });
           break;

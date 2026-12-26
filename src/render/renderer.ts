@@ -138,7 +138,7 @@ export class Renderer {
       Container, Container, Container, Container, Container, Container, Container, Container, Container,
     ];
     this.place = new ArenaView(floor, over);
-    this.surprises = new SurpriseView(floor, over);
+    this.surprises = new SurpriseView(floor, dark, over);
     this.twists = new TwistView(floor, dark, over);
     this.titans = new TitanView(fx, ships, over);
     fx.addChild(this.warnings);
@@ -400,7 +400,15 @@ export class Renderer {
           this.ring(e.x, e.y, SURPRISES.bounty.color, 2.6);
           break;
         case 'coreBurst':
-          this.burst(e.x, e.y, SURPRISES.rush.color, 14, 6);
+          this.burst(e.x, e.y, SURPRISES[e.fake ? 'fakes' : 'rush'].color, 14, 6);
+          break;
+        case 'flip':
+          this.announce('And back!', 1.4);
+          this.shake = Math.max(this.shake, 8);
+          break;
+        case 'lightning':
+          this.surprises.strike(e.x, e.y);
+          this.shake = Math.max(this.shake, 4);
           break;
         case 'powerOver':
           this.ring(e.x, e.y, COLOR.player, 1.2);
@@ -587,6 +595,7 @@ export class Renderer {
     this.drawPopups(dt);
 
     for (const c of game.cores) {
+      if (c.fake !== undefined) continue;
       const s = (c.team === 1 ? this.pools.orb : this.pools.core).next();
       const grow = Math.min(1, (time - c.bornTick) / 10 + (game.tick === 0 ? 1 : 0.2));
       s.position.set(c.x, c.y);
@@ -612,6 +621,8 @@ export class Renderer {
     if (game.decoy) this.drawDecoy(game, game.decoy, time);
     // There can be fewer ghosts than last time, after erasing one or starting over.
     for (const l of this.labels.slice(game.ghosts.length)) l.visible = false;
+    const stormy = game.surprises?.kind === 'storm';
+    const raging = game.surprises?.kind === 'rage';
     game.ghosts.forEach((g, i) => {
       const label = this.label(i);
       const rival = g.round > 0 && g.round === this.rival && (g.role === 'ghost' || g.role === 'self');
@@ -620,6 +631,8 @@ export class Renderer {
       label.visible = g.alive && name !== '' && seen && this.show === null;
       if (g.role === 'titan') label.visible = false;
       if (!g.alive || g.role === 'titan') return;
+      // In a storm not even their eyes show.
+      if (!seen && stormy) return;
       const { x, y } = place(g);
       if (g.role === 'heart') {
         this.drawHeart(g, x, y, time, game.bossStunned);
@@ -632,6 +645,7 @@ export class Renderer {
       label.position.set(x, y - 36);
       if (g.friend) this.bars.circle(x, y, g.radius + 12).stroke({ width: 3, color: COLOR.player, alpha: 0.95 });
       else if (g.ally > 0) this.drawAlly(g, x, y, time);
+      if (raging && g.ally === 0 && !g.shielded) this.drawRage(x, y, time, SURPRISES.rage.color);
       if (g.npc) {
         this.drawEnemy(g, x, y, time, seen);
         return;
@@ -731,10 +745,11 @@ export class Renderer {
         : b.wild ? COLOR.hurt : b.thrown ? COLOR.core : b.twin ? TWIN_COLOR : COLOR.player;
       // Fade at the end of the range, but keep hostile shots readable.
       s.alpha = Math.max(b.hostile ? 0.6 : 0.2, Math.min(1, (b.ticksLeft * Math.abs(BULLET.speed)) / 60));
+      if (stormy && b.hostile && !game.sees(b.x, b.y)) s.alpha *= 0.3;
     }
 
     this.place.draw(game, time);
-    this.surprises.draw(game, time, place);
+    this.surprises.draw(game, time, ships.length ? ships : [p], place);
     this.titans.draw(game, time, place);
     this.twists.draw(game, time, ships.length ? ships : [p], place);
     pools.forEach((pool) => pool.end());

@@ -111,7 +111,7 @@ export function hashGame(game: Game): number {
     p.x, p.y, p.aim, p.hearts, p.fireCooldown, p.dashTicks, p.dashCooldown, p.invuln, p.guard ? 1 : 0,
     p.guardIn, p.recharges, p.rage, p.bladesOut, p.chained, p.pushX, p.pushY, p.sway, p.shots, p.heat,
     p.stormIn, p.haste, p.wind, ...game.hands.state(), ...game.turned, game.hunted, game.nextArrival, game.arrivals.length, game.twin?.x ?? -1,
-    game.streak, game.ultimateLeft, game.decoy?.x ?? -1, game.decoy?.y ?? -1, game.depth, game.crowd?.size ?? 0, game.clock, ...game.drops.state(),
+    game.streak, game.ultimateLeft, game.decoy?.x ?? -1, game.decoy?.y ?? -1, game.depth, game.crowd?.size ?? 0, game.clock, ...game.coresDue, ...game.drops.state(),
     game.laws.hostilePace, ...Object.values(game.field), ...game.rules.flatMap((t) => t.state()),
   ].forEach(add);
   addText(game.twistOffers.join());
@@ -142,6 +142,6 @@ export function hashGame(game: Game): number {
     [b.kind.length, b.x, b.y, b.owner, b.radius, b.count, b.homes ? 1 : 0, b.age, b.fuse ?? -1].forEach(add);
   }
   for (const b of game.beams) [b.x, b.y, b.aim, b.owner, b.fuse].forEach(add);
-  for (const c of game.cores) [c.x, c.y, c.hp, c.bladeReady, c.team ?? -1, c.extra ? 1 : 0].forEach(add);
+  for (const c of game.cores) [c.x, c.y, c.hp, c.bladeReady, c.team ?? -1, c.extra ? 1 : 0, c.fake ?? -1].forEach(add);
   return h >>> 0;
 }

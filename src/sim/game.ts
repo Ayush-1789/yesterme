@@ -1,5 +1,5 @@
 import {
-  ARENA, BOSS, BULLET, COMBO, CORE, GHOST, NEAR_MISS_MARGIN, PLAYER, PRESSURE, PUSH, ROUND, SCORE, STREAK,
+  ARENA, BOSS, BULLET, COMBO, CORE, GHOST, NEAR_MISS_MARGIN, OPENING, PLAYER, PRESSURE, PUSH, ROUND, SCORE, STREAK,
   SWAP, ULTIMATE, UPGRADE,
   type BossMove,
 } from '../config/balance';
@@ -21,7 +21,7 @@ import { MAX_LEVEL, UPGRADES, levelOf, type UpgradeId } from '../config/upgrades
 import { FIRST_WEAPON, WEAPON, WEAPONS, type WeaponId } from '../config/weapons';
 import {
   TRACK_BEAM, TRACK_DASHING, TRACK_DASH_END, TRACK_DASH_START, TRACK_FIRED, TRACK_STORM, TRACK_THROW, TRACK_ULTIMATE,
-  createTrack, cut, extend, type Track,
+  createTrack, cut, dashBack, extend, flyBack, type Track,
 } from '../replay/track';
 import { createArena } from './arenas';
 import { Drops } from './drops';
@@ -192,6 +192,8 @@ export interface Core {
   team?: 0 | 1;
   /** On top of the usual number, so no other takes its place. */
   extra?: boolean;
+  /** Looks almost like one, but bursts when hit: ticks until it does, or Infinity while nobody has. */
+  fake?: number;
 }
 
 /** A mine, or something that happens after a warning. Storms and saws let bullets fly. */
@@ -316,6 +318,8 @@ export type GameEvent =
   /** charged: from a Charge beam, which fires far more often than a Railgun. */
   | { type: 'beam'; x: number; y: number; aim: number; hostile: boolean; reach: number; radius: number; charged: boolean }
   | { type: 'surprise'; kind: SurpriseId; x: number; y: number }
+  /** A core that burst because nobody smashed it, or a fake one because somebody hit it. */
+  | { type: 'coreBurst'; x: number; y: number; fake: boolean }
   /** You broke the marked one in time. */
   | { type: 'bounty'; x: number; y: number; worth: number }
   /** You broke this ghost with a bullet you caught. */
@@ -347,8 +351,8 @@ export type GameEvent =
         | 'ultimateOver' | 'powerOver'
         /** Reaching for bullets, getting hold of one, and letting go. */
         | 'reach' | 'caughtBullet' | 'thrown'
-        /** A core that burst because nobody smashed it. */
-        | 'coreBurst';
+        /** Lightning, and everything falling the other way. */
+        | 'lightning' | 'flip';
       x: number;
       y: number;
     }
@@ -389,9 +393,7 @@ const PLAIN = buildOf([]);
 const TWIST_GHOSTS = 6;
 
 /** Backwards, a dash ends where it began. Its bullets are up to the Rewind twist. */
-const rewound = (flags: number): number =>
-  (flags & ~(TRACK_FIRED | TRACK_BEAM | TRACK_STORM | TRACK_THROW | TRACK_DASH_START | TRACK_DASH_END))
-  | (flags & TRACK_DASH_START ? TRACK_DASH_END : 0) | (flags & TRACK_DASH_END ? TRACK_DASH_START : 0);
+const rewound = (flags: number): number => dashBack(flags & ~(TRACK_FIRED | TRACK_BEAM | TRACK_STORM | TRACK_THROW));
 
 /** Whether you were somewhere else a tick later, through a wormhole or by taking a ghost's place. */
 const leaps = (t: Readonly<Track>, a: number, b: number): boolean =>
@@ -492,6 +494,10 @@ export class Game {
   arena: Place | null = null;
   /** What may happen in the middle of this round. */
   surprises: Surprises | null = null;
+  /** What this run has had of that. */
+  surprised: SurpriseId[] = [];
+  /** Ticks until each core that is still to come. */
+  coresDue: number[] = [];
   /** What the daily challenge changes. */
   readonly special: DailyRule | null;
   /** What you chose to shoot with. A twist can keep you from using it. */
@@ -581,7 +587,17 @@ export class Game {
     return this.boss
       ? (this.boss.titan ? TITAN.roundTicks + this.difficulty.bossExtraTicks : bossTicksOn(this.difficulty, this.tracks.length))
         + this.boss.extraTicks
-      : ROUND.ticks;
+      : (this.opens && OPENING.ticks[this.round - 1]) || ROUND.ticks;
+  }
+
+  /** One of the first rounds, with fewer cores. */
+  protected get opens(): boolean {
+    return !!this.mode.opens && this.round <= OPENING.through;
+  }
+
+  /** How many cores there should be. */
+  get coresOut(): number {
+    return this.opens ? OPENING.onScreen : CORE.onScreen;
   }
 
   /** Your own path in the current round, valid up to tick. */
@@ -703,7 +719,7 @@ export class Game {
   lost(g: Ghost): void {
     for (const t of this.rules) t.lost(g);
     // It may have been one that nothing replaces.
-    if (g.npc?.carrying === 'core' && this.cores.filter((c) => !c.extra).length < CORE.onScreen) this.spawnCore();
+    if (g.npc?.carrying === 'core' && this.cores.filter((c) => !c.extra).length + this.coresDue.length < this.coresOut) this.nextCore();
   }
 
   addTwin(): void {
@@ -842,6 +858,7 @@ export class Game {
     this.stepBeams();
     this.stepBullets();
     this.stepBlades();
+    this.stepCores();
     if (!this.boss?.defeated) for (const t of this.rules) t.step();
     if (this.hasDrops) this.drops.step(cmd);
     this.checkContact();
@@ -867,9 +884,9 @@ export class Game {
     return true;
   }
 
-  /** Only in Classic: twists are surprise enough, and so are bosses. */
+  /** Only in Twist, and bosses are surprise enough. */
   protected get hasSurprises(): boolean {
-    return !this.boss && this.mode.id === 'classic' && this.round > 1;
+    return !this.boss && this.mode.id === 'twist';
   }
 
   /** Without a clock, this is what keeps you from waiting around. */
@@ -935,6 +952,7 @@ export class Game {
     this.hunted = 0;
     this.fitted.clear();
     this.cores = [];
+    this.coresDue = [];
     if (this.special?.hostilePace) this.laws.hostilePace = this.special.hostilePace;
     this.twists = twists.map((id) => createTwist(id, this));
     const arena = this.arenaOf(this.round);
@@ -982,7 +1000,7 @@ export class Game {
 
     this.crowd = twists.length > 0 ? this.twistedCrowd(twists, this.round) : this.crowdOf(this.round);
     beginCrowd(this);
-    if (!this.boss) for (let i = 0; i < CORE.onScreen; i++) this.spawnCore();
+    if (!this.boss) for (let i = 0; i < this.coresOut; i++) this.spawnCore();
   }
 
   /** The recordings that fly this round. In Classic that is all of them. */
@@ -1099,6 +1117,7 @@ export class Game {
     if (!this.mode.timed) {
       if (!this.boss) this.marks.push({ at: this.tick, round: this.round, upgrades: [...this.player.upgrades] });
     } else if (!this.boss) {
+      flyBack(this.recording, this.tick);
       this.tracks.push(this.recording);
       if (this.tracks.length > Math.min(this.mode.keeps, this.difficulty.maxGhosts)) this.tracks.shift();
     }
@@ -1177,6 +1196,19 @@ export class Game {
     return best;
   }
 
+  /** One takes the place of another: at once, or in the first rounds after a while. */
+  private nextCore(): void {
+    if (this.opens) this.coresDue.push(OPENING.wait);
+    else this.spawnCore();
+  }
+
+  private stepCores(): void {
+    if (this.coresDue.length === 0) return;
+    const due = this.coresDue.map((left) => left - this.rate);
+    this.coresDue = due.filter((left) => left > 0);
+    for (let i = this.coresDue.length; i < due.length; i++) this.spawnCore();
+  }
+
   spawnCore(): void {
     const m = CORE.wallMargin;
     const { x0, y0, x1, y1 } = this.field;
@@ -1202,7 +1234,7 @@ export class Game {
     if (!this.cores.includes(c)) return;
     this.cores = this.cores.filter((o) => o !== c);
     this.events.push({ type, x: c.x, y: c.y });
-    if (!this.boss && !c.extra) this.spawnCore();
+    if (!this.boss && !c.extra) this.nextCore();
   }
 
   /** Destroyed, and nobody gets it. */
@@ -1334,6 +1366,7 @@ export class Game {
       const t = g.track;
       if (!g.alive || !t) continue;
       const flags = backwards ? rewound(t.flags[at]!) : t.flags[at]!;
+      if (this.surprises?.leads(g, t.x[at]!, t.y[at]!, fresh && (flags & (TRACK_FIRED | TRACK_BEAM)) !== 0)) continue;
       this.follow(g, t, at, next, part);
       g.aim = this.lured(g, t.aim[at]!);
       g.dashing = (flags & TRACK_DASHING) !== 0;
@@ -2006,7 +2039,7 @@ export class Game {
       best = o;
     };
     for (const g of this.ghosts) if (this.canHurt(g)) consider(g);
-    this.cores.forEach(consider);
+    for (const c of this.cores) if (c.fake === undefined) consider(c);
     return best;
   }
 
@@ -2227,6 +2260,7 @@ export class Game {
   /** A rival's bullet smashes cores as well, and what it smashes is not yours. */
   private robs(b: Bullet): boolean {
     for (const c of this.cores) {
+      if (c.fake !== undefined) continue;
       if (!touching(b.x, b.y, b.radius, c.x, c.y, CORE.radius)) continue;
       c.hp -= b.damage;
       if (c.hp > 0) this.events.push({ type: 'coreHit', x: c.x, y: c.y });
@@ -2238,6 +2272,10 @@ export class Game {
 
   /** Your rival gets this one. */
   private takeCore(c: Core): void {
+    if (c.fake !== undefined) {
+      this.surprises?.setOff(c);
+      return;
+    }
     this.removeCore(c, 'coreTaken');
     if (this.laws.reversed) this.progress++;
   }
@@ -2466,6 +2504,10 @@ export class Game {
   }
 
   damageCore(c: Core, damage: number): void {
+    if (c.fake !== undefined) {
+      this.surprises?.setOff(c);
+      return;
+    }
     c.hp -= damage;
     if (c.hp > 0) {
       this.events.push({ type: 'coreHit', x: c.x, y: c.y });
@@ -2478,7 +2520,7 @@ export class Game {
     this.addScore(SCORE.core * worth);
     this.addProgress(worth);
     for (const t of this.rules) t.smashed(c);
-    if (!c.extra) this.spawnCore();
+    if (!c.extra) this.nextCore();
   }
 
   /** Cores for something other than a core or a kill. */

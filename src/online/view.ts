@@ -29,7 +29,7 @@ const ICE = 0x9fd8ff;
 const YOU = 0x7df9ff;
 /** On your side, and against you. No cyan or gold: those are you and the cores. */
 const MATES = [0x62f08c, 0xb7a6ff];
-const RIVALS = [0xff9a3c, 0xff5fa2, 0xc6e643];
+const RIVALS = [0xff9a3c, 0xff5fa2, 0xe4e9ff];
 const MOST_SPARKS = 400;
 /** A wrong guess smaller than this is glided over. A larger one is somebody coming back. */
 const GLIDE = 220;

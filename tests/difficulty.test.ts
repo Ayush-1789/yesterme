@@ -17,8 +17,8 @@ describe('difficulties', () => {
   });
 
   it('ask for fewer or more cores', () => {
-    expect([1, 2, 5, 9].map((r) => quotaOn(easy, r))).toEqual([11, 15, 0, 33]);
-    expect([1, 2, 5, 9].map((r) => quotaOn(hard, r))).toEqual([16, 22, 0, 47]);
+    expect([1, 2, 5, 9].map((r) => quotaOn(easy, r))).toEqual([8, 11, 0, 33]);
+    expect([1, 2, 5, 9].map((r) => quotaOn(hard, r))).toEqual([11, 15, 0, 47]);
   });
 
   it('replay exactly, with their own bullets, bosses, ghosts and scores', { timeout: 40000 }, () => {

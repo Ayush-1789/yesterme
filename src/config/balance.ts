@@ -4,7 +4,7 @@ const sec = (s: number) => Math.round(s * TICK_RATE);
 const perSec = (v: number) => v / TICK_RATE;
 
 /** Bump whenever a change here or in sim/ would make old run logs replay differently. */
-export const RULES_VERSION = 15;
+export const RULES_VERSION = 16;
 
 export const ARENA = { w: 1280, h: 720 } as const;
 
@@ -15,12 +15,19 @@ export const ROUND = {
   final: 10,
   maxGhosts: 8, // after this the oldest ghost makes way
   /** Classic, rounds 1 to 9. Boss rounds have no quota, and modes.ts has the other modes. */
-  quotas: [13, 18, 22, 27, 0, 30, 33, 37, 40],
+  quotas: [9, 12, 16, 21, 0, 30, 33, 37, 40],
   /** Taken off every quota, on every difficulty, after its own scaling. */
   quotaCut: 2,
   /** Added to every quota in Classic, on every difficulty, after its own scaling. */
   classicExtra: 3,
 } as const;
+
+/**
+ * The first rounds of Classic, where there are few ghosts to fear: less time, and fewer cores to go
+ * around. wait: until the next one, after a smashed one. ticks: how long each round lasts, and from
+ * then on as long as any other.
+ */
+export const OPENING = { through: 4, onScreen: 3, wait: sec(1), ticks: [sec(18), sec(20)] } as const;
 
 export const isBossRound = (round: number): boolean => round % ROUND.bossEvery === 0;
 
