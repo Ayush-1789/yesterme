@@ -1,5 +1,6 @@
 import { PLAYER, ULTIMATE } from '../config/balance';
 import { OWNER } from '../config/enemies';
+import { FRIEND } from '../config/grab';
 import type { UltimateId } from '../config/ships';
 import { buildOf } from './build';
 import type { Game, Ghost } from './game';
@@ -60,7 +61,7 @@ const ULTIMATE_RULES: Record<UltimateId, { start(game: Game): void; end(game: Ga
     },
     end(game) {
       for (const g of game.ghosts) {
-        if (g.ally === 0) continue;
+        if (g.ally === 0 || g.friend) continue;
         g.ally = 0;
         if (g.round === OWNER.friend) g.alive = false;
         if (g.npc) Object.assign(g.npc, { phase: 'roam', left: 60 });
@@ -102,7 +103,7 @@ function turnable(game: Game): Ghost | null {
   let best: Ghost | null = null;
   let nearest = Infinity;
   for (const g of game.ghosts) {
-    if (!g.alive || !(g.role === 'ghost' || g.role === 'npc' || (g.role === 'self' && selves > 1))) continue;
+    if (!g.alive || g.friend || !(g.role === 'ghost' || g.role === 'npc' || (g.role === 'self' && selves > 1))) continue;
     const d = dist2(p.x, p.y, g.x, g.y);
     if (d < nearest) [nearest, best] = [d, g];
   }
@@ -117,9 +118,9 @@ function copyOfYou(game: Game): Ghost {
   return g;
 }
 
-/** Whoever is on your side aims at the nearest enemy, or at a core if there is none, and keeps firing. */
+/** Whoever is on your side, for a moment or a whole round, aims at the nearest enemy, or at a core if there is none, and keeps firing. */
 export function stepAllies(game: Game): void {
-  const { every, range, near, speed } = ULTIMATE.betrayal;
+  const { near, speed } = ULTIMATE.betrayal;
   for (const g of game.ghosts) {
     if (g.ally === 0 || !g.alive) continue;
     const alone = g.role === 'self' && !game.ghosts.some((o) => o.role === 'self' && o.alive && o.ally === 0);
@@ -128,7 +129,8 @@ export function stepAllies(game: Game): void {
       g.ally = 0;
       continue;
     }
-    g.ally = game.ultimateLeft;
+    const { every, range } = g.friend ? FRIEND : ULTIMATE.betrayal;
+    if (!g.friend) g.ally = game.ultimateLeft;
     let goal: { x: number; y: number } | null = null;
     let nearest = Infinity;
     const consider = (o: { x: number; y: number }) => {
@@ -147,10 +149,11 @@ export function stepAllies(game: Game): void {
       g.x = clamp(g.x + cosAim(way) * pace, x0 + g.radius, x1 - g.radius);
       g.y = clamp(g.y + sinAim(way) * pace, y0 + g.radius, y1 - g.radius);
     }
-    if (game.ultimateLeft % every !== 0) continue;
-    // Your own upgrades, but not what a twist makes of them.
-    const build = buildOf(game.player.upgrades, game.model.id);
-    game.addBullet(g.x, g.y, g.aim, { hostile: false, owner: 0, range, damage: build.damage * build.fan });
+    if ((g.friend ? game.tick : game.ultimateLeft) % every !== 0) continue;
+    // Theirs hits as hard as you did back then. The others get your upgrades, but not what a twist makes of them.
+    if (g.friend && nearest > range * range) continue;
+    const build = g.friend ? g.build : buildOf(game.player.upgrades, game.model.id);
+    game.addBullet(g.x, g.y, g.aim, { hostile: false, owner: 0, range, damage: build.power });
     game.events.push({ type: 'shot', x: g.x, y: g.y, aim: g.aim, hostile: false });
   }
 }

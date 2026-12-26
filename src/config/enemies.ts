@@ -70,7 +70,7 @@ export const THREATS: readonly Threat[] = [...ENEMY_IDS, 'ghost', 'boss', ...TIT
  * Bullets, bombs and hits remember who they came from by number. Your ghosts use the
  * round they were recorded in, so everything else is below zero, and 0 is you or the boss.
  */
-export const OWNER = { shadow: -1, echo: -2, mirror: -3, friend: -4, arena: -5, enemies: -10, titans: -30 } as const;
+export const OWNER = { shadow: -1, echo: -2, mirror: -3, friend: -4, arena: -5, surprise: -6, enemies: -10, titans: -30 } as const;
 
 export const ownerOf = (id: EnemyId): number => OWNER.enemies - ENEMY_IDS.indexOf(id);
 export const enemyOf = (owner: number): Enemy | null => {

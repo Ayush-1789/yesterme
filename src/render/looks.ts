@@ -3,6 +3,7 @@ import type { TitanId } from '../config/bosses';
 import { ENEMIES, OWNER, enemyOf, titanOfOwner, type EnemyId, type Threat } from '../config/enemies';
 import type { DropId } from '../config/drops';
 import type { ShipId, UltimateId } from '../config/ships';
+import { SURPRISES } from '../config/surprises';
 import type { UpgradeId } from '../config/upgrades';
 import type { IconId } from './icons';
 
@@ -74,6 +75,7 @@ export const ghostColor = (round: number): number =>
 
 function enemyColor(owner: number): number | null {
   if (owner === OWNER.arena) return ARENAS.bumpers.color;
+  if (owner === OWNER.surprise) return SURPRISES.rush.color;
   const enemy = enemyOf(owner);
   return enemy ? ENEMY_LOOKS[enemy.id].color : titanOfOwner(owner)?.color ?? null;
 }

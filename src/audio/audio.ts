@@ -142,6 +142,15 @@ export class Audio {
       if (!this.allow(e.type === 'shot' && e.hostile ? 'ghostShot' : e.type, at)) continue;
       switch (e.type) {
         case 'shot':
+          if (!e.hostile && e.weapon === 'shotgun') {
+            synth.hiss(out, { at, length: 0.2, gain: 0.5, type: 'lowpass', freq: 3200, sweepTo: 200 });
+            synth.note(out, { at, midi: 48, slideTo: 28, length: 0.16, gain: 0.26, wave: 'square', bright: 1800 });
+            break;
+          }
+          if (!e.hostile && e.weapon === 'blade') {
+            synth.hiss(out, { at, length: 0.25, gain: 0.5, type: 'bandpass', freq: 1400, sweepTo: 4200 });
+            break;
+          }
           synth.note(out, e.hostile
             ? { at, midi: 62, slideTo: 45, length: 0.07, gain: 0.08, wave: 'triangle' }
             : { at, midi: 86, slideTo: 60, length: 0.08, gain: 0.14, wave: 'square', bright: 5000 });
@@ -169,10 +178,37 @@ export class Audio {
         case 'caught':
           this.blip(88, 0.06, 0.14, 'triangle');
           break;
+        case 'reach':
+          synth.hiss(out, { at, length: 0.14, gain: 0.35, type: 'bandpass', freq: 900, sweepTo: 2400 });
+          break;
+        case 'caughtBullet':
+          synth.note(out, { at, midi: 60, slideTo: 84, length: 0.12, gain: 0.22, wave: 'triangle' });
+          break;
+        case 'thrown':
+          synth.note(out, { at, midi: 79, slideTo: 43, length: 0.22, gain: 0.24, bright: 4000 });
+          synth.hiss(out, { at, length: 0.2, gain: 0.4, type: 'bandpass', freq: 3000, sweepTo: 700 });
+          break;
+        case 'turned':
+          [64, 71, 76, 83].forEach((m, i) => this.blip(m, 0.26, 0.13, 'triangle', i * 0.07));
+          break;
+        case 'surprise':
+          [69, 63, 69, 63].forEach((m, i) => this.blip(m, 0.12, 0.11, 'square', i * 0.1));
+          break;
+        case 'bounty':
+          [76, 81, 88].forEach((m, i) => this.blip(m, 0.22, 0.13, 'triangle', i * 0.06));
+          break;
+        case 'coreBurst':
+          synth.note(out, { at, midi: 72, slideTo: 40, length: 0.2, gain: 0.18, wave: 'triangle' });
+          break;
         case 'mineDropped':
           this.blip(48, 0.1, 0.12, 'triangle');
           break;
         case 'beam':
+          if (e.charged) {
+            synth.note(out, { at, midi: 88, slideTo: 52, length: 0.16, gain: 0.15, bright: 5000 });
+            synth.hiss(out, { at, length: 0.1, gain: 0.2, type: 'bandpass', freq: 5000, sweepTo: 1500 });
+            break;
+          }
           synth.note(out, { at, midi: 93, slideTo: 40, length: 0.3, gain: 0.2, bright: 6000 });
           synth.hiss(out, { at, length: 0.25, gain: 0.35, type: 'bandpass', freq: 6000, sweepTo: 800 });
           break;

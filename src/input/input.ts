@@ -8,6 +8,7 @@ const KEYS: Record<string, number> = {
   KeyA: BTN.left, ArrowLeft: BTN.left,
   KeyD: BTN.right, ArrowRight: BTN.right,
   KeyE: BTN.ultimate, KeyQ: BTN.ultimate,
+  KeyF: BTN.grab,
   Space: BTN.dash, ShiftLeft: BTN.dash, ShiftRight: BTN.dash,
 };
 
@@ -27,6 +28,8 @@ export class Input {
   enabled = false;
   /** Shoots without holding anything. Tapping the fire key turns it on and off. */
   autoFire = false;
+  /** Whether this game lets you catch bullets. Online it does not. */
+  grabs = false;
   private fireKey: FireKey | null = null;
   private fireKeyDownAt = 0;
   private held = new Set<string>();
@@ -74,7 +77,8 @@ export class Input {
   }
 
   private buttonFor(code: string): number | undefined {
-    return code === this.fireKey?.code ? BTN.fire : KEYS[code];
+    const b = code === this.fireKey?.code ? BTN.fire : KEYS[code];
+    return b === BTN.grab && !this.grabs ? undefined : b;
   }
 
   clear(): void {

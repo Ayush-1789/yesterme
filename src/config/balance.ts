@@ -4,7 +4,7 @@ const sec = (s: number) => Math.round(s * TICK_RATE);
 const perSec = (v: number) => v / TICK_RATE;
 
 /** Bump whenever a change here or in sim/ would make old run logs replay differently. */
-export const RULES_VERSION = 12;
+export const RULES_VERSION = 13;
 
 export const ARENA = { w: 1280, h: 720 } as const;
 
@@ -37,6 +37,8 @@ export const PLAYER = {
 
 export const BULLET = {
   radius: 5,
+  /** Yours are this much wider, so that you need not aim to the pixel. */
+  wider: 3,
   damage: 2,
   speed: perSec(780),
   // Limited range is what forces you to move, and so makes ghosts that move.
@@ -151,7 +153,8 @@ export const UPGRADE = {
   originPower: 0.25,
   ricochet: { bounces: [1, 2, 2], gain: [0, 0, 0.5], rangeAfter: 0.5 },
   // Spread is in aim steps, 1024 to a full turn. The beam is for a Long shot origin.
-  split: { bullets: [3, 4, 5], damageScale: 0.5, spread: 26, beamSpread: 6 },
+  // pellets: how many a Shotgun gains for each bullet that others gain.
+  split: { bullets: [3, 4, 5], damageScale: 0.5, spread: 26, beamSpread: 6, pellets: 1.5 },
   // Ghost explosions wait for this fuse and show a warning circle first.
   blast: { radius: [100, 135, 135], damage: 4, ghostFuse: sec(0.45) },
   piercer: { bonus: [0, 0.5, 0.5], gain: [0, 0, 0.25], minDamageShare: 0.25 },
@@ -170,7 +173,7 @@ export const UPGRADE = {
   tail: { rear: [1, 1.5, 1.5], side: [0, 0, 1] },
   shield: { push: 20, pushRadius: 240, pushYou: 16, rechargeTicks: sec(8) },
   heavy: {
-    bonus: [1, 1, 1], radius: [9, 13, 13], hostileRadius: [8, 10, 10],
+    bonus: [1, 1, 1], radius: [12, 16, 16], hostileRadius: [8, 10, 10],
     kick: 3, sway: 110, swayKept: 0.88, knock: 8,
   },
 } as const;

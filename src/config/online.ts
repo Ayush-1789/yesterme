@@ -5,7 +5,7 @@ const sec = (s: number) => Math.round(s * TICK_RATE);
 const perSec = (v: number) => v / TICK_RATE;
 
 /** Bump whenever a change here or in sim/online would make two phones work out different fights. */
-export const ONLINE_VERSION = 1;
+export const ONLINE_VERSION = 2;
 
 export const NET = {
   players: 4,
@@ -192,7 +192,7 @@ export const GEAR = {
   split: { bullets: [3, 5], damage: 0.45, spread: 26 },
   rapid: { cooldown: [9, 7] },
   longshot: { range: [1.45, 1.9] },
-  heavy: { damage: [1.45, 1.75], radius: [9, 12], kick: 2.5, slower: 1.35 },
+  heavy: { damage: [1.45, 1.75], radius: [12, 15], kick: 2.5, slower: 1.35 },
   ricochet: { bounces: [1, 2] },
   piercer: { damage: [1, 1.25] },
   seeker: { turn: [3, 5], sight: 190 },

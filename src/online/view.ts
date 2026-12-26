@@ -1,5 +1,5 @@
 import { Application, Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
-import { ARENA } from '../config/balance';
+import { ARENA, BULLET } from '../config/balance';
 import { BOSS, HEIST } from '../config/online';
 import { hexagon, dim } from '../render/shapes';
 import { SpritePool } from '../render/spritePool';
@@ -194,7 +194,7 @@ export class FightView {
       const shot = pools[s.ball ? 'ball' : 'streak'].next();
       shot.position.set(s.x - s.vx * (1 - share), s.y - s.vy * (1 - share));
       shot.rotation = Math.atan2(s.vy, s.vx);
-      shot.scale.set((0.5 * s.radius) / 5);
+      shot.scale.set((0.5 * s.radius) / (s.ball ? BULLET.radius : BULLET.radius + BULLET.wider));
       shot.tint = this.colors[s.seat] ?? RED;
     }
     this.drawSparks(dt);

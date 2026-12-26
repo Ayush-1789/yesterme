@@ -5,6 +5,7 @@ import { isDifficulty, type DifficultyId } from '../config/difficulty';
 import { isMode, type ModeId } from '../config/modes';
 import { FIRST_SHIP, isShip, type ShipId } from '../config/ships';
 import { isTwist, type TwistId } from '../config/twists';
+import { FIRST_WEAPON, isWeapon, type WeaponId } from '../config/weapons';
 import { Rng } from '../sim/math';
 import { dayNumber } from './history';
 
@@ -23,11 +24,12 @@ export interface Challenge {
   arena: ArenaId | null;
   /** The special rule, if this is a daily challenge. */
   rule: DailyRuleId | null;
+  weapon: WeaponId;
   /** False if the rules changed since, so the run will not be quite the same. */
   sameRules: boolean;
 }
 
-type Extra = 'ship' | 'twist' | 'arena' | 'rule';
+type Extra = 'ship' | 'twist' | 'arena' | 'rule' | 'weapon';
 
 /** Goes in a link as ?run=... The score in it is a boast, not a proof. */
 export const challengeCode = (c: Omit<Challenge, 'sameRules' | Extra> & Partial<Pick<Challenge, Extra>>): string =>
@@ -38,6 +40,7 @@ export const challengeCode = (c: Omit<Challenge, 'sameRules' | Extra> & Partial<
     ...(c.mode === 'classic' ? [] : [c.mode]),
     ...[c.twist, c.arena, c.rule].filter((id) => id != null),
     ...(!c.ship || c.ship === FIRST_SHIP ? [] : [c.ship]),
+    ...(!c.weapon || c.weapon === FIRST_WEAPON ? [] : [c.weapon]),
   ].join('-');
 
 /** Null for anything that is not a well-formed code: links get cut off and edited. */
@@ -53,11 +56,12 @@ export function parseChallenge(code: string | null): Challenge | null {
   const twist = extras.find(isTwist) ?? null;
   const arena = extras.find(isArena) ?? null;
   const rule = extras.find(isDailyRule) ?? null;
-  const known: unknown[] = [difficulty, mode, ship, twist, arena, rule];
+  const weapon = extras.find(isWeapon) ?? FIRST_WEAPON;
+  const known: unknown[] = [difficulty, mode, ship, twist, arena, rule, weapon];
   if (!extras.every((e) => known.includes(e)) || (twist !== null) !== (mode === 'obsession')) return null;
   if ((arena || rule) && mode !== 'classic' || (arena && rule)) return null;
   if (seed < 1 || seed > 0xffffffff || round < 1) return null;
-  return { seed, score: Number(m[2]), round, difficulty, mode, ship, twist, arena, rule, sameRules: Number(m[4]) === RULES_VERSION };
+  return { seed, score: Number(m[2]), round, difficulty, mode, ship, twist, arena, rule, weapon, sameRules: Number(m[4]) === RULES_VERSION };
 }
 
 /** The player's own calendar day, as 2026-12-25. */

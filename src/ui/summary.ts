@@ -22,6 +22,7 @@ export function nameOf(owner: number): string {
   const titan = titanOfOwner(owner);
   if (titan) return titan.name;
   if (owner === OWNER.arena) return 'A bumper';
+  if (owner === OWNER.surprise) return 'A bursting core';
   if (owner > 0) return `Ghost ${owner}`;
   if (owner === OWNER.echo) return 'Your echo';
   if (owner === OWNER.mirror) return 'Your mirror';
@@ -45,12 +46,13 @@ export function causeOfDeath(game: Game): string {
     case 'hole': return 'The black hole swallowed you';
     case 'spikes': return 'You hit a core’s spikes';
     case 'hotCore': return 'Your hot core blew up on you';
+    case 'meteor': return 'A meteor hit you';
     case 'own': return 'Your own bullet hit you';
     case 'bullet': return `${who} shot you`;
     case 'touch': return h.owner < 0 && (enemyOf(h.owner) || titanOfOwner(h.owner)) ? `${who} caught you` : `You flew into ${lower(who)}`;
     case 'blade': return `${who}’s blade cut you`;
     case 'mine': return enemyOf(h.owner) ? 'A mine blew you up' : `${who}’s mine blew you up`;
-    case 'beam': return titanOfOwner(h.owner) ? `${who} had you in its sights` : `${who}’s railgun hit you`;
+    case 'beam': return titanOfOwner(h.owner) ? `${who} had you in its sights` : `${who}’s beam hit you`;
     case 'saws': return `${who}’s flying blade cut you`;
     case 'storm': return `${who}’s bullet storm hit you`;
     case 'blast': return `${who}’s blast dash caught you`;

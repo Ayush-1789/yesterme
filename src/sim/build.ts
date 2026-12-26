@@ -3,19 +3,29 @@ import { FIRST_SHIP, SHIPS, type ShipId } from '../config/ships';
 import {
   MAX_LEVEL, combosOf, levelOf, originEffect, type ComboId, type Picks, type UpgradeId,
 } from '../config/upgrades';
+import { FIRST_WEAPON, WEAPONS, type WeaponId } from '../config/weapons';
 
 /** What a ship and a list of picks add up to. You and your ghosts are both flown from one of these. */
 export interface Build {
   picks: Picks;
   combos: ReadonlySet<ComboId>;
+  weapon: WeaponId;
 
   damage: number;
+  /** What one shot of a plain weapon would do in all, for whatever is measured in those. */
+  power: number;
+  /** Ticks between two shots, before anything that makes them faster. */
+  cooldown: number;
+  /** Times the speed of a plain bullet. */
+  pace: number;
   bulletRadius: number;
   /** The same for bullets shot at you, which grow less. */
   hostileRadius: number;
   range: number;
   /** Bullets in the fan, and the aim steps between them. */
   fan: number;
+  /** The same for a ghost, across the same angle. */
+  hostileFan: number;
   spread: number;
   /** Times damage. 0: no such shot. */
   rearScale: number;
@@ -38,6 +48,8 @@ export interface Build {
   /** After a kill the bullet goes for something else. */
   retargets: boolean;
   recoils: boolean;
+  /** Speed each shot throws you back at. */
+  kick: number;
   knocks: boolean;
 
   /** Radius of the blast at the end of a dash. 0: none. */
@@ -62,7 +74,7 @@ export interface Build {
   killsSpeedUp: boolean;
 }
 
-function resolve(picks: Picks, ship: ShipId): Build {
+function resolve(picks: Picks, ship: ShipId, weapon: WeaponId): Build {
   const level = (id: UpgradeId) => Math.min(MAX_LEVEL, levelOf(picks, id));
   /** The value for the level you have, or none without the upgrade. */
   const at = <T>(id: UpgradeId, values: readonly T[], none: T): T => {
@@ -73,21 +85,33 @@ function resolve(picks: Picks, ship: ShipId): Build {
   const maxed = (id: UpgradeId) => level(id) === MAX_LEVEL;
   const U = UPGRADE;
 
+  const W = WEAPONS[weapon];
+  const own = BULLET.radius + BULLET.wider;
   const split = level('split') > 0;
+  const bullets = at('split', U.split.bullets, 1);
+  const strength = BULLET.damage
+    * (1 + at('glass', U.glass.bonus, 0) * power('glass'))
+    * (1 + at('heavy', U.heavy.bonus, 0) * power('heavy'))
+    * (1 + at('piercer', U.piercer.bonus, 0));
+  const weaker = split ? U.split.damageScale * power('split') : 1;
+  // A weapon that fires many bullets gets more of them, not weaker ones.
+  const many = W.pellets > 1;
+  const fan = many ? W.pellets + Math.round((bullets - 1) * U.split.pellets) : bullets;
   return {
     picks: [...picks],
     combos: new Set(combosOf(picks).map((c) => c.id)),
+    weapon,
 
-    damage: BULLET.damage
-      * (split ? U.split.damageScale * power('split') : 1)
-      * (1 + at('glass', U.glass.bonus, 0) * power('glass'))
-      * (1 + at('heavy', U.heavy.bonus, 0) * power('heavy'))
-      * (1 + at('piercer', U.piercer.bonus, 0)),
-    bulletRadius: at('heavy', U.heavy.radius, BULLET.radius),
-    hostileRadius: at('heavy', U.heavy.hostileRadius, BULLET.radius),
-    range: BULLET.range * SHIPS[ship].range * (1 + at('longshot', U.longshot.bonus, 0) * power('longshot')),
-    fan: at('split', U.split.bullets, 1),
-    spread: picks[0] === 'longshot' ? U.split.beamSpread : U.split.spread,
+    damage: strength * W.damage * (many ? (split ? power('split') : 1) : weaker),
+    power: strength * weaker * bullets,
+    cooldown: BULLET.cooldown * W.cooldown,
+    pace: W.pace,
+    bulletRadius: (W.radius ?? own) + at('heavy', U.heavy.radius, own) - own,
+    hostileRadius: (W.hostileRadius ?? BULLET.radius) + at('heavy', U.heavy.hostileRadius, BULLET.radius) - BULLET.radius,
+    range: BULLET.range * W.range * SHIPS[ship].range * (1 + at('longshot', U.longshot.bonus, 0) * power('longshot')),
+    fan,
+    hostileFan: many ? W.hostilePellets + (split ? 1 : 0) : fan,
+    spread: many ? W.spread : picks[0] === 'longshot' ? U.split.beamSpread : U.split.spread,
     rearScale: at('tail', U.tail.rear, 0) * power('tail'),
     sideScale: at('tail', U.tail.side, 0) * power('tail'),
     bounces: at('ricochet', U.ricochet.bounces, 0),
@@ -104,6 +128,7 @@ function resolve(picks: Picks, ship: ShipId): Build {
     sight: U.seeker.sight * power('seeker'),
     retargets: maxed('seeker'),
     recoils: level('heavy') > 0,
+    kick: W.kick + (level('heavy') > 0 ? U.heavy.kick : 0),
     knocks: maxed('heavy'),
 
     blastRadius: at('blast', U.blast.radius, 0) * power('blast'),
@@ -128,9 +153,9 @@ function resolve(picks: Picks, ship: ShipId): Build {
 
 const known = new Map<string, Build>();
 
-export function buildOf(picks: Picks, ship: ShipId = FIRST_SHIP): Build {
-  const key = `${ship}|${picks.join()}`;
+export function buildOf(picks: Picks, ship: ShipId = FIRST_SHIP, weapon: WeaponId = FIRST_WEAPON): Build {
+  const key = `${ship}|${weapon}|${picks.join()}`;
   let build = known.get(key);
-  if (!build) known.set(key, (build = resolve(picks, ship)));
+  if (!build) known.set(key, (build = resolve(picks, ship, weapon)));
   return build;
 }

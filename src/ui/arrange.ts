@@ -4,7 +4,7 @@ import { el } from './dom';
 import { loadLayout, saveLayout } from './storage';
 
 const NAMES: Record<Control, string> = {
-  stick: 'Move stick', fire: 'Fire', dash: 'Dash', ult: 'Ultimate', pause: 'Pause',
+  stick: 'Move stick', fire: 'Fire', dash: 'Dash', ult: 'Ultimate', grab: 'Grab', pause: 'Pause',
 };
 
 /** Lets the player drag the touch controls around and resize them. Saves as it goes. */

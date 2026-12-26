@@ -127,14 +127,14 @@ export class Drops {
       game.events.push({ type: 'blocked', x: b.x, y: b.y });
       return false;
     });
-    if (game.tick % every === 0) game.damageAround(p.x, p.y, radius, Math.max(damage, p.build.damage));
+    if (game.tick % every === 0) game.damageAround(p.x, p.y, radius, Math.max(damage, p.build.power));
   }
 
   private burn(): void {
     const { game } = this;
     const { player: p } = game;
     const { reach, half, damage: share } = DROP.flame;
-    const damage = p.build.damage * p.build.fan * share;
+    const damage = p.build.power * share;
     const inFire = (o: { x: number; y: number }, radius: number) =>
       touching(p.x, p.y, reach, o.x, o.y, radius)
       && (Math.abs(aimOff(p.aim, aimAlong(o.x - p.x, o.y - p.y))) <= half || touching(p.x, p.y, 30, o.x, o.y, radius));

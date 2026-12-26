@@ -439,7 +439,9 @@ body:not(.touch) .thumbs { display: none !important; }
 }
 #touch :is(button, #touch-fire-button) { font-size: calc(1em * var(--size, 1)); }
 #touch #touch-dash { right: calc(var(--edge) + var(--fire) + 14px); bottom: var(--low); }
-#touch #touch-dash.waiting { opacity: 0.35; }
+#touch :is(#touch-dash, #touch-grab).waiting { opacity: 0.35; }
+#touch #touch-grab { right: calc(var(--edge) + var(--fire) + 4px); bottom: calc(var(--low) + var(--small) + 18px); }
+#touch #touch-grab.holding { border-color: var(--core); background: rgb(255 209 102 / 0.4); opacity: 1; }
 #touch #touch-ult {
   right: calc(var(--edge) + (var(--fire) - var(--small)) / 2);
   bottom: calc(var(--low) + var(--fire) + 14px);

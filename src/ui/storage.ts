@@ -4,6 +4,7 @@ import { THREATS, type Threat } from '../config/enemies';
 import { MODE_IDS, isMode, type ModeId } from '../config/modes';
 import { FIRST_ATTACKS, areAttacks, type ExtraAttackId } from '../config/online';
 import { TWISTS, isTwist, type TwistId } from '../config/twists';
+import { FIRST_WEAPON, isWeapon, type WeaponId } from '../config/weapons';
 import type { FireKey } from '../input/input';
 import { parseLayout, type Layout } from '../input/layout';
 import { parseRivals, parseStreak, type Rivals, type Streak } from './history';
@@ -99,6 +100,17 @@ export function loadArena(): ArenaId | null {
   return isArena(saved) ? saved : null;
 }
 export const saveArena = (a: ArenaId | null): void => write('arena', a ?? '');
+
+/** What you last shot with. */
+export function loadWeapon(): WeaponId {
+  const saved = read('weapon');
+  return isWeapon(saved) ? saved : FIRST_WEAPON;
+}
+export const saveWeapon = (w: WeaponId): void => write('weapon', w);
+
+/** Whether you have ever caught a bullet. Until then you are told how. */
+export const loadGrabbed = (): boolean => read('grabbed') === '1';
+export const saveGrabbed = (): void => write('grabbed', '1');
 
 /** Whom you have played against in a mode. */
 export function loadMet(m: ModeId): Set<Threat> {

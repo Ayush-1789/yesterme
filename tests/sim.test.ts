@@ -61,6 +61,7 @@ describe('ghosts', () => {
     }
     game.player.hearts = 99;
     advance(game);
+    game.surprises = null; // it may shoot too
     let ghostShots = 0;
     for (const expected of path) {
       game.step(packCommand(0, 0));

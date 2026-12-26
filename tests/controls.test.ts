@@ -102,6 +102,9 @@ describe('a saved button layout', () => {
   it('falls back to the standard one if anything is missing or broken', () => {
     const { fire: _, ...missing } = good;
     const broken = { ...good, ult: { x: 'left', y: 0.5, size: 1 } };
+    // Saved before there was a button to grab with.
+    const { grab: __, ...older } = good;
+    expect(parseLayout(JSON.stringify(older))).toMatchObject(older);
     for (const text of [null, '', 'null', '{', '[]', '7', JSON.stringify(missing), JSON.stringify(broken)]) {
       expect(parseLayout(text), String(text)).toBeNull();
     }
@@ -115,7 +118,7 @@ describe('challenge links', () => {
         for (const mode of MODE_IDS) {
           const twist = mode === 'obsession' ? 'echo' as const : null;
           const c = { seed, score: 12450, round: 7, difficulty, mode, ship: 'dart' as const, twist };
-          expect(parseChallenge(challengeCode(c))).toEqual({ arena: null, rule: null, ...c, sameRules: true });
+          expect(parseChallenge(challengeCode(c))).toEqual({ arena: null, rule: null, weapon: 'blaster', ...c, sameRules: true });
         }
       }
     }

@@ -32,6 +32,8 @@ export interface TwistInfo {
   useless?: readonly UpgradeId[];
   /** Makes no sense against a boss. */
   notForBoss?: boolean;
+  /** Brings a weapon of its own, or takes yours away: whatever you chose stays at home. */
+  ownWeapon?: boolean;
 }
 
 export const TWISTS: readonly TwistInfo[] = [
@@ -72,7 +74,7 @@ export const TWISTS: readonly TwistInfo[] = [
     enemies: { shielder: 4, chaser: 1 },
   },
   {
-    id: 'oneBullet', name: 'One bullet', danger: 3, ghosts: false,
+    id: 'oneBullet', name: 'One bullet', danger: 3, ghosts: false, ownWeapon: true,
     help: 'You have one powerful shot that goes through everything. Then you must pick it up again.',
     hint: 'Fetch your bullet before a Thief does', extra: -1, quota: 0.42,
     enemies: { chaser: 4, thief: 1 }, clashes: ['hotCore', 'noGuns', 'twins'],
@@ -85,14 +87,14 @@ export const TWISTS: readonly TwistInfo[] = [
     enemies: { chaser: 6, sniper: 3 }, extra: 2, clashes: ['hotCore'],
   },
   {
-    id: 'hotCore', name: 'Hot core', danger: 3, ghosts: false,
+    id: 'hotCore', name: 'Hot core', danger: 3, ghosts: false, ownWeapon: true,
     help: 'Your gun is gone. Throw a ticking core and catch it again. Hit something to cool it before it explodes. The timer gets shorter with each throw.',
     hint: 'Hit something before it explodes', quota: 0.75,
     enemies: { splitter: 4 }, clashes: ['noGuns', 'twins'],
     useless: ['ricochet', 'split', 'piercer', 'rapid', 'seeker', 'tail', 'heavy'],
   },
   {
-    id: 'noGuns', name: 'No guns', danger: 3, ghosts: false,
+    id: 'noGuns', name: 'No guns', danger: 3, ghosts: false, ownWeapon: true,
     help: 'Smash things by dashing through them. Cores have spinning spikes with one gap. A hit refills your dash, a miss doesn’t.',
     hint: 'Dash into the gap. Fire dashes where you aim', quota: 0.65,
     enemies: { chaser: 5, shielder: 2 }, clashes: ['twins'],
@@ -215,7 +217,7 @@ export const TWIST = {
     bullets: 26, enemies: 0.22, safeFor: sec(1.6),
   },
   bounce: { times: 2, keeps: 0.7, range: 1.6, rangeAfter: 560 },
-  oneBullet: { damage: 6, range: 1.7, pickUp: 22, radius: 9 },
+  oneBullet: { damage: 6, range: 1.7, pickUp: 22, radius: 12 },
   frozen: { pace: 1.35 },
   hotCore: {
     fuse: sec(4), perThrow: 5, least: sec(1.8), speed: perSec(820), out: 390, radius: 13, catch: 22,

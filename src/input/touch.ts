@@ -43,12 +43,13 @@ export class TouchControls {
   arranging = false;
   readonly elements: Record<Control, HTMLElement> = {
     stick: el('touch-stick'), fire: el('touch-fire-button'), dash: el('touch-dash'),
-    ult: el('touch-ult'), pause: el('touch-pause'),
+    ult: el('touch-ult'), grab: document.getElementById('touch-grab') ?? document.createElement('button'), pause: el('touch-pause'),
   };
   private stickReach = REACH;
   private move: Thumb | null = null;
   private fire: Thumb | null = null;
   private tapped = 0;
+  private grabbing = false;
   private lastAim = 0;
   private shown = '';
 
@@ -72,8 +73,14 @@ export class TouchControls {
         this.drawFire();
       });
     }
-    this.press('touch-dash', () => { this.tapped |= BTN.dash; });
-    this.press('touch-ult', () => { this.tapped |= BTN.ultimate; });
+    this.press(el('touch-dash'), () => { this.tapped |= BTN.dash; });
+    this.press(el('touch-ult'), () => { this.tapped |= BTN.ultimate; });
+    // Held, unlike the others: letting go is what throws.
+    const { grab } = this.elements;
+    this.press(grab, () => {
+      this.tapped |= BTN.grab;
+      this.grabbing = true;
+    }, () => { this.grabbing = false; });
     el('touch-pause').addEventListener('click', onPause);
     el('touch').addEventListener('contextmenu', (e) => e.preventDefault());
   }
@@ -113,6 +120,7 @@ export class TouchControls {
   clear(): void {
     this.move = null;
     this.fire = null;
+    this.grabbing = false;
     this.tapped = 0;
     this.drawStick();
     this.drawFire();
@@ -121,23 +129,27 @@ export class TouchControls {
   /** Buttons and aim for this tick. autoAim is the direction of the best target, if any. */
   read(autoAim: number | null): { buttons: number; aim: number } {
     const steer = this.move ? directionOf(this.move.dx, this.move.dy) : 0;
-    const buttons = this.tapped | steer | (this.fire ? BTN.fire : 0);
+    const buttons = this.tapped | steer | (this.fire ? BTN.fire : 0) | (this.grabbing ? BTN.grab : 0);
     this.tapped = 0;
     const f = this.fire;
     if (f && Math.hypot(f.dx, f.dy) >= AIM_DRAG) this.lastAim = aimOf(f.dx, f.dy);
-    else if (buttons & BTN.fire && autoAim !== null) this.lastAim = autoAim;
+    else if (buttons & (BTN.fire | BTN.grab) && autoAim !== null) this.lastAim = autoAim;
     else if (steer && !f) this.lastAim = (DIRECTIONS.indexOf(steer) * AIM_STEPS) / 8;
     return { buttons, aim: this.lastAim };
   }
 
   /** Fills the ultimate button as it charges, and dims dash while it recovers. */
-  show(charge: number, dashReady: boolean): void {
-    const now = `${charge}|${dashReady}`;
+  show(charge: number, dashReady: boolean, grabReady = true, holding = false): void {
+    const now = `${charge}|${dashReady}|${grabReady}|${holding}`;
     if (now === this.shown) return;
     this.shown = now;
     el('touch-ult').style.setProperty('--charge', String(charge));
     el('touch-ult').classList.toggle('ready', charge >= 1);
     el('touch-dash').classList.toggle('waiting', !dashReady);
+    const { grab } = this.elements;
+    grab.classList.toggle('waiting', !grabReady);
+    grab.classList.toggle('holding', holding);
+    grab.textContent = holding ? 'Throw' : 'Grab';
   }
 
   private track(id: string, reach: () => number, get: () => Thumb | null, set: (t: Thumb | null) => void): void {
@@ -171,15 +183,19 @@ export class TouchControls {
     zone.addEventListener('pointercancel', end);
   }
 
-  private press(id: string, action: () => void): void {
-    const button = el(id);
+  private press(button: HTMLElement, action: () => void, release: () => void = () => {}): void {
     button.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      // Sliding off it is not letting go.
+      button.setPointerCapture(e.pointerId);
       action();
       button.classList.add('down');
     });
     for (const type of ['pointerup', 'pointercancel', 'pointerleave']) {
-      button.addEventListener(type, () => button.classList.remove('down'));
+      button.addEventListener(type, () => {
+        button.classList.remove('down');
+        release();
+      });
     }
   }
 
