@@ -1,0 +1,13 @@
+# The online server on Render's free plan. https://render.com/deploy?repo=https://github.com/Ayush-1789/yesterme
+services:
+  - type: web
+    name: yesterme
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci --include=dev && npm run build:online
+    startCommand: npm run server
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "24"

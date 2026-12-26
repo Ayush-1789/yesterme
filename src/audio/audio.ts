@@ -133,7 +133,7 @@ export class Audio {
     this.blip(urgent ? 84 : 72, 0.07, urgent ? 0.08 : 0.04, 'square');
   }
 
-  onEvents(game: Game, events: readonly GameEvent[]): void {
+  onEvents(game: Pick<Game, 'progress'>, events: readonly GameEvent[]): void {
     if (!this.ctx) return;
     const { synth } = this;
     const out = this.mix.sfx;
