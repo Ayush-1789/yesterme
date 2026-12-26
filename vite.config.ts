@@ -27,7 +27,7 @@ const offline = (): Plugin => ({
 
 export default defineConfig({
   base: './', // relative paths, so the build works from any folder (itch.io etc.)
-  build: { target: 'es2022', rolldownOptions: { input: ['index.html', 'online.html'] } },
+  build: { target: 'es2022' },
   plugins: [offline()],
   test: { include: ['tests/**/*.test.ts'] },
 });

@@ -47,6 +47,7 @@ import { shopScreen } from './ui/shop';
 import { causeOfDeath, modeName, shareText, summary, type RunResult } from './ui/summary';
 import { earn, findCombos, pay, reward } from './ui/wallet';
 import { bindArrange } from './ui/arrange';
+import type { Online } from './online/online';
 import { SettingsMenu } from './ui/settings';
 import { Ui, difficultyCard, ghostCard, ultimateRunning, upgradeCard, upgradeChips } from './ui/ui';
 
@@ -84,7 +85,7 @@ async function start(): Promise<void> {
   const arena = document.getElementById('arena')!;
   const renderer = new Renderer();
   await renderer.init(arena);
-  const touch = new TouchControls(() => pause());
+  const touch = new TouchControls(() => (online ? online.menu() : pause()));
   const input = new Input(arena, touch);
   input.grabs = true;
   const ui = new Ui();
@@ -115,6 +116,8 @@ async function start(): Promise<void> {
   });
 
   let mode: Phase = 'menu';
+  /** While you play with friends. The rest of this file waits until you are back. */
+  let online: Online | null = null;
   let met = new Set<Threat>();
   const dress = () => renderer.wear(loadWallet().wearing);
   dress();
@@ -751,6 +754,10 @@ async function start(): Promise<void> {
       return;
     }
     if (e.repeat || (e.code !== 'Escape' && e.code !== 'KeyP')) return;
+    if (online) {
+      if (e.code === 'Escape') online.escape();
+      return;
+    }
     if (mode === 'paused') resume();
     else pause();
   });
@@ -761,6 +768,10 @@ async function start(): Promise<void> {
     // Capped, so a long stall slows the game down instead of skipping ahead.
     const realDt = Math.min((now - last) / 1000, 0.1);
     last = now;
+    if (online) {
+      online.frame(performance.now(), realDt);
+      return;
+    }
     const dt = mode === 'playing' ? slowMotion.pass(realDt) : realDt;
     ui.hurt(mode === 'playing' && slowMotion.active);
 
@@ -840,9 +851,29 @@ async function start(): Promise<void> {
   };
   requestAnimationFrame(frame);
 
-  /** A page of its own, because most players never need it. */
-  const playOnline = () => {
-    location.href = './online.html';
+  /** Loaded when it is needed, because many never do. Stays loaded after that. */
+  let loaded: Promise<Online> | null = null;
+  const playOnline = async () => {
+    try {
+      loaded ??= import('./online/online').then(({ createOnline }) => createOnline({
+        ui, input, touch, audio,
+        leave: () => {
+          online = null;
+          showTitle();
+        },
+      }));
+      const next = await loaded;
+      if (online || game) return; // a run has begun in the meantime
+      online = next;
+      online.open();
+    } catch (err) {
+      console.error(err);
+      loaded = null;
+      ui.show({
+        title: 'Could not load', body: 'Playing with friends needs a connection. Try again in a moment.',
+        buttons: [{ label: 'Back', action: showTitle }],
+      });
+    }
   };
 
   const showTitle = () => {
@@ -882,19 +913,21 @@ async function start(): Promise<void> {
         ? [
           ...(challenge ? [accept] : []),
           { label: challenge ? 'Random run' : 'Play', quiet: !!challenge, action: chooseMode },
-          { label: 'Play with friends', quiet: true, action: playOnline },
+          { label: 'Play with friends', quiet: true, action: () => void playOnline() },
           { label: 'Daily challenge', quiet: true, action: showDaily },
           { label: `Shop: ${plural(loadWallet().credits, 'credit')}`, quiet: true, action: () => openShop(showTitle) },
           { label: 'Tutorial', quiet: true, action: startTutorial },
         ]
         : [
           { label: challenge ? 'Learn to play first' : 'Play', action: startTutorial },
-          ...(challenge ? [{ ...accept, quiet: true }] : [{ label: 'Play with friends', quiet: true, action: playOnline }]),
+          ...(challenge ? [{ ...accept, quiet: true }] : [{ label: 'Play with friends', quiet: true, action: () => void playOnline() }]),
         ],
       showSettings: true,
     });
   };
   showTitle();
+  // A friend's link leads straight to them.
+  if (query.has('room')) void playOnline();
   fullscreenTip.offer();
 
   if (import.meta.env.DEV) Object.assign(window, { debugGame: () => game });

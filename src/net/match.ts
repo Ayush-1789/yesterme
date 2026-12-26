@@ -1,7 +1,7 @@
 import { TICK_RATE } from '../config/balance';
 import { NET } from '../config/online';
 import { BTN, GONE, slotOf, withSlot } from '../sim/command';
-import { createFight } from '../sim/online';
+import { advance, createFight } from '../sim/online';
 import { isOwn, type Fight, type FightEvent, type Plan } from '../sim/online/fight';
 import { MOST_INPUTS, NEVER, type Heard, type Packet, type Stream } from './packet';
 
@@ -52,7 +52,7 @@ export class Match {
   /** The phones worked out different fights. Should never happen. */
   differs = false;
 
-  constructor(readonly id: number, readonly seat: number, plan: Plan, time = 0) {
+  constructor(readonly id: number, readonly seat: number, private readonly plan: Plan, time = 0) {
     this.now = createFight(plan);
     this.settled = createFight(plan);
     const all = plan.sides;
@@ -62,14 +62,14 @@ export class Match {
     this.ends = all.map(() => null);
   }
 
-  /** The other players who are still here. */
+  /** The other people who are still here. */
   get others(): number[] {
-    return this.peers.flatMap((_, seat) => (seat === this.seat || this.lost[seat] ? [] : [seat]));
+    return this.peers.flatMap((_, seat) => (seat === this.seat || this.lost[seat] || this.plan.bots[seat] ? [] : [seat]));
   }
 
   /** Whoever keeps the match from going on, longest first. */
   get missing(): number[] {
-    return this.peers.flatMap((_, seat) => (seat !== this.seat && this.ends[seat] === null && this.now.tick - this.inputs[seat]!.length >= NET.mostAhead ? [seat] : []))
+    return this.peers.flatMap((_, seat) => (seat !== this.seat && !this.plan.bots[seat] && this.ends[seat] === null && this.now.tick - this.inputs[seat]!.length >= NET.mostAhead ? [seat] : []))
       .sort((a, b) => this.peers[a]!.heardAt - this.peers[b]!.heardAt);
   }
 
@@ -210,15 +210,15 @@ export class Match {
     this.dirty = false;
     const { settled } = this;
     const { tick } = this.now;
-    const known = Math.min(tick, ...this.inputs.map((list, seat) => (this.ends[seat] === null ? list.length : tick)));
+    const known = Math.min(tick, ...this.inputs.map((list, seat) => (this.ends[seat] === null && !this.plan.bots[seat] ? list.length : tick)));
     while (settled.tick < known) {
-      settled.step(this.commands(settled.tick));
+      advance(settled, this.commands(settled.tick));
       events.push(...settled.events);
       if (settled.tick % CHECK_EVERY === 0) this.check(settled);
     }
     const before = this.now.ships;
     const next = settled.copy();
-    while (next.tick < tick) next.step(this.commands(next.tick));
+    while (next.tick < tick) advance(next, this.commands(next.tick));
     this.now = next;
     return { events, jumps: next.ships.map((s, i) => ({ x: before[i]!.x - s.x, y: before[i]!.y - s.y })) };
   }
@@ -231,7 +231,7 @@ export class Match {
     // When the delay gets shorter, one input is left out. Never one that matters.
     if (own.length < want || isTap(input)) own.push(input);
     while (own.length < want) own.push(again(input));
-    this.now.step(this.commands(this.now.tick));
+    advance(this.now, this.commands(this.now.tick));
     // If the others' input for it is here already, it can settle.
     this.dirty = true;
     return this.now.events.filter((e) => isOwn(e, this.seat));
@@ -240,13 +240,14 @@ export class Match {
   private choosePace(): void {
     const { ping } = this;
     const { far } = NET;
-    if (this.peers.length <= 2 || ping === null) return;
+    if (this.others.length < 2 || ping === null) return;
     if (ping >= far.ping) this.delay = far.delay;
     else if (ping < far.near) this.delay = NET.delay;
   }
 
   private commands(tick: number): number[] {
     return this.inputs.map((known, seat) => {
+      if (this.plan.bots[seat]) return 0;
       const end = this.ends[seat] ?? null;
       if (end !== null && tick >= end) return GONE;
       if (tick < known.length) return known[tick]!;

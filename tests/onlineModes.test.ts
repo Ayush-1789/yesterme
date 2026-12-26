@@ -1,16 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { ARENA, PLAYER } from '../src/config/balance';
-import { BOSS, FIGHTER, GEAR, GEARS, HEIST, ONLINE_VERSION, PHASES, POSSESSION, type OnlineModeId } from '../src/config/online';
+import { BOSS, FIGHTER, GEAR, GEARS, HEIST, ONLINE_ARENAS, ONLINE_VERSION, PHASES, PLACES, POSSESSION, ULTS, type OnlineModeId } from '../src/config/online';
 import type { Profile, Setup } from '../src/net/talk';
-import { nextSides, planFor, problemWith, sidesOf } from '../src/online/room';
+import { botsIn, changeBots, everyone, nextSides, planFor, problemWith, readSetup, sidesOf } from '../src/online/room';
 import { BTN, GONE, packCommand, withSlot } from '../src/sim/command';
+import { advance, createFight } from '../src/sim/online';
 import { Boss } from '../src/sim/online/boss';
 import type { Fight, Plan } from '../src/sim/online/fight';
 import { Heist } from '../src/sim/online/heist';
+import { mouthsOf } from '../src/sim/online/places';
 import { Possession } from '../src/sim/online/possession';
-import { playMatch } from './onlineBot';
+import { planOf, playMatch } from './onlineBot';
 
-const plan = (mode: OnlineModeId, sides: number[], seed = 1): Plan => ({ mode, sides, seed, attacks: ['cage', 'mines', 'dark'] });
+const plan = (mode: OnlineModeId, sides: number[], seed = 1, more: Partial<Plan> = {}): Plan => planOf(mode, sides, { seed, attacks: ['cage', 'mines', 'dark'], ...more });
 const wait = (f: Fight, ticks: number, commands: (seat: number) => number = () => 0) => {
   for (let i = 0; i < ticks; i++) f.step(f.ships.map((s) => commands(s.seat)));
 };
@@ -165,6 +167,31 @@ describe('Heist', () => {
     expect(f.ships[0]!.in).toBe(true);
   });
 
+  it('has a golden core each round, worth five and too heavy to dash with', () => {
+    const f = go(new Heist(plan('heist', [0, 1])));
+    f.cores = [];
+    f.nodes = f.nodes.map(() => 9999);
+    Object.assign(f.ships[0]!, { x: HEIST.gold.x, y: HEIST.gold.y });
+    f.ships[1]!.y = 60;
+    wait(f, HEIST.gold.from - 1);
+    expect(f.ships[0]!.gold).toBe(false);
+    wait(f, 1);
+    expect(f.ships[0]!.gold).toBe(true);
+    wait(f, 5, () => packCommand(BTN.dash | BTN.left, 0));
+    expect(f.ships[0]!.x).toBeGreaterThan(HEIST.gold.x - 20);
+    f.ships[0]!.health = 1;
+    f.ships[0]!.safe = 0;
+    f.hurt(f.ships[0]!, 5, 1);
+    expect(f.gold.seat).toBe(-1);
+    Object.assign(f.ships[1]!, { x: f.gold.x, y: f.gold.y });
+    wait(f, 1);
+    expect(f.gold.seat).toBe(1);
+    Object.assign(f.ships[1]!, Heist.vault(1));
+    wait(f, 1);
+    expect(f.vaults).toEqual([0, HEIST.gold.worth]);
+    expect(f.gold.banked).toBe(true);
+  });
+
   it('goes into overtime when it is level, and the first to be ahead wins', () => {
     const f = new Heist(plan('heist', [0, 1]));
     for (let i = 0; i < 40_000 && !f.overtime; i++) wait(f, 1, () => withSlot(0, 2));
@@ -248,7 +275,7 @@ describe('Be the boss', () => {
     const drop = (seat: number) => {
       const s = f.ships[seat]!;
       s.safe = 0;
-      f.shots.push({ id: 900, side: 0, seat: 0, x: s.x, y: s.y - 8, vx: 0, vy: 1, aim: 256, speed: 1, left: 9, damage: 15, radius: 5, bounces: 0, turn: 0, pierces: false, ball: true, hit: [] });
+      f.shots.push({ id: 900, side: 0, seat: 0, x: s.x, y: s.y - 8, vx: 0, vy: 1, aim: 256, speed: 1, left: 9, damage: 15, radius: 5, bounces: 0, turn: 0, pierces: false, ball: true, hit: [], still: 0, bent: 0 });
       wait(f, 1);
     };
     drop(1);
@@ -270,7 +297,139 @@ describe('Be the boss', () => {
   });
 });
 
+describe('ultimates online', () => {
+  const near = (ships: Plan['ships']) => {
+    const f = go(new Possession(plan('possession', [0, 1, 2], 1, { ships })));
+    f.bodies = [];
+    f.ships.forEach((s, i) => Object.assign(s, { x: 500 + i * 120, y: 360, safe: 0, charge: ULTS.charge }));
+    f.ships[2]!.x = 1200;
+    return f;
+  };
+  const ult = (f: Fight) => wait(f, 1, (seat) => (seat === 0 ? packCommand(BTN.ultimate, 0) : 0));
+  const bullet = (f: Fight) => {
+    f.launch({ side: 1, seat: 1, x: 600, y: 360, aim: 512, speed: 5, left: 500, damage: 15, radius: 5, ball: false });
+    return f.shots[0]!;
+  };
+
+  it('take less than a quarter of anybody’s health', () => {
+    for (const hit of [ULTS.nova.hit, ULTS.decoy.hit]) expect(FIGHTER.health / hit).toBeGreaterThanOrEqual(4);
+  });
+
+  it('need charging, which hits speed up', () => {
+    const f = near(['dart', 'dart', 'dart']);
+    f.ships[0]!.charge = 0;
+    ult(f);
+    expect(f.ships[1]!.health).toBe(POSSESSION.health);
+    wait(f, 1, (seat) => (seat === 0 ? shoot : 0));
+    wait(f, 20);
+    expect(f.ships[0]!.charge).toBe(22 + ULTS.hit);
+  });
+
+  it('Nova clears bullets and hurts whoever is near', () => {
+    const f = near(['dart', 'dart', 'dart']);
+    bullet(f);
+    ult(f);
+    expect(f.shots).toHaveLength(0);
+    expect(f.ships.map((s) => s.health)).toEqual([200, 200 - ULTS.nova.hit, 200]);
+    expect(f.ships[0]!.charge).toBe(0);
+  });
+
+  it('Decoy hides you, draws fire and blows up', () => {
+    const f = near(['drifter', 'dart', 'dart']);
+    ult(f);
+    expect(f.targets(1).map((t) => t.x)).not.toContain(f.ships[0]!.x);
+    expect(f.targets(1)).toHaveLength(2);
+    f.bodies[0]!.work = 256;
+    Object.assign(f.bodies[0]!, { x: f.ships[1]!.x, y: f.ships[1]!.y - 20, act: 2 });
+    f.ships[1]!.safe = 0;
+    wait(f, 2);
+    expect(f.bodies).toHaveLength(0);
+    expect(f.ships[1]!.health).toBe(200 - ULTS.decoy.hit);
+    wait(f, ULTS.decoy.ticks);
+    expect(f.ships[0]!.cloak).toBe(0);
+  });
+
+  it('Time stop holds rivals and their bullets, who then take half', () => {
+    const f = near(['longshot', 'dart', 'dart']);
+    const b = bullet(f);
+    ult(f);
+    const { x } = f.ships[1]!;
+    const at = b.x;
+    wait(f, 60, () => packCommand(BTN.right, 0));
+    expect(f.ships[1]!.x).toBe(x);
+    expect(b.x).toBe(at);
+    f.hurt(f.ships[1]!, 20, 0);
+    expect(f.ships[1]!.health).toBe(190);
+    wait(f, 70, () => packCommand(BTN.right, 0));
+    expect(f.ships[1]!.x).toBeGreaterThan(x);
+  });
+
+  it('Betrayal turns bullets around and sends a copy of you', () => {
+    const f = near(['phantom', 'dart', 'dart']);
+    const b = bullet(f);
+    ult(f);
+    expect(b).toMatchObject({ side: 0, seat: 0 });
+    expect(b.vx).toBeGreaterThan(0);
+    wait(f, 120);
+    expect(f.ships[1]!.health).toBeLessThan(200 - 15);
+    wait(f, ULTS.betrayal.ticks);
+    expect(f.bodies).toHaveLength(0);
+  });
+});
+
+describe('arenas online', () => {
+  const at = (arena: Plan['arena']) => {
+    const f = go(new Heist(plan('heist', [0, 1], 1, { arena })));
+    f.ships[1]!.y = 60;
+    return f;
+  };
+
+  it('Bumpers throw ships away and send bullets back', () => {
+    const f = at('bumpers');
+    const [x, y] = PLACES.bumpers[2];
+    Object.assign(f.ships[0]!, { x: x - 110, y });
+    wait(f, 1, (seat) => (seat ? 0 : shoot));
+    const b = f.shots[0]!;
+    wait(f, 5);
+    expect(b.vx).toBeLessThan(0);
+    wait(f, 25, (seat) => (seat ? 0 : packCommand(BTN.right, 0)));
+    expect(Math.hypot(f.ships[0]!.x - x, f.ships[0]!.y - y)).toBeGreaterThan(PLACES.bumpers[2][2]);
+  });
+
+  it('Wormholes carry ships across, and turn one bullet into three', () => {
+    const f = at('wormholes');
+    const [from, to] = mouthsOf(f.scene!) as [{ x: number; y: number }, { x: number; y: number }];
+    Object.assign(f.ships[0]!, from);
+    f.launch({ side: 0, seat: 0, x: from.x, y: from.y, aim: 0, speed: 1, left: 50, damage: 15, radius: 5, ball: false });
+    wait(f, 1);
+    expect(Math.hypot(f.ships[0]!.x - to.x, f.ships[0]!.y - to.y)).toBeLessThan(5);
+    expect(f.shots).toHaveLength(3);
+    wait(f, 5);
+    expect(f.shots).toHaveLength(3);
+    expect(Math.hypot(f.ships[0]!.x - to.x, f.ships[0]!.y - to.y)).toBeLessThan(15);
+  });
+});
+
+describe('computer players', () => {
+  it('work out the same moves on a copy of the match', () => {
+    const f = createFight(plan('boss', [0, 1, 1], 4, { bots: [true, true, false] }));
+    for (let i = 0; i < 1500; i++) advance(f, [0, 0, shoot]);
+    const [a, b] = [f.copy(), f.copy()];
+    for (let i = 0; i < 300; i++) for (const c of [a, b]) advance(c, [0, 0, shoot]);
+    expect(a.hash()).toBe(b.hash());
+    expect(Math.hypot(a.ships[1]!.x - 200, a.ships[1]!.y - 360)).toBeGreaterThan(5);
+  });
+});
+
 describe('whole matches', () => {
+  for (const arena of ONLINE_ARENAS) {
+    it(`end in ${arena} too, with every ship`, () => {
+      const more = { arena, ships: ['dart', 'drifter', 'longshot', 'phantom'] } as const;
+      for (const [mode, sides] of [['possession', [0, 1, 2, 3]], ['heist', [0, 1, 0, 1]], ['boss', [0, 1, 1, 1]]] as const) {
+        expect(playMatch(plan(mode, [...sides], 2, more)).phase).toBe('over');
+      }
+    });
+  }
   for (const [mode, sides] of [['possession', [0, 1, 2]], ['possession', [0, 1, 2, 3]], ['heist', [0, 1]], ['heist', [0, 1, 0, 1]], ['boss', [1, 0]], ['boss', [0, 1, 1, 1]]] as const) {
     it(`${mode} with ${sides.length} ends, stays in the arena and copies exactly`, () => {
       const f = playMatch(plan(mode, [...sides], 3), (now) => {
@@ -290,14 +449,29 @@ describe('whole matches', () => {
 
 describe('the lobby', () => {
   const people = (n: number): Profile[] => Array.from({ length: n }, (_, i) => ({
-    page: 10 + i, name: `P${i}`, version: ONLINE_VERSION, busy: false, attacks: i ? ['laser', 'hole', 'cage'] : ['laser', 'hole', 'summon'],
+    page: 10 + i, name: `P${i}`, version: ONLINE_VERSION, busy: false, attacks: i ? ['laser', 'hole', 'cage'] : ['laser', 'hole', 'summon'], ship: 'dart', again: false,
   }));
-  const setup = (mode: OnlineModeId, more: Partial<Setup> = {}): Setup => ({ mode, boss: 0, right: [], ...more });
+  const setup = (mode: OnlineModeId, more: Partial<Setup> = {}): Setup => ({ mode, boss: 0, right: [], bots: 0, arena: null, ...more });
 
   it('knows how many each mode is for', () => {
     const fits = (mode: OnlineModeId) => [1, 2, 3, 4].filter((n) => !problemWith(setup(mode), people(n)));
     expect([fits('possession'), fits('heist'), fits('boss')]).toEqual([[3, 4], [2, 4], [2, 3, 4]]);
     expect(problemWith(setup('boss'), [...people(2), { ...people(3)[2]!, version: 0 }])).toContain('reload');
+  });
+
+  it('fills empty places with computer players', () => {
+    const count = (mode: OnlineModeId, n: number, bots = 0) => botsIn(setup(mode, { bots }), n);
+    // Nobody is made to play alone with them, but may.
+    expect([count('possession', 1), count('possession', 2), count('possession', 3), count('heist', 3), count('boss', 2)]).toEqual([0, 1, 0, 1, 0]);
+    expect([count('heist', 1, 1), count('heist', 2, 1), count('boss', 4, 3)]).toEqual([1, 2, 0]);
+    expect(changeBots(setup('possession'), 2, true)!.bots).toBe(2);
+    expect(changeBots(setup('possession'), 2, false)).toBeNull();
+    expect(changeBots(setup('heist', { bots: 1 }), 1, false)!.bots).toBe(0);
+    const s = setup('boss', { bots: 2, boss: -1, arena: 'bumpers' });
+    const all = everyone(s, people(2));
+    expect(planFor(s, all, 9)).toMatchObject({ sides: [1, 1, 0, 1], bots: [false, false, true, true], arena: 'bumpers', attacks: { length: 3 } });
+    expect(problemWith(s, all)).toBeNull();
+    expect(readSetup({ ...s, bots: 99, arena: 'nowhere' as never })).toMatchObject({ bots: 4, arena: null });
   });
 
   it('goes through all bosses and all ways to make teams', () => {

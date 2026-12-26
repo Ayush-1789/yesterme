@@ -10,12 +10,12 @@ import { forSeats, type ServerMessage } from '../src/net/messages';
 import { NEVER, decode, encode } from '../src/net/packet';
 import type { Plan } from '../src/sim/online/fight';
 import { Rng } from '../src/sim/math';
-import { Bot } from './onlineBot';
+import { Bot, planOf } from './onlineBot';
 
 const PLANS: Record<string, Plan> = {
-  possession: { mode: 'possession', seed: 5, sides: [0, 1, 2, 3], attacks: [] },
-  heist: { mode: 'heist', seed: 5, sides: [0, 1], attacks: [] },
-  boss: { mode: 'boss', seed: 5, sides: [1, 0, 1, 1], attacks: ['laser', 'hole', 'summon'] },
+  possession: planOf('possession', [0, 1, 2, 3], { seed: 5, arena: 'wormholes', ships: ['dart', 'drifter', 'longshot', 'phantom'] }),
+  heist: planOf('heist', [0, 1], { seed: 5, arena: 'bumpers', ships: ['longshot', 'drifter'] }),
+  boss: planOf('boss', [1, 0, 1, 1], { seed: 5, ships: ['phantom', 'dart', 'drifter', 'dart'] }),
 };
 
 describe('packets', () => {
@@ -60,7 +60,7 @@ function playOver(plan: Plan, net: Net, seconds: number, { late = 0, gone = -1, 
       phones[to]!.match.receive(decode(bytes)!, phones[to]!.clock + time);
     }
     phones.forEach((p, seat) => {
-      if ((seat === 1 && time < late) || (seat === gone && time >= goneAt)) return;
+      if (plan.bots[seat] || (seat === 1 && time < late) || (seat === gone && time >= goneAt)) return;
       const { match, bot } = p;
       for (const o of match.others) if (match.silence(o, p.clock + time) > NET.lostMs) match.lose(o);
       const { events, jumps } = match.settle();
@@ -131,6 +131,17 @@ describe('a match over the internet', () => {
         expect(match.now.ships[2]!.gone).toBe(true);
         expect(match.now.phase === 'over' || match.now.tick > 2000).toBe(true);
       }
+    }
+  });
+
+  it('stays the same with computer players, who send nothing', () => {
+    const plan = planOf('heist', [0, 1, 0, 1], { seed: 8, arena: 'clockwork', ships: ['phantom', 'longshot', 'drifter', 'dart'], bots: [false, false, true, true] });
+    const phones = playOver(plan, { delay: 55, jitter: 20, loss: 0.05 }, 60).slice(0, 2);
+    for (const { match, stalled } of phones) {
+      expect(match.differs).toBe(false);
+      expect(stalled).toBe(0);
+      expect(match.others).toHaveLength(1);
+      expect(match.now.tick).toBeGreaterThan(3400);
     }
   });
 

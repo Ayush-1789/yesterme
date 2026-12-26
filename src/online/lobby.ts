@@ -1,9 +1,16 @@
-import { ATTACKS, ATTACK_PICKS, EXTRA_ATTACKS, ONLINE_MODES, ONLINE_MODE_IDS, gearOf, type ExtraAttackId, type OnlineModeId } from '../config/online';
+import { ARENAS } from '../config/arenas';
+import {
+  ATTACKS, ATTACK_PICKS, EXTRA_ATTACKS, ONLINE_ARENAS, ONLINE_MODES, ONLINE_MODE_IDS, ULT_HELP, gearOf,
+  type ExtraAttackId, type OnlineArenaId, type OnlineModeId,
+} from '../config/online';
+import { SHIPS, ULTIMATES, type ShipId } from '../config/ships';
 import type { Profile, Setup } from '../net/talk';
 import type { IconId } from '../render/icons';
-import { UPGRADE_ICONS, css } from '../render/looks';
+import { SHIP_LOOKS, UPGRADE_ICONS, css } from '../render/looks';
 import { gearLevel, type Ship } from '../sim/online/fight';
 import { icon, make } from '../ui/dom';
+import { loadWallet } from '../ui/storage';
+import { EMOTES } from './emotes';
 import { ATTACK_ICONS } from './hud';
 import { distinctNames, sidesOf } from './room';
 import { colorsFor } from './view';
@@ -24,24 +31,44 @@ const button = (className: string, action: (() => void) | null, ...content: (Nod
 
 export interface LobbyView {
   setup: Setup;
+  /** Computer players included. */
   people: readonly Profile[];
   own: number;
   isHost: boolean;
   onMode: (mode: OnlineModeId) => void;
   onSides: () => void;
   onAttacks: (ids: ExtraAttackId[]) => void;
+  onArena: (arena: OnlineArenaId | null) => void;
+  /** With one computer player fewer or more, if that works. */
+  fewer: Setup | null;
+  more: Setup | null;
+  onBots: (setup: Setup) => void;
+  onShip: (ship: ShipId) => void;
+  onEmote: (which: number) => void;
+  /** What people are saying right now, by page. */
+  faces: ReadonlyMap<number, string>;
 }
 
+/** One small button for each emote. */
+export const emoteRow = (say: (which: number) => void): HTMLButtonElement[] => EMOTES.map(({ face, name, key }, i) => {
+  const b = button('emote', () => say(i), face, make('kbd', 'keys', key));
+  b.setAttribute('aria-label', name);
+  b.title = `${name} (${key})`;
+  return b;
+});
+
 /** Who is here, what you are going to play, and who is on whose side. */
-export function lobby({ setup, people, own, isHost, onMode, onSides, onAttacks }: LobbyView): HTMLElement {
+export function lobby(v: LobbyView): HTMLElement {
+  const { setup, people, own, isHost, onMode, onSides, onAttacks, faces } = v;
   const seat = people.findIndex((p) => p.page === own);
   const sides = sidesOf(setup, people);
   const names = distinctNames(people);
   const colors = colorsFor(sides, Math.max(0, seat), setup.mode === 'boss');
   const chips = (only: (i: number) => boolean) => people.flatMap((p, i) => {
     if (!only(i)) return [];
-    const chip = make('span', 'friend', setup.mode === 'boss' && sides[i] === 0 ? icon('daemon-skull') : make('span', 'dot'),
-      `${names[i]}${p.page === own ? ' (you)' : ''}${p.busy ? ', in a match' : ''}`);
+    const chip = make('span', 'friend', icon(setup.mode === 'boss' && sides[i] === 0 ? 'daemon-skull' : SHIP_LOOKS[p.ship].icon),
+      `${names[i]}${p.page === own ? ' (you)' : p.page < 0 ? ' (computer)' : ''}${p.busy ? ', in a match' : ''}`,
+      ...(faces.has(p.page) ? [make('span', 'said', faces.get(p.page)!)] : []));
     chip.style.color = css(colors[i]!);
     return [chip];
   });
@@ -51,6 +78,12 @@ export function lobby({ setup, people, own, isHost, onMode, onSides, onAttacks }
   const canMix = setup.mode === 'boss' ? people.length > 1 : setup.mode === 'heist' && people.length === 4;
   const row = make('div', 'friends', ...teams);
   if (canMix && isHost) row.append(button('small', onSides, setup.mode === 'boss' ? 'Change boss' : 'Mix teams'));
+  if (isHost && v.fewer) {
+    const fewer = button('small', () => v.onBots(v.fewer!), '−');
+    fewer.setAttribute('aria-label', 'Fewer computer players');
+    row.append(fewer);
+  }
+  if (isHost && v.more) row.append(button('small', () => v.onBots(v.more!), '+ Computer'));
 
   const modes = ONLINE_MODE_IDS.map((id) => {
     const m = ONLINE_MODES[id];
@@ -62,8 +95,24 @@ export function lobby({ setup, people, own, isHost, onMode, onSides, onAttacks }
     return card;
   });
   const boss = setup.mode === 'boss' && people.length > 1 ? people[sides.indexOf(0)] : undefined;
-  return make('div', 'lobby', row, make('div', 'modes', ...modes),
-    ...(boss ? [boss.page === own ? attackPicker(boss.attacks, onAttacks) : make('p', 'soft', `${boss.name} is the boss and picks ${ATTACK_PICKS} attacks.`)] : []));
+  const line = (label: string, ...content: (Node | string)[]) => make('div', 'pack-row', make('span', 'pack-label', label), ...content);
+  const pick = (text: string, on: boolean, action: (() => void) | null) => {
+    const b = button(on ? 'on' : '', action, text);
+    b.setAttribute('aria-pressed', String(on));
+    return b;
+  };
+  const arenas = isHost
+    ? [null, ...ONLINE_ARENAS].map((id) => pick(id ? ARENAS[id].name : 'Plain', id === setup.arena, () => v.onArena(id)))
+    : [setup.arena ? ARENAS[setup.arena].name : 'Plain'];
+  const { ship, ships } = loadWallet();
+  const { ultimate } = SHIPS[ship];
+  const bossed = setup.mode === 'boss' && people[sides.indexOf(0)]?.page === own;
+  const pack = make('div', 'loadout-picker', line('Arena', ...arenas),
+    ...(bossed ? [] : [line('Ship', ...ships.map((id) => pick(SHIPS[id].name, id === ship, () => v.onShip(id))),
+      make('span', 'pack-power', make('strong', '', ULTIMATES[ultimate].name), `: ${ULT_HELP[ultimate]}`))]));
+  return make('div', 'lobby', row, make('div', 'modes', ...modes), pack,
+    ...(boss ? [boss.page === own ? attackPicker(boss.attacks, onAttacks) : make('p', 'soft', `${boss.name} is the boss${boss.page < 0 ? '' : ` and picks ${ATTACK_PICKS} attacks`}.`)] : []),
+    ...(people.filter((p) => p.page >= 0).length > 1 ? [make('div', 'emotes', ...emoteRow(v.onEmote))] : []));
 }
 
 /** Choosing a fourth attack takes out the one chosen first. */

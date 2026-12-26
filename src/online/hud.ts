@@ -1,11 +1,13 @@
 import { TICK_RATE } from '../config/balance';
-import { ATTACKS, BOSS, HEIST, PHASES, type AttackId } from '../config/online';
+import { ATTACKS, BOSS, HEIST, PHASES, ULTS, type AttackId, type OnlineArenaId } from '../config/online';
+import { ULTIMATES } from '../config/ships';
 import type { IconId } from '../render/icons';
 import { css } from '../render/looks';
 import { Boss } from '../sim/online/boss';
 import type { Fight } from '../sim/online/fight';
 import { Heist } from '../sim/online/heist';
 import { Possession } from '../sim/online/possession';
+import { ultimateOf } from '../sim/online/ultimates';
 import { clockText, el, icon, make } from '../ui/dom';
 
 /** Who plays, as this phone sees them. */
@@ -81,10 +83,23 @@ function score(f: Fight, cast: Cast): { key: string; build: () => Node[] } {
   };
 }
 
+const ARENA_HINTS: Readonly<Record<OnlineArenaId, string>> = {
+  bumpers: 'Every hit charges a bumper until it bursts.',
+  wormholes: 'One bullet goes into a wormhole, three come out.',
+  clockwork: 'Dash through the hands of the clock.',
+  grinder: 'The belts carry you. Stay away from the walls on the left and right.',
+};
+/** How long the arena is explained at the start of a match. */
+const ARENA_HINT = 5 * TICK_RATE;
+
 /** What to do right now, for somebody who does not know the mode by heart. */
 function hint(f: Fight, cast: Cast, touch: boolean): string {
   const own = f.ships[cast.seat]!;
   const first = f.phase === 'ready' && f.round === 1;
+  if (f.phase === 'play' && own.still > 0) return 'You are frozen!';
+  if (f.phase === 'play' && own.cloak > 0) return 'Nobody can see you.';
+  const started = f instanceof Boss ? BOSS.ticks - f.time : f.round === 1 ? f instanceof Heist ? HEIST.roundTicks - f.time : (f as Possession).clock : Infinity;
+  if (f.scene && f.phase === 'play' && started < ARENA_HINT) return ARENA_HINTS[f.scene.id];
   if (f instanceof Possession) {
     const soul = f.souls[cast.seat]!;
     if (first) return 'Be the last ship alive. If you die, you can still kill as a ghost and come back.';
@@ -103,7 +118,12 @@ function hint(f: Fight, cast: Cast, touch: boolean): string {
     if (f.phase === 'ready') return f.round === 2 ? 'Your last round comes back as your crew and does it all again.' : '';
     if (f.phase !== 'play') return '';
     if (!own.in) return `Back in ${seconds(own.work)}…`;
+    if (own.gold) return `The golden core is worth ${HEIST.gold.worth}. Bring it home! You cannot dash with it.`;
     if (f.overtime) return 'The next one to be ahead wins!';
+    const { gold } = f;
+    const carrier = f.ships[gold.seat];
+    if (carrier) return carrier.side === own.side ? `${cast.names[carrier.seat]} has the golden core. Cover them!` : `${cast.names[carrier.seat]} has the golden core. Stop them!`;
+    if (!gold.banked && gold.wait <= HEIST.gold.warn) return gold.wait ? 'A golden core is coming…' : `Get the golden core. It is worth ${HEIST.gold.worth}!`;
     return own.load >= HEIST.carry ? 'You are full. Bring them home.' : '';
   }
   if (!(f instanceof Boss)) return '';
@@ -160,13 +180,14 @@ export class Hud {
     });
     el('attack-buttons').replaceChildren(...this.buttons.map((b) => b.button));
     el('attacks').hidden = !boss;
+    el('power').hidden = !!boss;
     document.body.classList.toggle('is-boss', !!boss);
     el('touch-fire-button').textContent = boss ? 'Ring' : 'Fire';
     el('touch-dash').textContent = boss ? 'Charge' : 'Dash';
   }
 
   end(): void {
-    el('attacks').hidden = true;
+    el('attacks').hidden = el('power').hidden = el('emote-row').hidden = true;
     document.body.classList.remove('is-boss');
     for (const id of ['score', 'hint', 'news', 'route']) el(id).textContent = '';
   }
@@ -181,6 +202,14 @@ export class Hud {
     setText('hint', message ? '' : hint(f, cast, touch));
     setText('news', message || news(f, cast));
     el('news').classList.toggle('big', !message && f.phase === 'ready');
+    const own = f.ships[cast.seat]!;
+    if (!this.buttons.length) {
+      const { name } = ULTIMATES[ultimateOf(f, cast.seat)];
+      const ready = own.charge >= ULTS.charge;
+      setText('power-label', ready ? `Press E: ${name}` : name);
+      el('power').classList.toggle('ready', ready);
+      el('power-fill').style.transform = `scaleX(${own.charge / ULTS.charge})`;
+    }
     if (!this.buttons.length || !(f instanceof Boss)) return;
     el('energy-fill').style.transform = `scaleX(${f.energy / BOSS.energy})`;
     for (const { id, button } of this.buttons) {

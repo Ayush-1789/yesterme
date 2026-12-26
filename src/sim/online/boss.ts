@@ -59,6 +59,10 @@ export class Boss extends Fight {
     return this.ships.filter((s) => s.side === HUNTERS);
   }
 
+  override isHuge(ship: Ship): boolean {
+    return ship.seat === this.boss;
+  }
+
   /** The attacks on the boss's three extra buttons. */
   get extras(): readonly AttackId[] {
     return this.plan.attacks;
@@ -187,6 +191,10 @@ export class Boss extends Fight {
   private lead(boss: Ship, cmd: number): void {
     boss.unhurt = 0;
     boss.safe = 0;
+    if (boss.still > 0) {
+      boss.still--;
+      return;
+    }
     if (boss.sore > 0) boss.sore--;
     if (this.recover > 0) this.recover--;
     if (this.weak.left > 0) this.weak.left--;
@@ -235,7 +243,7 @@ export class Boss extends Fight {
     let best: Ship | null = null;
     let least = Infinity;
     for (const s of this.hunters) {
-      const off = s.in ? Math.abs(aimOff(boss.aim, aimAlong(s.x - boss.x, s.y - boss.y))) : Infinity;
+      const off = s.in && !s.cloak ? Math.abs(aimOff(boss.aim, aimAlong(s.x - boss.x, s.y - boss.y))) : Infinity;
       if (off < least) [best, least] = [s, off];
     }
     return best;
@@ -400,6 +408,10 @@ export class Boss extends Fight {
   }
 
   private live(b: Body): void {
+    if (b.still > 0) {
+      b.still--;
+      return;
+    }
     if (b.kind === 'cage') {
       if (--b.wait <= 0) this.bodies = this.bodies.filter((o) => o !== b);
       return;
@@ -454,7 +466,7 @@ export class Boss extends Fight {
     let found: Ship | null = null;
     let nearest = Infinity;
     for (const s of this.hunters) {
-      const d = s.in ? dist2(b.x, b.y, s.x, s.y) : Infinity;
+      const d = s.in && !s.cloak ? dist2(b.x, b.y, s.x, s.y) : Infinity;
       if (d < nearest) [found, nearest] = [s, d];
     }
     return found;
