@@ -2,8 +2,8 @@ import { type Container, Mesh, MeshGeometry, Shader } from 'pixi.js';
 import { ARENA } from '../config/balance';
 
 const MOST_WAVES = 8;
-/** What the edges of the ground are lit with, unless something is special about the round. */
-const EDGE = 0x4fae98;
+/** The hint of color in the ground, unless something is special about the round. */
+const TINT = 0x3f8f9e;
 /** Seconds the ground takes to change to another color, roughly. */
 const FADE = 0.6;
 
@@ -36,71 +36,57 @@ void main() {
 }`;
 
 /**
- * Ground cut into steps, like a map of a mountain. Each step is a shade lighter than the one
- * below it, throws a soft shadow on it, and has a thin lit edge.
+ * A few large sheets lying on each other. Each is barely lighter than the one below and throws a
+ * soft shadow on it. There are no lines and nothing small, since those would compete with bullets.
  */
 const FRAGMENT = `#version 300 es
 precision highp float;
 in vec2 vAt;
 out vec4 color;
 uniform float uTime;
-uniform vec2 uShip;
-uniform vec3 uEdge;
+uniform vec3 uTint;
 /** x, y, how far the crest has come, and how strong it still is. */
 uniform vec4 uWaves[${MOST_WAVES}];
 
 float ground(vec2 p) {
-  float t = uTime * 0.045;
-  vec2 q = p * 0.0052;
-  q += 0.75 * vec2(sin(q.y * 1.3 + t), cos(q.x * 1.1 - t * 0.8));
-  q += 0.35 * vec2(sin(q.y * 2.7 - t * 1.1 + 2.0), cos(q.x * 2.3 + t + 1.0));
-  return sin(q.x * 0.9 + t) + sin(q.y * 1.15 - t * 0.7) + 0.6 * sin((q.x + q.y) * 1.25 + 1.7) + 0.3 * sin((q.x - q.y) * 2.6 - t);
+  float t = uTime * 0.03;
+  vec2 q = p * 0.0030;
+  q += 0.7 * vec2(sin(q.y * 1.3 + t), cos(q.x * 1.1 - t * 0.8));
+  q += 0.3 * vec2(sin(q.y * 2.7 - t * 1.1 + 2.0), cos(q.x * 2.3 + t + 1.0));
+  return sin(q.x * 0.9 + t) + sin(q.y * 1.15 - t * 0.7) + 0.6 * sin((q.x + q.y) * 1.25 + 1.7);
 }
 
 void main() {
   float lit = 0.0;
-  float lift = 0.0;
   for (int i = 0; i < ${MOST_WAVES}; i++) {
     vec4 w = uWaves[i];
     if (w.w <= 0.0) continue;
-    float off = (distance(vAt, w.xy) - w.z) / 80.0;
-    float crest = exp(-off * off) * w.w;
-    lift += crest;
-    lit = max(lit, crest);
+    float off = (distance(vAt, w.xy) - w.z) / 90.0;
+    lit += exp(-off * off) * w.w;
   }
-  // The ground sinks a little under your ship.
-  vec2 near = (vAt - uShip) / 150.0;
-  float h = (ground(vAt) - 0.75 * exp(-dot(near, near)) + lift * 1.3) * 2.6 + 20.0;
+  float h = (ground(vAt) + lit * 0.35) * 1.5 + 10.0;
   float level = floor(h);
   float up = h - level;
   float slope = max(fwidth(h), 0.0005);
-  // Pixels to the edge of this step, and to the foot of the next one.
-  float toEdge = up / slope;
-  float toNext = (1.0 - up) / slope;
-  float high = clamp((level - 12.0) / 15.0, 0.0, 1.0);
-  vec3 base = mix(vec3(0.020, 0.027, 0.031), vec3(0.068, 0.088, 0.094), high);
-  base += uEdge * (0.012 + 0.05 * high * high);
-  base *= 1.0 - 0.5 * exp(-toNext / 9.0);
-  // Every fourth edge is drawn stronger, as on a map.
-  float strong = mod(level, 4.0) < 0.5 ? 1.0 : 0.0;
-  float line = 1.0 - smoothstep(0.6 + 0.5 * strong, 1.7 + 0.5 * strong, toEdge);
-  // Steep ground would be nothing but lines.
-  line *= 1.0 - smoothstep(0.12, 0.4, slope);
-  float glow = exp(-toEdge / 10.0) * 0.07;
-  vec3 c = base + uEdge * (line * (0.09 + 0.12 * strong) + glow) + uEdge * lit * (line * 0.7 + 0.06);
-  color = vec4(c, 1.0);
+  float high = clamp((level - 6.0) / 8.0, 0.0, 1.0);
+  vec3 below = mix(vec3(0.014, 0.018, 0.023), vec3(0.042, 0.052, 0.061), high);
+  below += uTint * (0.006 + 0.034 * high);
+  float shade = 1.0 - 0.45 * exp(-(1.0 - up) / slope / 26.0);
+  // A little noise, or such dark shades would show as bands.
+  float noise = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+  color = vec4(below * shade + uTint * lit * 0.03 + noise / 255.0, 1.0);
 }`;
 
 const rgb = (color: number) => [(color >> 16) / 255, ((color >> 8) & 255) / 255, (color & 255) / 255] as const;
 
 /**
- * The floor of the arena: stepped ground that slowly shifts, sinks under your ship and heaves
- * when something blows up. All of it stays dim, so that nothing here is ever taken for a bullet.
+ * The floor of the arena: dark sheets that slowly shift, and stir a little when something blows
+ * up. It stays almost black, so that nothing here is ever taken for a bullet.
  */
 export class Backdrop {
   /** With reduced motion nothing shifts or heaves. */
   private readonly calm = matchMedia('(prefers-reduced-motion: reduce)');
-  private readonly values: { uTime: number; uShip: Float32Array; uEdge: Float32Array; uWaves: Float32Array };
+  private readonly values: { uTime: number; uTint: Float32Array; uWaves: Float32Array };
   private waves: Wave[] = [];
 
   constructor(parent: Container) {
@@ -111,8 +97,7 @@ export class Backdrop {
         ground: {
           // Every start looks different.
           uTime: { value: Math.random() * 4000, type: 'f32' },
-          uShip: { value: new Float32Array([w / 2, h / 2]), type: 'vec2<f32>' },
-          uEdge: { value: new Float32Array(rgb(EDGE)), type: 'vec3<f32>' },
+          uTint: { value: new Float32Array(rgb(TINT)), type: 'vec3<f32>' },
           uWaves: { value: new Float32Array(MOST_WAVES * 4), type: 'vec4<f32>', size: MOST_WAVES },
         },
       },
@@ -136,18 +121,13 @@ export class Backdrop {
     this.waves = [];
   }
 
-  /** color: what is special here, or null. at: the ship that the ground sinks under. */
-  draw(dt: number, color: number | null, at: { x: number; y: number }): void {
+  /** color: what is special here, or null. */
+  draw(dt: number, color: number | null): void {
     const { values } = this;
     const still = this.calm.matches;
-    if (!still) {
-      values.uTime += dt;
-      const follow = Math.min(1, dt * 6);
-      values.uShip[0]! += (at.x - values.uShip[0]!) * follow;
-      values.uShip[1]! += (at.y - values.uShip[1]!) * follow;
-    }
+    if (!still) values.uTime += dt;
     const fade = still ? 1 : Math.min(1, (dt * 3) / FADE);
-    rgb(color ?? EDGE).forEach((to, i) => (values.uEdge[i]! += (to - values.uEdge[i]!) * fade));
+    rgb(color ?? TINT).forEach((to, i) => (values.uTint[i]! += (to - values.uTint[i]!) * fade));
     for (const w of this.waves) w.age += dt;
     this.waves = this.waves.filter((w) => w.age < w.lasts);
     values.uWaves.fill(0);

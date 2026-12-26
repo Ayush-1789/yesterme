@@ -743,19 +743,19 @@ export class Renderer {
 
     const titan = game.boss?.titan;
     const color = titan ? TITANS[titan.id].color : game.boss ? COLOR.hurt : game.arena ? ARENAS[game.arena.id].color : null;
-    this.finish(dt, realDt, color, game.player);
+    this.finish(dt, realDt, color);
   }
 
   /** Only the floor, while there is nothing to show on it. */
   idle(dt: number): void {
     this.show = 0;
-    this.finish(dt, dt, null, { x: ARENA.w / 2, y: ARENA.h / 2 });
+    this.finish(dt, dt, null);
   }
 
-  private finish(dt: number, realDt: number, color: number | null, at: { x: number; y: number }): void {
+  private finish(dt: number, realDt: number, color: number | null): void {
     this.world.alpha = this.show ?? 1;
     this.world.visible = this.world.alpha > 0;
-    this.backdrop.draw(dt, color, at);
+    this.backdrop.draw(dt, color);
     this.shake *= Math.pow(0.001, realDt);
     const back = Math.exp(-realDt * 15);
     this.kick.x *= back;

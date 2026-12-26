@@ -284,7 +284,7 @@ export class FightView {
     this.due = this.due.filter((d) => d.left > 0);
     for (const d of now) d.go();
     const place = f.scene ? ARENAS[f.scene.id].color : f instanceof Boss ? RED : null;
-    this.backdrop.draw(dt, place, f.ships[seat]!);
+    this.backdrop.draw(dt, place);
     for (const pool of this.all) pool.begin();
     for (const name of this.names) name.visible = false;
     this.arena.drawPlace(f.scene, f.tick + share);

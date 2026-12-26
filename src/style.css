@@ -26,17 +26,6 @@ body {
   color: var(--text);
   font-family: Bahnschrift, 'DIN Alternate', system-ui, sans-serif;
 }
-/* The same stepped ground as in the arena, all around it. On a phone it fills the strips under your thumbs. */
-body::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  background: var(--edge, #4fae98);
-  mask: url('./assets/ground.svg') center / cover;
-  opacity: 0.2;
-}
-body:has(#frame.boss) { --edge: #ff4d5e; }
 #frame {
   /* Everything inside scales with the arena through container units. */
   container-type: size;
