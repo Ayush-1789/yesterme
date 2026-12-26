@@ -21,7 +21,9 @@ self.addEventListener('activate', (e) => {
 
 /** The newest page if the connection is any good, otherwise the one we have. */
 async function page(request) {
-  const saved = await caches.match('./', { cacheName: CACHE, ignoreVary: true });
+  // There are two pages: the game, and the one for playing with friends.
+  const find = (name) => caches.match(name, { cacheName: CACHE, ignoreVary: true });
+  const saved = (await find(new URL(request.url).pathname)) ?? (await find('./'));
   const live = fetch(request.url, { cache: 'no-cache' });
   if (!saved) return live;
   live.catch(() => {}); // if it is still on its way when we give up on it

@@ -12,6 +12,7 @@ import type { Game } from '../sim/game';
 import { arenaChip, twistChip } from './modeCards';
 import { clockText, el, icon, make, points, svg } from './dom';
 import type { IconId } from '../render/icons';
+import { UPGRADE_ICONS } from '../render/looks';
 
 const DANGER: Record<DifficultyId, { icon: IconId; color: string; pitch: string }> = {
   easy: { icon: 'feather', color: '#8fe0a4', pitch: 'Slower bullets, smaller quotas and more time for bosses.' },
@@ -33,12 +34,6 @@ export function difficultyCard(d: Difficulty, best: string, action: () => void):
 /** Matches the fade-in of .guarded in style.css. */
 const GUARD_MS = 800;
 
-const ICONS: Record<UpgradeId, IconId> = {
-  ricochet: 'bouncing-sword', split: 'striking-arrows', blast: 'fire-dash', piercer: 'supersonic-arrow',
-  bulletTime: 'stopwatch', mines: 'land-mine', orbital: 'orbital', glass: 'cracked-glass', longshot: 'spyglass',
-  rapid: 'minigun', seeker: 'missile-swarm', tail: 'scorpion-tail', shield: 'checked-shield', heavy: 'cannon',
-};
-
 const COMBO_ICONS: Record<ComboId, IconId> = {
   pinball: 'pinball-flipper', lastStand: 'broken-shield', chain: 'mine-explosion', railgun: 'laser-blast',
   storm: 'spiky-explosion', boomerang: 'boomerang', buzzsaw: 'circular-saw', timeBomb: 'time-bomb',
@@ -54,7 +49,7 @@ const upgradeChip = (picks: Picks, id: UpgradeId): HTMLElement => {
   const level = levelOf(picks, id);
   const origin = id === picks[0];
   const chip = make('span', `chip ${u.kind}${origin ? ' origin' : ''}`,
-    icon(ICONS[id]), make('span', 'chip-name', u.name),
+    icon(UPGRADE_ICONS[id]), make('span', 'chip-name', u.name),
     ...(level > 1 ? [make('span', 'chip-level', LEVELS[level]!)] : []));
   chip.title = `${u.name}, level ${level}${origin ? ', your Origin' : ''}`;
   return chip;
@@ -133,7 +128,7 @@ export function upgradeCard(id: UpgradeId, picks: Picks, useless: readonly Upgra
   const combos = unlocks.length ? `They get ${unlocks.map((c) => c.name).join(' and ')} too.` : null;
   const ghost = [u.ghost[level - 1], combos].filter(Boolean);
   return {
-    picture: icon(ICONS[id]), name: u.name, help: u.help[level - 1]!, kind: u.kind, level,
+    picture: icon(UPGRADE_ICONS[id]), name: u.name, help: u.help[level - 1]!, kind: u.kind, level,
     notes: pickNotes(picks, id, useless), ...(ghosts && { ghost: ghost.join(' ') || null }), keyed: true, action,
   };
 }
