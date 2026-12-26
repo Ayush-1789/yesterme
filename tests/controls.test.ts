@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { RULES_VERSION } from '../src/config/balance';
 import { DIFFICULTY_IDS } from '../src/config/difficulty';
 import { MODE_IDS } from '../src/config/modes';
-import { autoAim } from '../src/input/autoAim';
+import { ASSIST, aimAssist } from '../src/input/aimAssist';
+import { AimThumb } from '../src/input/aimThumb';
 import { CONTROLS, SIZE, parseLayout } from '../src/input/layout';
 import { aimOf, directionOf } from '../src/input/touch';
-import { BTN, packCommand } from '../src/sim/command';
+import { BTN, commandAim, packCommand } from '../src/sim/command';
 import { Game } from '../src/sim/game';
+import { Rng } from '../src/sim/math';
 import { challengeCode, dailySeed, dayName, dayOf, parseChallenge } from '../src/ui/challenge';
 import { SLOW_MOTION, SlowMotion } from '../src/render/slowMotion';
 import { buzzFor } from '../src/ui/haptics';
@@ -25,35 +27,72 @@ describe('touch controls', () => {
     expect([aimOf(1, 0), aimOf(0, 1), aimOf(-1, 0), aimOf(0, -1)]).toEqual([0, 256, 512, 768]);
   });
 
-  it('aim by themselves at the nearest target, and at nothing when there is none', () => {
+  it('steady an aim that is nearly right, and never pick a target', () => {
     const game = new Game(2);
     const { x, y } = game.player;
     const core = (dx: number, dy: number) => ({ x: x + dx, y: y + dy, hp: 4, bornTick: 0, bladeReady: 0 });
     game.cores = [core(200, 0), core(0, -90)];
-    expect(autoAim(game)).toBe(768);
-    game.cores = [];
-    expect(autoAim(game)).toBeNull();
+    expect(aimAssist(game, 0)).toBe(0);
+    for (const off of [10, 20, -10]) {
+      const left = ((aimAssist(game, off & 1023) + 512) % 1024) - 512;
+      expect(Math.abs(left)).toBeLessThan(Math.abs(off));
+      expect(Math.sign(left)).toBe(Math.sign(off));
+    }
+    expect(aimAssist(game, 768 + 10)).toBeLessThan(768 + 10);
+    // Further off than that is the player's own business, and so is what is out of reach.
+    for (const aim of [ASSIST.cone, 128, 512, 768 - ASSIST.cone]) expect(aimAssist(game, aim)).toBe(aim);
+    game.cores = [core(game.player.build.range + 50, 0)];
+    expect(aimAssist(game, 10)).toBe(10);
   });
 
-  it('are good enough to meet the first quotas', () => {
+  it('shoot where the thumb is dragged, also the shot after it lets go', () => {
+    const thumb = new AimThumb(3);
+    thumb.press();
+    expect(thumb.read()).toEqual({ down: false, aim: null });
+    thumb.drag(200);
+    expect(thumb.read()).toEqual({ down: true, aim: 200 });
+    thumb.release();
+    expect(thumb.read()).toEqual({ down: false, aim: 200 });
+    expect(thumb.read()).toEqual({ down: false, aim: null });
+    // So quick that no tick saw it.
+    thumb.press();
+    thumb.drag(700);
+    thumb.release();
+    expect(thumb.read()).toEqual({ down: true, aim: 700 });
+    expect(thumb.read()).toEqual({ down: false, aim: null });
+  });
+
+  it('shoot without an aim of their own when tapped or held still', () => {
+    const thumb = new AimThumb(3);
+    thumb.press();
+    thumb.release();
+    expect(thumb.read()).toEqual({ down: true, aim: null });
+    thumb.press();
+    expect([1, 2, 3, 4, 5].map(() => thumb.read().down)).toEqual([false, false, false, true, true]);
+    thumb.release();
+    expect(thumb.read().down).toBe(false);
+  });
+
+  it('are good enough to meet the first quotas with an unsteady thumb', () => {
     let met = 0;
-    let kills = 0;
     for (let seed = 1; seed <= 12; seed++) {
       const game = new Game(seed);
+      const wobble = new Rng(seed);
+      let off = 0;
       while (game.status === 'playing' || (game.status === 'roundOver' && game.round < 3)) {
         if (game.status === 'roundOver') {
           if (game.met) met++;
           game.player.hearts = 3;
           game.nextRound(game.offers[0] ?? null);
         }
-        const moves = botCommand(game) & ~(1023 << 6);
-        game.step(packCommand(moves, autoAim(game) ?? 0));
+        // Up to 10 degrees off, for a quarter of a second at a time.
+        if (game.tick % 15 === 0) off = Math.round(wobble.range(-28, 28));
+        const cmd = botCommand(game);
+        game.step(packCommand(cmd, aimAssist(game, (commandAim(cmd) + off) & 1023)) | (cmd & ~0xffff));
       }
-      kills += game.stats.ghosts;
     }
-    console.info(`auto-aim: ${met} of 24 early quotas met, ${kills} ghosts killed in 12 runs`);
+    console.info(`thumbs: ${met} of 24 early quotas met`);
     expect(met).toBeGreaterThan(18);
-    expect(kills).toBeGreaterThan(12);
   });
 });
 

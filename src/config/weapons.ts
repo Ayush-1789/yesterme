@@ -49,7 +49,7 @@ export const WEAPONS: Readonly<Record<WeaponId, Weapon>> = {
     ...PLAIN, id: 'beam', name: 'Charge beam',
     help: 'Hold to charge, let go to fire a beam through everything. It fires by itself when full.',
     ghost: 'Your ghosts fire beams after a warning line.',
-    range: 1.25, radius: 9, useless: ['ricochet', 'piercer', 'seeker'],
+    range: 1.9, radius: 9, useless: ['ricochet', 'piercer', 'seeker'],
   },
   blade: {
     ...PLAIN, id: 'blade', name: 'Boomerang blade',
