@@ -18,6 +18,8 @@ export const ROUND = {
   quotas: [13, 18, 22, 27, 0, 30, 33, 37, 40],
   /** Taken off every quota, on every difficulty, after its own scaling. */
   quotaCut: 2,
+  /** Added to every quota in Classic, on every difficulty, after its own scaling. */
+  classicExtra: 3,
 } as const;
 
 export const isBossRound = (round: number): boolean => round % ROUND.bossEvery === 0;
