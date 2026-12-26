@@ -423,7 +423,7 @@ describe('determinism', () => {
     const banned =
       /Math\.(random|sin|cos|tan|asin|acos|atan2?|hypot|pow|exp|log\w*|cbrt|sqrt)\s*\(|\w \*\* |Date\b|performance/;
     for (const dir of ['src/sim', 'src/replay', 'src/config']) {
-      for (const file of readdirSync(dir)) {
+      for (const file of readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('.ts'))) {
         expect(readFileSync(`${dir}/${file}`, 'utf8'), file).not.toMatch(banned);
       }
     }

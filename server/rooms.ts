@@ -1,4 +1,4 @@
-import type { Player, ServerMessage } from '../src/net/messages.ts';
+import { ROOM_SEATS, type Player, type ServerMessage } from '../src/net/messages.ts';
 
 /** The part of a WebSocket a room needs. */
 export interface Connection {
@@ -32,7 +32,7 @@ export class Rooms {
   private readonly mostRooms: number;
   private readonly keepEmptyMs: number;
 
-  constructor({ seats = 2, mostRooms = 200, keepEmptyMs = 10 * 60_000 } = {}) {
+  constructor({ seats = ROOM_SEATS, mostRooms = 200, keepEmptyMs = 10 * 60_000 } = {}) {
     this.seats = seats;
     this.mostRooms = mostRooms;
     this.keepEmptyMs = keepEmptyMs;
@@ -72,12 +72,12 @@ export class Rooms {
     this.announce(room);
   }
 
-  /** Passes something on to everybody else in the room. */
-  forward(member: Member, data: string | Uint8Array): void {
+  /** Passes something on to everybody else in the room, or only to those whose bit is set in mask. */
+  forward(member: Member, data: string | Uint8Array, mask = ~0): void {
     const room = this.rooms.get(member.room);
     if (room?.seats[member.seat]?.connection !== member.connection) return;
     room.seats.forEach((other, i) => {
-      if (i !== member.seat) other?.connection?.send(data);
+      if (i !== member.seat && mask & (1 << i)) other?.connection?.send(data);
     });
   }
 

@@ -1,6 +1,6 @@
 import { defineConfig } from 'vite';
 
-/** The online test: a page of its own that the server in server/ hands out. The game itself is not in it. */
+/** Only the page for playing with friends, which the server in server/ also hands out itself. */
 export default defineConfig({
   base: './',
   publicDir: false,
