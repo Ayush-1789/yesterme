@@ -5,13 +5,16 @@ import {
 import { ENEMIES, ENEMY_IDS, ownerOf, type EnemyId, type Threat } from '../config/enemies';
 import { GRAB } from '../config/grab';
 import { SURPRISES } from '../config/surprises';
-import { WEAPON } from '../config/weapons';
+import { ARENAS } from '../config/arenas';
+import { TITANS } from '../config/bosses';
+import { WEAPON, type WeaponId } from '../config/weapons';
 import { DROP, DROPS, DROP_IDS, type DropId } from '../config/drops';
 import { SHIP_IDS, type ShipId } from '../config/ships';
 import { lookOf } from '../config/shop';
 import { bladeAngle, type Beam, type Game, type GameEvent, type Ghost, type Ship } from '../sim/game';
 import { ENEMY_LOOKS, SHADOW_COLOR, ghostColor, labelOf } from './looks';
 import { ArenaView } from './arenaView';
+import { Backdrop } from './backdrop';
 import { SpritePool } from './spritePool';
 import { SurpriseView } from './surpriseView';
 import { SHIP_STYLES, createTextures, type ShipStyle, type Textures } from './textures';
@@ -39,15 +42,47 @@ const RING_RADIUS = 56;
 
 interface Particle {
   x: number; y: number; vx: number; vy: number;
-  life: number; maxLife: number; size: number; color: number; ring: boolean;
+  life: number; maxLife: number; size: number; color: number;
+  /** A line points where turn says and gets shorter as it fades. */
+  shape: 'spark' | 'ring' | 'line';
+  turn?: number;
 }
+
+/** What firing each weapon does to the picture. Only you see it: nothing here moves your ship. */
+const RECOIL: Readonly<Record<WeaponId, {
+  /** Pixels the view jumps back, and your ship within it. */
+  view: number; ship: number;
+  /** Sparks out of the muzzle, how fast, and half the angle they spread over in radians. */
+  sparks: number; speed: number; half: number;
+}>> = {
+  blaster: { view: 1.6, ship: 3, sparks: 2, speed: 8, half: 0.35 },
+  shotgun: { view: 11, ship: 9, sparks: 16, speed: 15, half: 0.5 },
+  beam: { view: 7, ship: 7, sparks: 9, speed: 12, half: 0.2 },
+  blade: { view: 4, ship: 5, sparks: 6, speed: 7, half: 1.1 },
+};
+/** A boss goes out in blasts: seconds after the first one, and how far from it. */
+const BOSS_BLASTS = [[0.16, 46], [0.32, 60], [0.5, 40], [0.72, 74], [0.95, 0]] as const;
+/** How close the view goes to a dying boss, and for how long. */
+const CLOSE_UP = { zoom: 0.22, seconds: 1.7 } as const;
 
 /** Draws the game. Reads game state and never writes to it. */
 export class Renderer {
   private readonly app = new Application();
+  /** Everything that shakes: the floor, and the world on it. */
+  private readonly scene = new Container();
   private readonly world = new Container();
+  private backdrop!: Backdrop;
+  /** Where recoil has thrown the view, and your ship. Both swing back. */
+  private kick = { x: 0, y: 0, ship: 0 };
+  /** What still has to blow up, in real seconds. */
+  private due: { left: number; go: () => void }[] = [];
+  private closeUp = { x: 0, y: 0, left: 0 };
+  /** A white flash over everything. */
+  private readonly flash = new Graphics();
+  /** Behind the title: no names, no messages, and how far it has faded in. Null: a game of yours. */
+  show: number | null = null;
   private tex!: Textures;
-  private pools!: Record<'core' | 'orb' | 'streak' | 'ball' | 'spark' | 'ring' | 'blade' | 'mine' | 'heart', SpritePool>;
+  private pools!: Record<'core' | 'orb' | 'streak' | 'ball' | 'spark' | 'line' | 'ring' | 'blade' | 'mine' | 'heart', SpritePool>;
   private ships!: Record<ShipId, Record<ShipStyle, SpritePool>>;
   private drops!: Record<DropId, SpritePool>;
   private dropLabel: Text | null = null;
@@ -95,14 +130,12 @@ export class Renderer {
     host.appendChild(this.app.canvas);
     this.tex = createTextures();
 
-    const grid = new Graphics();
-    for (let x = 80; x < ARENA.w; x += 80) grid.moveTo(x, 0).lineTo(x, ARENA.h);
-    for (let y = 80; y < ARENA.h; y += 80) grid.moveTo(0, y).lineTo(ARENA.w, y);
-    grid.stroke({ width: 1, color: COLOR.dim, alpha: 0.45 });
-
+    this.backdrop = new Backdrop(this.scene, this.tex.spark);
+    this.scene.addChild(this.world);
     const layer = () => this.world.addChild(new Container());
-    this.app.stage.addChild(this.world);
-    this.world.addChild(grid);
+    this.flash.rect(0, 0, ARENA.w, ARENA.h).fill(0xffffff);
+    this.flash.alpha = 0;
+    this.app.stage.addChild(this.scene, this.flash);
     const [floor, fx, things, ships, dark, alerts, shots, over, text] = Array.from({ length: 9 }, layer) as [
       Container, Container, Container, Container, Container, Container, Container, Container, Container,
     ];
@@ -115,6 +148,7 @@ export class Renderer {
     this.pools = {
       spark: new SpritePool(fx, this.tex.spark),
       ring: new SpritePool(fx, this.tex.ring),
+      line: new SpritePool(fx, this.tex.streak),
       mine: new SpritePool(things, this.tex.mine),
       heart: new SpritePool(ships, this.tex.heart),
       blade: new SpritePool(ships, this.tex.blade),
@@ -169,6 +203,12 @@ export class Renderer {
     this.static.left = 0;
     this.grown = 1;
     this.shake = 0;
+    this.kick = { x: 0, y: 0, ship: 0 };
+    this.due = [];
+    this.closeUp.left = 0;
+    this.flash.alpha = 0;
+    this.backdrop.clear();
+    this.show = null;
     this.capture(game);
   }
 
@@ -177,12 +217,17 @@ export class Renderer {
     for (const e of events) {
       switch (e.type) {
         case 'shot':
-          if (!e.hostile) this.burst(e.x, e.y, COLOR.player, e.weapon === 'shotgun' ? 9 : 1, e.weapon === 'shotgun' ? 7 : 1);
-          if (!e.hostile && e.weapon === 'shotgun') this.shake = Math.max(this.shake, 4);
+          if (e.hostile) break;
+          this.recoil(e.weapon ?? 'blaster', e.x, e.y, e.aim);
+          if (e.weapon === 'shotgun') {
+            this.shake = Math.max(this.shake, 4);
+            this.backdrop.wave(e.x, e.y, 6);
+          }
           break;
         case 'beam':
           this.flashes.push({ x: e.x, y: e.y, aim: e.aim, color: e.hostile ? COLOR.hurt : COLOR.player, life: 1, reach: e.reach, radius: e.radius });
           this.shake = Math.max(this.shake, e.charged ? 2.5 : 5);
+          if (!e.hostile) this.recoil('beam', e.x, e.y, e.aim);
           break;
         case 'swap':
           // Otherwise you would seem to fly there.
@@ -203,6 +248,7 @@ export class Renderer {
           this.burst(e.x, e.y, COLOR.dim, 3, 2);
           break;
         case 'ultimate':
+          this.backdrop.wave(e.x, e.y, e.kind === 'nova' ? 34 : 16);
           this.burst(e.x, e.y, COLOR.player, e.kind === 'nova' ? 60 : 24, e.kind === 'nova' ? 16 : 8);
           // Time stop reaches everything, and the others only say that they began.
           this.ring(e.x, e.y, COLOR.player, e.kind === 'nova' ? ULTIMATE.radius / RING_RADIUS : e.kind === 'stop' ? 14 : 1.6);
@@ -230,12 +276,14 @@ export class Renderer {
           this.shake = Math.max(this.shake, 8);
           break;
         case 'bossStunned':
+          this.backdrop.wave(e.x, e.y, 20);
           this.burst(e.x, e.y, 0xffffff, 40, 12);
           this.ring(e.x, e.y, 0xffffff, 2.5);
           this.announce('Stunned: double damage!', 1.6);
           this.shake = Math.max(this.shake, 18);
           break;
         case 'shadowRises':
+          this.backdrop.wave(e.x, e.y, 30);
           this.burst(e.x, e.y, SHADOW_COLOR, 60, 12);
           this.ring(e.x, e.y, SHADOW_COLOR, 5);
           this.announce(
@@ -245,6 +293,7 @@ export class Renderer {
           this.shake = Math.max(this.shake, 18);
           break;
         case 'bossPiece':
+          this.backdrop.wave(e.x, e.y, 16);
           this.burst(e.x, e.y, ghostColor(e.round), 40, 11);
           this.ring(e.x, e.y, ghostColor(e.round), 1.8);
           this.shake = Math.max(this.shake, 10);
@@ -254,15 +303,13 @@ export class Renderer {
           this.shake = Math.max(this.shake, 9);
           break;
         case 'bossExposed':
+          this.backdrop.wave(e.x, e.y, 18);
           this.ring(e.x, e.y, COLOR.hurt, 3);
           this.announce('The heart is exposed!', 1.6);
           this.shake = Math.max(this.shake, 12);
           break;
         case 'bossKilled':
-          for (const color of [COLOR.hurt, COLOR.core, 0xffffff]) this.burst(e.x, e.y, color, 50, 16);
-          this.ring(e.x, e.y, COLOR.core, 6);
-          this.ring(e.x, e.y, 0xffffff, 3.5);
-          this.shake = Math.max(this.shake, 24);
+          this.bossDies(e.x, e.y);
           break;
         case 'nearMiss':
           this.burst(e.x, e.y, 0xffffff, 5, 3);
@@ -270,23 +317,27 @@ export class Renderer {
         case 'explosion': {
           const color = e.hostile ? COLOR.hurt : COLOR.player;
           this.burst(e.x, e.y, color, 26, 9);
+          this.backdrop.wave(e.x, e.y, Math.min(26, e.radius / 6));
           this.ring(e.x, e.y, color, e.radius / RING_RADIUS);
           this.shake = Math.max(this.shake, 6);
           break;
         }
         case 'coreHit':
-          this.burst(e.x, e.y, COLOR.core, 4, 3);
+          this.hit(game, e.x, e.y, COLOR.core);
           break;
         case 'coreSmashed':
           this.burst(e.x, e.y, COLOR.core, 16, 5);
           this.ring(e.x, e.y, COLOR.core, 0.6);
+          this.backdrop.wave(e.x, e.y, 7);
           this.shake = Math.max(this.shake, 3);
           break;
         case 'ghostHit':
-          this.burst(e.x, e.y, ghostColor(e.round), 6, 4);
+          this.hit(game, e.x, e.y, ghostColor(e.round));
           break;
         case 'ghostKilled':
           this.burst(e.x, e.y, ghostColor(e.round), 34, 8);
+          this.lines(e.x, e.y, 0xffffff, 8, 13, 0, Math.PI);
+          this.backdrop.wave(e.x, e.y, 14);
           this.ring(e.x, e.y, ghostColor(e.round), 1.2);
           if (e.round > 0 && e.round === this.rival) this.popup(e.x, e.y - 34, 'Rival down!', 0xffffff);
           if (e.worth > 0) this.popup(e.x, e.y, `+${e.worth}`);
@@ -368,6 +419,7 @@ export class Renderer {
           this.ring(e.x, e.y, e.round === 0 ? COLOR.player : ghostColor(e.round), 0.8);
           break;
         case 'playerHit':
+          this.backdrop.wave(e.x, e.y, 18);
           this.burst(e.x, e.y, COLOR.hurt, 30, 8);
           this.ring(e.x, e.y, COLOR.hurt, 1.5);
           this.shake = Math.max(this.shake, 14);
@@ -385,20 +437,74 @@ export class Renderer {
     if (game.player.dashTicks > 0) this.trail(game.player.x, game.player.y, COLOR.player);
   }
 
+  /** Throws the view and your ship back, and sparks out of the muzzle. */
+  private recoil(weapon: WeaponId, x: number, y: number, aim: number): void {
+    const { view, ship, sparks, speed, half } = RECOIL[weapon];
+    const a = (aim / 1024) * Math.PI * 2;
+    // A new shot starts the jump again. They never add up to more than one.
+    this.kick = { x: -Math.cos(a) * view, y: -Math.sin(a) * view, ship };
+    if (weapon === 'blaster') this.spray(x, y, COLOR.player, sparks, speed, a, half);
+    else this.lines(x, y, COLOR.player, sparks, speed, a, half);
+    this.add({ x, y, vx: 0, vy: 0, life: weapon === 'blaster' ? 4 : 7, size: weapon === 'blaster' ? 1.6 : 4, color: 0xffffff, shape: 'spark' });
+  }
+
+  /** Something you shot at takes a hit, and it looks like what you hit it with. */
+  private hit(game: Game, x: number, y: number, color: number): void {
+    const { player: p, weapon } = game;
+    const away = Math.atan2(y - p.y, x - p.x);
+    this.add({ x, y, vx: 0, vy: 0, life: 6, size: 2.6, color: 0xffffff, shape: 'spark' });
+    if (weapon === 'shotgun') {
+      // Everything flies on in the direction of the shot.
+      this.spray(x, y, color, 9, 12, away, 0.6);
+      this.lines(x, y, 0xffffff, 3, 14, away, 0.4);
+      this.shake = Math.max(this.shake, 3);
+    } else if (weapon === 'beam') {
+      this.lines(x, y, color, 6, 11, away, 0.16);
+      this.ring(x, y, 0xffffff, 0.45);
+    } else if (weapon === 'blade') {
+      // Two cuts.
+      for (const turn of [away + 1.2, away + 2.1]) this.add({ x, y, vx: 0, vy: 0, life: 12, size: 3.2, color: 0xffffff, shape: 'line', turn });
+      this.spray(x, y, color, 5, 6, away + Math.PI / 2, 1.5);
+    } else this.lines(x, y, color, 4, 8, away + Math.PI, 0.9);
+  }
+
+  /** One blast after another, while time nearly stands still. */
+  private bossDies(x: number, y: number): void {
+    const blast = (bx: number, by: number, big: number) => {
+      for (const color of [COLOR.hurt, COLOR.core, 0xffffff]) this.burst(bx, by, color, Math.round(34 * big), 14 * big);
+      this.lines(bx, by, 0xffffff, Math.round(14 * big), 22 * big, 0, Math.PI);
+      this.ring(bx, by, COLOR.core, 4.5 * big);
+      this.ring(bx, by, 0xffffff, 2.6 * big);
+      this.backdrop.wave(bx, by, 30 * big);
+      this.shake = Math.max(this.shake, 18 * big);
+    };
+    this.bannerLife = 0;
+    blast(x, y, 1);
+    this.flash.alpha = this.calm.matches ? 0 : 0.45;
+    this.closeUp = { x, y, left: CLOSE_UP.seconds };
+    this.due = BOSS_BLASTS.map(([left, away], i) => ({
+      left,
+      go: () => {
+        const a = i * 2.4;
+        blast(x + Math.cos(a) * away, y + Math.sin(a) * away, i === BOSS_BLASTS.length - 1 ? 1.5 : 0.6);
+      },
+    }));
+  }
+
   /** The trail you wear. */
   private wake(game: Game): void {
     const { trail } = this.wearing;
     const { x, y } = game.player;
     if (!trail || (x === this.prev.x && y === this.prev.y)) return;
     if (trail === 'comet') {
-      this.add({ x, y, vx: 0, vy: 0, life: 38, size: 1.15, color: COLOR.player, ring: false });
+      this.add({ x, y, vx: 0, vy: 0, life: 38, size: 1.15, color: COLOR.player, shape: 'spark' });
       return;
     }
     if (game.tick % 2) return;
     const drift = () => (Math.random() - 0.5) * 1.6;
     this.add({
       x: x + drift() * 6, y: y + drift() * 6, vx: drift(), vy: drift(), life: 40 + Math.random() * 30,
-      size: 0.35 + Math.random() * 0.4, color: game.tick % 6 ? COLOR.player : 0xffffff, ring: false,
+      size: 0.35 + Math.random() * 0.4, color: game.tick % 6 ? COLOR.player : 0xffffff, shape: 'spark',
     });
   }
 
@@ -457,6 +563,14 @@ export class Renderer {
 
   /** dt runs slow in slow motion, realDt never does. alpha: how far we are between the previous tick and the current one, 0 to 1. */
   draw(game: Game, alpha: number, dt: number, realDt = dt): void {
+    // Paused: nothing goes on, not even a boss that is blowing up.
+    if (dt > 0) {
+      for (const d of this.due) d.left -= realDt;
+      const now = this.due.filter((d) => d.left <= 0);
+      this.due = this.due.filter((d) => d.left > 0);
+      for (const d of now) d.go();
+      this.closeUp.left = Math.max(0, this.closeUp.left - realDt);
+    }
     const mix = (a: number, b: number) => a + (b - a) * alpha;
     const place = (g: Ghost) => {
       const from = this.prev.ghosts.get(g) ?? g;
@@ -505,7 +619,7 @@ export class Renderer {
       const rival = g.round > 0 && g.round === this.rival && (g.role === 'ghost' || g.role === 'self');
       const name = rival ? `Rival ${g.round}` : labelOf(g.round, this.met);
       const seen = game.sees(g.x, g.y);
-      label.visible = g.alive && name !== '' && seen;
+      label.visible = g.alive && name !== '' && seen && this.show === null;
       if (g.role === 'titan') label.visible = false;
       if (!g.alive || g.role === 'titan') return;
       const { x, y } = place(g);
@@ -559,8 +673,9 @@ export class Renderer {
       const size = power?.kind === 'giant' ? DROP.giant.radius / PLAYER.radius : 1;
       this.grown += (size - this.grown) * Math.min(1, realDt * 9);
       const s = this.ships[game.model.id].plain.next();
-      s.position.set(x, y);
-      s.rotation = (p.aim / 1024) * Math.PI * 2;
+      const facing = (p.aim / 1024) * Math.PI * 2;
+      s.position.set(x - Math.cos(facing) * this.kick.ship, y - Math.sin(facing) * this.kick.ship);
+      s.rotation = facing;
       s.scale.set(0.55 * this.grown);
       s.tint = COLOR.player;
       const blinking = game.tick > 0 && p.invuln > 0 && p.dashTicks === 0 && !game.stopped && size === 1 && game.tick % 10 < 5;
@@ -626,9 +741,38 @@ export class Renderer {
     this.twists.draw(game, time, ships.length ? ships : [p], place);
     pools.forEach((pool) => pool.end());
 
+    const titan = game.boss?.titan;
+    const color = titan ? TITANS[titan.id].color : game.boss ? COLOR.hurt : game.arena ? ARENAS[game.arena.id].color : null;
+    this.finish(dt, realDt, color, game.player);
+  }
+
+  /** Only the floor, while there is nothing to show on it. */
+  idle(dt: number): void {
+    this.show = 0;
+    this.finish(dt, dt, null, { x: ARENA.w / 2, y: ARENA.h / 2 });
+  }
+
+  private finish(dt: number, realDt: number, color: number | null, at: { x: number; y: number }): void {
+    this.world.alpha = this.show ?? 1;
+    this.world.visible = this.world.alpha > 0;
+    this.backdrop.draw(dt, color, at);
     this.shake *= Math.pow(0.001, realDt);
-    const amount = !this.shakes || this.calm.matches || this.shake < 0.2 ? 0 : this.shake;
-    this.world.position.set((Math.random() - 0.5) * amount, (Math.random() - 0.5) * amount);
+    const back = Math.exp(-realDt * 15);
+    this.kick.x *= back;
+    this.kick.y *= back;
+    this.kick.ship *= back;
+    this.flash.alpha *= Math.exp(-realDt * 7);
+    const still = !this.shakes || this.calm.matches || this.show !== null;
+    const amount = still || this.shake < 0.2 ? 0 : this.shake;
+    const { x, y, left } = this.closeUp;
+    // In quickly, out slowly.
+    const k = 1 - left / CLOSE_UP.seconds;
+    const zoom = still || left <= 0 ? 0 : CLOSE_UP.zoom * Math.min(1, k * 6) * Math.min(1, (1 - k) * 2.2) ** 2;
+    this.scene.scale.set(1 + zoom);
+    this.scene.position.set(
+      -x * zoom + (Math.random() - 0.5) * amount + (still ? 0 : this.kick.x),
+      -y * zoom + (Math.random() - 0.5) * amount + (still ? 0 : this.kick.y),
+    );
     this.app.render();
   }
 
@@ -701,7 +845,7 @@ export class Renderer {
   /** What a power leaves behind on its way. */
   private powerTrail(game: Game): void {
     const { player: p, drops: { power } } = game;
-    if (power?.kind === 'speed') this.add({ x: p.x, y: p.y, vx: 0, vy: 0, life: 20, size: 1.5, color: COLOR.player, ring: false });
+    if (power?.kind === 'speed') this.add({ x: p.x, y: p.y, vx: 0, vy: 0, life: 20, size: 1.5, color: COLOR.player, shape: 'spark' });
     if (power?.kind !== 'flame' || p.heat === 0) return;
     const { half } = DROP.flame;
     for (let i = 0; i < 6; i++) {
@@ -709,7 +853,7 @@ export class Renderer {
       const v = 11 + Math.random() * 11;
       this.add({
         x: p.x + Math.cos(a) * 18, y: p.y + Math.sin(a) * 18, vx: Math.cos(a) * v, vy: Math.sin(a) * v,
-        life: 16 + Math.random() * 10, size: 1.3 + Math.random() * 1.6, color: [0xff4a1c, 0xff8a2f, 0xffd166][i % 3]!, ring: false,
+        life: 16 + Math.random() * 10, size: 1.3 + Math.random() * 1.6, color: [0xff4a1c, 0xff8a2f, 0xffd166][i % 3]!, shape: 'spark',
       });
     }
   }
@@ -956,9 +1100,12 @@ export class Renderer {
       q.vx *= drag;
       q.vy *= drag;
       const left = q.life / q.maxLife;
-      const s = (q.ring ? this.pools.ring : this.pools.spark).next();
+      const s = this.pools[q.shape].next();
       s.position.set(q.x, q.y);
-      s.scale.set(q.ring ? (q.size * (1 - left * left)) / 2 : (q.size * left) / 2);
+      if (q.shape === 'line') {
+        s.rotation = q.turn!;
+        s.scale.set(q.size * left, 0.12 + 0.14 * left);
+      } else s.scale.set(q.shape === 'ring' ? (q.size * (1 - left * left)) / 2 : (q.size * left) / 2);
       s.alpha = left;
       s.tint = q.color;
     }
@@ -986,6 +1133,7 @@ export class Renderer {
 
   /** Floating text in the core colour, so it reads as progress towards the quota. */
   private popup(x: number, y: number, message: string, color: number = COLOR.core): void {
+    if (this.show !== null) return;
     const text = this.makeText(message, 30);
     text.tint = color;
     const side = text.width / 2 + 10;
@@ -995,6 +1143,7 @@ export class Renderer {
 
   /** One line under the timer, drawn behind the ships so it never hides them. */
   announce(message: string, seconds: number): void {
+    if (this.show !== null) return;
     this.banner ??= this.makeText('', 24, this.warnings.parent!);
     this.banner.text = message;
     this.banner.tint = COLOR.core;
@@ -1019,21 +1168,37 @@ export class Renderer {
   }
 
   private burst(x: number, y: number, color: number, count: number, speed: number): void {
+    this.spray(x, y, color, count, speed, 0, Math.PI);
+  }
+
+  /** A burst to one side: up to half an angle off the way it points. */
+  private spray(x: number, y: number, color: number, count: number, speed: number, way: number, half: number): void {
     for (let i = 0; i < count; i++) {
-      const a = Math.random() * Math.PI * 2;
+      const a = way + (Math.random() - 0.5) * 2 * half;
       const v = speed * (0.3 + Math.random() * 0.7);
       this.add({
         x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v,
-        life: 14 + Math.random() * 20, size: 0.6 + Math.random() * 0.7, color, ring: false,
+        life: 14 + Math.random() * 20, size: 0.6 + Math.random() * 0.7, color, shape: 'spark',
+      });
+    }
+  }
+
+  /** The same with streaks, for what is hard and fast. */
+  private lines(x: number, y: number, color: number, count: number, speed: number, way: number, half: number): void {
+    for (let i = 0; i < count; i++) {
+      const turn = way + (Math.random() - 0.5) * 2 * half;
+      const v = speed * (0.4 + Math.random() * 0.6);
+      this.add({
+        x, y, vx: Math.cos(turn) * v, vy: Math.sin(turn) * v, life: 9 + Math.random() * 9, size: 0.5 + v / 22, color, shape: 'line', turn,
       });
     }
   }
 
   private ring(x: number, y: number, color: number, size: number): void {
-    this.add({ x, y, vx: 0, vy: 0, life: 22, size, color, ring: true });
+    this.add({ x, y, vx: 0, vy: 0, life: 22, size, color, shape: 'ring' });
   }
 
   private trail(x: number, y: number, color: number): void {
-    this.add({ x, y, vx: 0, vy: 0, life: 22, size: 0.9, color, ring: false });
+    this.add({ x, y, vx: 0, vy: 0, life: 22, size: 0.9, color, shape: 'spark' });
   }
 }

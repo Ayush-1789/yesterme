@@ -26,6 +26,31 @@ body {
   color: var(--text);
   font-family: Bahnschrift, 'DIN Alternate', system-ui, sans-serif;
 }
+/* The same stars as in the arena, all around it. On a phone they fill the strips under your thumbs. */
+body::before {
+  content: '';
+  position: fixed;
+  inset: -20%;
+  z-index: -1;
+  background:
+    radial-gradient(1.5px 1.5px at 22px 38px, rgb(157 184 255 / 0.75), transparent),
+    radial-gradient(1px 1px at 91px 12px, rgb(255 255 255 / 0.7), transparent),
+    radial-gradient(1px 1px at 58px 104px, rgb(157 184 255 / 0.6), transparent),
+    radial-gradient(1.5px 1.5px at 132px 81px, rgb(255 201 228 / 0.6), transparent),
+    radial-gradient(1px 1px at 9px 131px, rgb(255 255 255 / 0.45), transparent);
+  background-size: 157px 149px;
+  animation: drift 40s linear infinite;
+}
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(60vmax 60vmax at 0 100%, var(--glow, rgb(43 77 255 / 0.2)), transparent 70%), radial-gradient(60vmax 60vmax at 100% 0, rgb(122 43 255 / 0.2), transparent 70%);
+}
+body:has(#frame.boss) { --glow: rgb(255 60 80 / 0.24); }
+@keyframes drift { to { transform: translate(-157px, 149px); } }
+@media (prefers-reduced-motion: reduce) { body::before { animation: none; } }
 #frame {
   /* Everything inside scales with the arena through container units. */
   container-type: size;
@@ -357,9 +382,9 @@ kbd {
 #touch, #rotate { display: none; }
 .touch { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
 .touch #frame { width: min(100vw, 100dvh * 16 / 9); margin-top: 0; }
-/* Phones have no height to spare, so there the HUD stays on the arena, on a dark plate. */
-.touch #hud { inset: 0 0 auto; height: auto; padding: 1.4cqw 2cqw; }
-.touch #hud-goal { padding: 0.25em 0.6em 0.4em; border-radius: 4px; background: rgb(9 12 24 / 0.8); }
+/* Phones have no height to spare, so there the HUD lies over the top of the arena and lets it show through. */
+.touch #hud { inset: 0 0 auto; height: auto; padding: 0.8cqw 2cqw; text-shadow: 0 0 5px #000, 0 0 3px #000; opacity: 0.88; }
+.touch #hud-goal { padding: 0.25em 0.6em 0.4em; border-radius: 4px; background: rgb(9 12 24 / 0.5); }
 .touch .keys, .touch #hud-ult, .touch #hud-muted, .touch #lesson-skip, .touch .card-key,
 body:not(.touch) .thumbs { display: none !important; }
 /* A phone on its side is short: everything has to fit without scrolling. */
@@ -418,10 +443,12 @@ body:not(.touch) .thumbs { display: none !important; }
   padding: 0;
   border: 2px solid var(--you);
   border-radius: 50%;
-  background: rgb(9 12 24 / 0.45);
+  /* You can see what flies under them. */
+  background: rgb(9 12 24 / 0.2);
   color: inherit;
   font: inherit;
-  opacity: 0.75;
+  text-shadow: 0 0 4px #000, 0 0 4px #000;
+  opacity: 0.6;
 }
 #touch-fire-button {
   right: var(--edge);
@@ -447,7 +474,7 @@ body:not(.touch) .thumbs { display: none !important; }
   bottom: calc(var(--low) + var(--fire) + 14px);
   border-color: var(--line);
   /* Fills up from the bottom as it charges. */
-  background: linear-gradient(to top, rgb(125 249 255 / 0.35) calc(var(--charge, 0) * 100%), rgb(9 12 24 / 0.45) 0);
+  background: linear-gradient(to top, rgb(125 249 255 / 0.35) calc(var(--charge, 0) * 100%), rgb(9 12 24 / 0.2) 0);
 }
 #touch #touch-ult.ready { border-color: var(--core); background: rgb(255 209 102 / 0.4); opacity: 1; }
 #touch button.down { opacity: 1; background: rgb(125 249 255 / 0.4); }
@@ -620,7 +647,7 @@ svg.enemy .eyes { stroke: #fff; stroke-width: 64; stroke-linecap: round; }
 .backup-note { min-height: 1.4em; color: var(--core); line-height: 1.4; }
 #panel .backup .action { font-size: 1em; }
 
-/* Ship and booster, above the difficulties. */
+/* Rows of choices in the lobby. */
 .loadout-picker { display: grid; gap: 0.6em; padding: 0.9em 1.3em; border-radius: 6px; background: var(--card); font-size: max(12px, 1.35cqw); text-align: left; }
 .pack-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5em; }
 .pack-label { min-width: 4.6em; color: var(--soft); }
@@ -628,10 +655,6 @@ svg.enemy .eyes { stroke: #fff; stroke-width: 64; stroke-linecap: round; }
 .pack-row button:hover:enabled { border-color: var(--text); }
 .pack-row button.on { border-color: var(--you); background: rgb(125 249 255 / 0.14); color: var(--you); }
 .pack-row button:disabled { opacity: 0.45; cursor: default; }
-.pack-row .to-shop { border-color: transparent; color: var(--soft); text-decoration: underline; text-underline-offset: 0.3em; }
-.pack-row .credits { margin-left: auto; padding-left: 1em; }
-#panel .pack-note { max-width: 62cqw; min-height: 2.8em; font-size: 1em; line-height: 1.4; color: var(--soft); }
-.pack-booster { color: var(--text); }
 
 /* Someone you have not met yet. */
 .meet { display: flex; flex-wrap: wrap; justify-content: center; gap: 1.6cqw; margin: 0; padding: 0; list-style: none; font-size: max(13px, 1.5cqw); }
@@ -661,11 +684,10 @@ svg.enemy .eyes { stroke: #fff; stroke-width: 64; stroke-linecap: round; }
 .touch #panel .item { padding: 7px 9px; gap: 2px; line-height: 1.25; }
 .touch .item svg { width: 1.9em; height: 1.9em; }
 .touch .shop-tabs button { padding: 0.45em 0.8em; }
-.touch #panel :is(.shop-note, .pack-note, .twist-detail p) { font-size: 12px; line-height: 1.3; }
+.touch #panel :is(.shop-note, .twist-detail p) { font-size: 12px; line-height: 1.3; }
 .touch .backup { min-height: 0; gap: 16px; }
 .touch .backup > div { gap: 5px; }
 .touch .loadout-picker { gap: 4px; padding: 5px 10px; }
-.touch #panel .pack-note { max-width: 88cqw; min-height: 0; }
 .touch .meet li { width: 27cqw; padding: 8px 10px; gap: 3px; }
 .touch #panel .meet svg.enemy { width: 3.6em; height: 3.6em; }
 .touch .twist-menu { gap: 6px; width: 95cqw; }
@@ -752,3 +774,56 @@ svg.enemy .eyes { stroke: #fff; stroke-width: 64; stroke-linecap: round; }
 .touch #panel:has(.stage) .action { padding: 0.35em 1.2em; }
 .credit { margin: 0; color: var(--soft); font-size: 0.85em; }
 .credit a { color: inherit; }
+
+/* The title screen. The fight behind it stays visible around the words. */
+#panel.home { gap: max(9px, 1.7cqw); background: radial-gradient(ellipse 62% 78% at 50% 50%, rgb(5 8 16 / 0.7), rgb(5 8 16 / 0.42) 60%, rgb(5 8 16 / 0.05)); }
+#panel.home h1 { font-size: max(52px, 11cqw); font-weight: 800; letter-spacing: -0.02em; line-height: 0.95; text-shadow: 0 0 0.35em rgb(125 249 255 / 0.55); }
+#panel.home .past { text-shadow: 0 0 0.35em rgb(242 155 189 / 0.6); }
+#panel.home :is(p, .steps, #menu-links) { text-shadow: 0 0 6px #05080f, 0 0 3px #05080f; }
+#panel.home #panel-body { font-size: max(15px, 1.9cqw); }
+#panel.home .action.quiet { background: rgb(12 18 34 / 0.88); }
+#panel.home .action.quiet:hover { background: #1d2744; }
+/* The way in has a row of its own. */
+#panel.home #buttons { width: 74cqw; }
+#panel.home #buttons .action:first-child { width: 9em; margin-inline: calc(50% - 4.5em); font-size: max(20px, 2.5cqw); font-weight: 700; box-shadow: 0 0 1.4em rgb(125 249 255 / 0.45); }
+.touch #panel.home { gap: 9px; }
+.touch #panel.home #buttons { width: 92cqw; gap: 8px; }
+.touch #panel.home #buttons .action:not(:first-child) { padding: 0.5em 1.1em; font-size: 14px; }
+.touch #panel.home #buttons .action:first-child { padding: 0.45em 1.4em; }
+
+/* What you take along: everything on one screen, without scrolling. */
+.gear { display: grid; grid-template-columns: repeat(2, minmax(0, 44cqw)); gap: 1.2cqw; font-size: max(12px, 1.3cqw); text-align: left; }
+.gear-slot { display: grid; grid-template-rows: auto auto 1fr; gap: 0.6em; padding: 1em 1.2em; border: 1px solid var(--line); border-radius: 6px; background: var(--card); }
+/* Three slots: the last one gets the whole row. */
+.gear-slot:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.gear-head { display: flex; align-items: center; justify-content: space-between; min-height: 1.5em; }
+.gear-head strong { font-size: 1.15em; }
+#panel .gear-shop { padding: 0; border: 0; background: none; color: var(--soft); text-decoration: underline; text-underline-offset: 0.3em; }
+#panel .gear-shop:hover { color: var(--text); }
+.gear-tiles { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0.5em; }
+#panel .gear-tile { display: grid; justify-items: center; align-content: start; gap: 0.3em; padding: 0.6em 0.2em; border: 1px solid #40507a; background: none; color: var(--text); font-size: 0.92em; line-height: 1.15; text-align: center; }
+.gear-tile svg { width: 2.3em; height: 2.3em; color: var(--path, var(--soft)); }
+#panel .gear-tile:hover:enabled { border-color: var(--text); }
+#panel .gear-tile[aria-pressed='true'] { border-color: var(--you); background: rgb(125 249 255 / 0.14); }
+.gear-tile[aria-pressed='true'] svg { color: var(--path, var(--you)); }
+.gear-tile:disabled { opacity: 0.45; cursor: default; }
+.gear-price { color: var(--good); font-size: 0.92em; }
+#panel .gear-help { max-width: none; min-height: 2.7em; font-size: 1em; line-height: 1.35; color: var(--soft); }
+#panel:has(.gear) { gap: 1.3cqw; padding: 1.2cqw; }
+#panel:has(.gear) h1 { font-size: max(22px, 3.4cqw); }
+/* On a phone it takes the strips at the sides as well. */
+.touch #panel:has(.gear) { inset: 0 calc(50% - 50vw); gap: 5px; padding: 4px; }
+.touch #panel:has(.gear) h1 { font-size: 18px; }
+.touch #panel:has(.gear) .action { padding: 0.35em 1.8em; }
+.touch .gear { width: min(860px, 100vw - 2 * max(10px, env(safe-area-inset-left), env(safe-area-inset-right))); grid-template-columns: minmax(0, 4fr) minmax(0, 5fr); gap: 6px; font-size: 12px; }
+.touch .gear-slot { gap: 3px; padding: 4px 8px 5px; }
+.touch #panel .gear-tile { padding: 5px 1px; gap: 2px; font-size: 11px; }
+.touch #panel .gear-help { min-height: 2.4em; line-height: 1.25; }
+.touch #panel .gear-tiles:has(> :nth-child(6)) .gear-tile { font-size: 10px; }
+.touch #panel:has(.gear) :is(#panel-note, #buttons) { line-height: 1.1; }
+@media (max-height: 385px) {
+  .touch #panel:has(.gear) #panel-note { display: none; }
+  .touch #panel:has(.gear) h1 { font-size: 16px; }
+  .touch #panel:has(.gear) .action { padding-block: 0.2em; }
+  .touch .gear-tile svg { width: 1.8em; height: 1.8em; }
+}

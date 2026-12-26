@@ -1,7 +1,8 @@
 import { TICK_RATE } from '../config/balance';
+import type { WeaponId } from '../config/weapons';
 import type { Game, GameEvent } from '../sim/game';
 import { loadSettings, saveSettings } from '../ui/storage';
-import { STEP_SECONDS, playStep, type MusicOut } from './music';
+import { SONGS, type MusicOut, type SongId } from './music';
 import { Synth } from './synth';
 
 const LOOKAHEAD = 0.15;
@@ -16,6 +17,8 @@ export interface MixOut {
   master: GainNode;
   tone: BiquadFilterNode;
   musicOut: MusicOut;
+  /** Seconds until the echo comes back: three sixteenths of the song. */
+  echo: AudioParam;
 }
 
 /** Shared by the live game and by offline measuring. */
@@ -41,13 +44,13 @@ export function createMix(ctx: BaseAudioContext): MixOut {
 
   const wet = ctx.createGain();
   const delay = ctx.createDelay(1);
-  delay.delayTime.value = STEP_SECONDS * 3;
+  delay.delayTime.value = SONGS.main.step * 3;
   const feedback = ctx.createGain();
   feedback.gain.value = 0.35;
   wet.connect(music);
   wet.connect(delay).connect(feedback).connect(delay);
   feedback.connect(music);
-  return { music, sfx, master, tone, musicOut: { dry: music, wet } };
+  return { music, sfx, master, tone, musicOut: { dry: music, wet }, echo: delay.delayTime };
 }
 
 export class Audio {
@@ -57,7 +60,7 @@ export class Audio {
   private step = 0;
   private nextStepAt = 0;
   private ghosts = 0;
-  private boss = false;
+  private song: SongId = 'main';
   private lastBeep = 0;
   private lastPlayed = new Map<string, number>();
   private settings = loadSettings();
@@ -85,6 +88,7 @@ export class Audio {
     }
     this.synth = new Synth(this.ctx);
     this.mix = createMix(this.ctx);
+    this.mix.echo.value = SONGS[this.song].step * 3;
     this.applyVolume();
     this.nextStepAt = this.ctx.currentTime + 0.05;
     setInterval(() => this.schedule(), 30);
@@ -111,10 +115,18 @@ export class Audio {
     saveSettings(this.settings);
   }
 
-  startRound(ghosts: number, boss: boolean): void {
-    this.ghosts = boss ? 3 : ghosts;
-    this.boss = boss;
+  startRound(ghosts: number, song: SongId = 'main'): void {
+    this.ghosts = ghosts;
     this.lastBeep = 0;
+    this.play(song);
+  }
+
+  /** From its start, unless it is on already. */
+  play(song: SongId): void {
+    if (this.song === song) return;
+    this.song = song;
+    this.step = 0;
+    if (this.ctx) this.mix.echo.setValueAtTime(SONGS[song].step * 3, this.ctx.currentTime);
   }
 
   /** Muffles the music in menus and during bullet time. */
@@ -133,7 +145,7 @@ export class Audio {
     this.blip(urgent ? 84 : 72, 0.07, urgent ? 0.08 : 0.04, 'square');
   }
 
-  onEvents(game: Pick<Game, 'progress'>, events: readonly GameEvent[]): void {
+  onEvents(game: Pick<Game, 'progress'> & { weapon?: WeaponId }, events: readonly GameEvent[]): void {
     if (!this.ctx) return;
     const { synth } = this;
     const out = this.mix.sfx;
@@ -142,18 +154,8 @@ export class Audio {
       if (!this.allow(e.type === 'shot' && e.hostile ? 'ghostShot' : e.type, at)) continue;
       switch (e.type) {
         case 'shot':
-          if (!e.hostile && e.weapon === 'shotgun') {
-            synth.hiss(out, { at, length: 0.2, gain: 0.5, type: 'lowpass', freq: 3200, sweepTo: 200 });
-            synth.note(out, { at, midi: 48, slideTo: 28, length: 0.16, gain: 0.26, wave: 'square', bright: 1800 });
-            break;
-          }
-          if (!e.hostile && e.weapon === 'blade') {
-            synth.hiss(out, { at, length: 0.25, gain: 0.5, type: 'bandpass', freq: 1400, sweepTo: 4200 });
-            break;
-          }
-          synth.note(out, e.hostile
-            ? { at, midi: 62, slideTo: 45, length: 0.07, gain: 0.08, wave: 'triangle' }
-            : { at, midi: 86, slideTo: 60, length: 0.08, gain: 0.14, wave: 'square', bright: 5000 });
+          if (e.hostile) this.ghostShot(e.weapon, at);
+          else this.ownShot(e.weapon, at);
           break;
         case 'dash':
           synth.hiss(out, { at, length: 0.22, gain: 0.7, type: 'bandpass', freq: 500, sweepTo: 3500 });
@@ -205,8 +207,11 @@ export class Audio {
           break;
         case 'beam':
           if (e.charged) {
-            synth.note(out, { at, midi: 88, slideTo: 52, length: 0.16, gain: 0.15, bright: 5000 });
-            synth.hiss(out, { at, length: 0.1, gain: 0.2, type: 'bandpass', freq: 5000, sweepTo: 1500 });
+            // Two saws a little apart, so that it buzzes, over a thump.
+            const gain = e.hostile ? 0.07 : 0.13;
+            for (const detune of [-18, 18]) synth.note(out, { at, midi: 91, slideTo: 50, length: 0.24, gain, bright: 6500, detune });
+            synth.hiss(out, { at, length: 0.16, gain: gain * 1.8, type: 'bandpass', freq: 6000, sweepTo: 1300 });
+            if (!e.hostile) synth.note(out, { at, midi: 50, slideTo: 26, length: 0.2, gain: 0.3, wave: 'sine' });
             break;
           }
           synth.note(out, { at, midi: 93, slideTo: 40, length: 0.3, gain: 0.2, bright: 6000 });
@@ -228,7 +233,8 @@ export class Audio {
           synth.note(out, { at, midi: 45, slideTo: 21, length: 0.35, gain: 0.35, wave: 'sine' });
           break;
         case 'coreHit':
-          this.blip(81, 0.06, 0.13, 'triangle');
+          this.blip(81, 0.06, 0.1, 'triangle');
+          this.impact(game.weapon, at, 0.6);
           break;
         case 'coreSmashed': {
           const midi = climb(game.progress);
@@ -237,7 +243,7 @@ export class Audio {
           break;
         }
         case 'ghostHit':
-          synth.note(out, { at, midi: 57, slideTo: 50, length: 0.1, gain: 0.3, bright: 3500 });
+          this.impact(game.weapon, at, 1);
           break;
         case 'ghostKilled':
           synth.note(out, { at, midi: 81, slideTo: 33, length: 0.5, gain: 0.2, bright: 5000 });
@@ -325,9 +331,16 @@ export class Audio {
           [45, 51, 57].forEach((m, i) => this.blip(m, 0.5, 0.12, 'sawtooth', i * 0.05));
           break;
         case 'bossKilled':
-          synth.note(out, { at, midi: 69, slideTo: 21, length: 1, gain: 0.3, bright: 5000 });
-          synth.hiss(out, { at, length: 1, gain: 0.32, type: 'lowpass', freq: 7000, sweepTo: 80 });
-          [69, 73, 76, 81, 85].forEach((m, i) => this.blip(m, 0.4, 0.09, 'triangle', 0.25 + i * 0.09));
+          synth.note(out, { at, midi: 69, slideTo: 16, length: 1.7, gain: 0.3, bright: 5000 });
+          synth.note(out, { at, midi: 45, slideTo: 14, length: 1.5, gain: 0.4, wave: 'sine' });
+          synth.hiss(out, { at, length: 1.5, gain: 0.34, type: 'lowpass', freq: 7000, sweepTo: 70 });
+          // One for each blast, and the biggest at the end.
+          [0.16, 0.32, 0.5, 0.72, 0.95].forEach((late, i) => {
+            const last = i === 4;
+            synth.hiss(out, { at: at + late, length: last ? 0.9 : 0.3, gain: last ? 0.5 : 0.28, type: 'lowpass', freq: 2600, sweepTo: 80 });
+            synth.note(out, { at: at + late, midi: 50 - i * 2, slideTo: 20, length: last ? 0.8 : 0.28, gain: last ? 0.42 : 0.24, wave: 'sine' });
+          });
+          [69, 73, 76, 81, 85, 88].forEach((m, i) => this.blip(m, 0.6, 0.1, 'triangle', 1.15 + i * 0.09));
           break;
         case 'bulletTime':
           synth.note(out, { at, midi: 69, slideTo: 45, length: 0.45, gain: 0.18, wave: 'sine' });
@@ -340,6 +353,50 @@ export class Audio {
           break;
       }
     }
+  }
+
+  /** Each weapon has a voice of its own. The pitch wanders a little, so that it never becomes a drone. */
+  private ownShot(weapon: WeaponId = 'blaster', at: number): void {
+    const { synth } = this;
+    const out = this.mix.sfx;
+    const off = Math.random() * 1.6 - 0.8;
+    if (weapon === 'shotgun') {
+      // A boom, and the pump after it.
+      synth.hiss(out, { at, length: 0.28, gain: 0.6, type: 'lowpass', freq: 4200, sweepTo: 160 });
+      synth.note(out, { at, midi: 50 + off, slideTo: 24, length: 0.22, gain: 0.32, wave: 'square', bright: 1800 });
+      for (const late of [0.2, 0.27]) synth.hiss(out, { at: at + late, length: 0.035, gain: 0.16, type: 'bandpass', freq: 2600 });
+    } else if (weapon === 'blade') {
+      synth.hiss(out, { at, length: 0.3, gain: 0.5, type: 'bandpass', freq: 1200, sweepTo: 5000 });
+      synth.note(out, { at, midi: 88 + off, slideTo: 95 + off, length: 0.28, gain: 0.05, wave: 'triangle' });
+    } else {
+      synth.note(out, { at, midi: 86 + off, slideTo: 57, length: 0.09, gain: 0.13, wave: 'square', bright: 5200 });
+      synth.hiss(out, { at, length: 0.025, gain: 0.12, type: 'highpass', freq: 5000 });
+    }
+  }
+
+  private ghostShot(weapon: WeaponId = 'blaster', at: number): void {
+    const { synth } = this;
+    const out = this.mix.sfx;
+    if (weapon === 'shotgun') synth.hiss(out, { at, length: 0.12, gain: 0.16, type: 'lowpass', freq: 1500, sweepTo: 200 });
+    else if (weapon === 'blade') synth.hiss(out, { at, length: 0.18, gain: 0.14, type: 'bandpass', freq: 900, sweepTo: 2200 });
+    else synth.note(out, { at, midi: 62, slideTo: 45, length: 0.07, gain: 0.08, wave: 'triangle' });
+  }
+
+  /** What you shot at takes the hit. loud: 1 for an enemy, less for a core. */
+  private impact(weapon: WeaponId = 'blaster', at: number, loud: number): void {
+    const { synth } = this;
+    const out = this.mix.sfx;
+    if (weapon === 'shotgun') {
+      synth.note(out, { at, midi: 47, slideTo: 31, length: 0.12, gain: 0.34 * loud, wave: 'triangle' });
+      synth.hiss(out, { at, length: 0.08, gain: 0.3 * loud, type: 'lowpass', freq: 2400, sweepTo: 400 });
+    } else if (weapon === 'beam') {
+      synth.hiss(out, { at, length: 0.16, gain: 0.3 * loud, type: 'bandpass', freq: 3800, sweepTo: 7000 });
+      synth.note(out, { at, midi: 69, slideTo: 62, length: 0.12, gain: 0.16 * loud, bright: 4500 });
+    } else if (weapon === 'blade') {
+      // Metal: overtones that do not belong together.
+      for (const [midi, gain] of [[84, 0.12], [90.6, 0.09], [95.3, 0.06]] as const) synth.note(out, { at, midi, length: 0.2, gain: gain * loud, wave: 'triangle' });
+      synth.hiss(out, { at, length: 0.05, gain: 0.3 * loud, type: 'highpass', freq: 4500 });
+    } else synth.note(out, { at, midi: 57, slideTo: 50, length: 0.1, gain: 0.3 * loud, bright: 3500 });
   }
 
   countdownBeep(): void {
@@ -380,9 +437,10 @@ export class Audio {
     // After a stall, carry on from now rather than playing every missed note at once.
     if (this.nextStepAt < ctx.currentTime) this.nextStepAt = ctx.currentTime + 0.03;
     while (this.nextStepAt < ctx.currentTime + LOOKAHEAD) {
-      playStep(this.synth, this.mix.musicOut, this.step, this.nextStepAt, this.ghosts, this.boss);
+      const song = SONGS[this.song];
+      song.play(this.synth, this.mix.musicOut, this.step, this.nextStepAt, this.ghosts);
       this.step++;
-      this.nextStepAt += STEP_SECONDS;
+      this.nextStepAt += song.step;
     }
   }
 }

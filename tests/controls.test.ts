@@ -11,6 +11,7 @@ import { Game } from '../src/sim/game';
 import { Rng } from '../src/sim/math';
 import { challengeCode, dailySeed, dayName, dayOf, parseChallenge } from '../src/ui/challenge';
 import { SLOW_MOTION, SlowMotion } from '../src/render/slowMotion';
+import { bend } from '../src/render/backdrop';
 import { buzzFor } from '../src/ui/haptics';
 import { botCommand } from './bot';
 
@@ -188,5 +189,50 @@ describe('the daily challenge', () => {
       expect(parseChallenge(challengeCode({ seed, score: 1, round: 1, difficulty: 'medium', mode: 'classic' }))?.seed).toBe(seed);
     }
     expect(dayName('2026-12-25')).toBe('25 December 2026');
+  });
+});
+
+describe('moments that stop time', () => {
+  const run = (slow: SlowMotion, seconds: number) => {
+    let passed = 0;
+    for (let i = 0; i < Math.round(seconds * 60); i++) passed += slow.pass(1 / 60);
+    return passed;
+  };
+
+  it('lingers on the end of a boss, and nothing cuts that short', () => {
+    const slow = new SlowMotion();
+    slow.start('boss');
+    slow.start('kill');
+    slow.start('hurt');
+    expect(slow.now).toBe('boss');
+    expect(run(slow, 1)).toBeLessThan(0.2);
+    run(slow, 1);
+    expect(slow.now).toBeNull();
+  });
+
+  it('does not stutter through a chain of ghosts', () => {
+    const slow = new SlowMotion();
+    slow.start('kill');
+    run(slow, 0.15);
+    expect(slow.active).toBe(false);
+    slow.start('kill');
+    expect(slow.active).toBe(false);
+    run(slow, 0.4);
+    slow.start('kill');
+    expect(slow.now).toBe('kill');
+    // Losing a heart still counts for more.
+    slow.start('hurt');
+    expect(slow.now).toBe('hurt');
+  });
+});
+
+describe('the grid on the floor', () => {
+  it('bends away from a wave as it passes, and lies still elsewhere', () => {
+    const wave = { x: 600, y: 300, push: 20, age: 0.25, lasts: 1 };
+    const crest = bend(600 + 0.25 * 620, 300, [wave]);
+    expect(crest.x).toBeCloseTo(600 + 0.25 * 620 + 20 * 0.75);
+    expect(crest.y).toBeCloseTo(300);
+    expect(bend(1200, 300, [wave])).toEqual({ x: 1200, y: 300, bright: 0 });
+    expect(bend(600, 300, [wave])).toEqual({ x: 600, y: 300, bright: 0 });
   });
 });

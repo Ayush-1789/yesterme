@@ -17,7 +17,7 @@ finish you off.
 - **Build your ship.** There are 14 upgrades with three levels each. Your first pick is your Origin:
   it makes some later upgrades stronger and others weaker. The right two or three unlock one of
   8 combos, such as Railgun or Boomerang. From then on your ghosts have it all too.
-- **Choose a weapon.** Blaster, shotgun, charge beam or boomerang blade, all free. Your ghosts use the one you had.
+- **Choose a weapon.** Blaster, shotgun, charge beam or boomerang blade, all free, each with its own kick and sound. Your ghosts use the one you had.
 - **Catch and throw.** Hold Grab to catch bullets around you, let go to fling them back. Break a ghost with a caught
   bullet and it fights for you in the next round.
 - **Watch for surprises.** In Classic a meteor shower, a core rush or a bounty can start mid-round.

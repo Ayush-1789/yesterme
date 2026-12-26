@@ -378,10 +378,10 @@ export async function createOnline({ ui, input, touch, audio, leave: backToTitle
     owed = 0;
     tapped = 0;
     lastRoute = null;
-    view.reset(names, cast.colors, plan.ships);
+    view.reset(names, cast.colors, plan.ships, plan.mode === 'boss' ? plan.sides.indexOf(0) : -1);
     hud.begin(match.now, cast, useAttack);
     tellMe();
-    audio.startRound(4, plan.mode === 'boss');
+    audio.startRound(4, 'versus');
     hidePanel();
   };
 

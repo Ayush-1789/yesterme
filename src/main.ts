@@ -1,6 +1,6 @@
 import './style.css';
 import { Audio } from './audio/audio';
-import { ARENAS, isArena, type ArenaId } from './config/arenas';
+import { ARENAS, ARENA_IDS, isArena, type ArenaId } from './config/arenas';
 import { ARENA, ROUND, SCORE, SWAP, TICK_RATE, ULTIMATE } from './config/balance';
 import { TITANS } from './config/bosses';
 import { dailyRule, isDailyRule, type DailyRuleId } from './config/daily';
@@ -24,6 +24,7 @@ import { Game } from './sim/game';
 import { Practice } from './sim/practice';
 import { challengeCode, dailySeed, dayName, dayOf, parseChallenge, ruleOn } from './ui/challenge';
 import { bindFullscreen, bindShake } from './ui/display';
+import { TitleFight } from './ui/titleFight';
 import { afterRun, playedOn, rivalOf, rivalText, streakOn } from './ui/history';
 import { Haptics } from './ui/haptics';
 import { bindFireKey } from './ui/keybind';
@@ -36,7 +37,7 @@ import {
 import { clockText, copyText, make, plural, points } from './ui/dom';
 import { FullscreenTip } from './ui/fullscreen';
 import { bindInstall } from './ui/install';
-import { loadoutPicker, type Packed } from './ui/loadout';
+import { gearPicker, type Packed } from './ui/gear';
 import { meetCards, meetTitle, threatsOf } from './ui/meet';
 import { arenaIcon, modeCard, ruleLine, twistCard, twistMenu, twistRules } from './ui/modeCards';
 import { howItWorks, roundRecap } from './ui/recap';
@@ -93,6 +94,7 @@ async function start(): Promise<void> {
   ui.bindSound(audio);
   const haptics = new Haptics();
   const slowMotion = new SlowMotion();
+  const titleFight = new TitleFight(renderer);
   bindArrange(touch);
   const settings = new SettingsMenu();
   bindShake(renderer);
@@ -150,7 +152,7 @@ async function start(): Promise<void> {
     slowMotion.stop();
     countdown = midway ? COUNTDOWN / 2 : COUNTDOWN;
     renderer.reset(game!);
-    audio.startRound(Math.min(8, game!.crowd?.size ?? game!.ghosts.length), !!game!.boss);
+    audio.startRound(Math.min(8, game!.crowd?.size ?? game!.ghosts.length), game!.boss ? 'boss' : 'main');
     setMode('countdown');
     // Boss fights have no arena. The daily rule is worth a line only once.
     const hints = [
@@ -328,28 +330,48 @@ async function start(): Promise<void> {
     });
   };
 
-  const chooseDifficulty = (
-    gameMode: ModeId, twist: TwistId | null = null, packed: Packed = {
+  const chooseDifficulty = (gameMode: ModeId, twist: TwistId | null = null) => {
+    // The arena comes later, so this is the best of them all.
+    const best = (id: DifficultyId) => Math.max(...(twist ? [twist] : gameMode === 'classic' ? [null, ...ARENA_IDS] : [null])
+      .map((kind) => loadBest(id, gameMode, kind)));
+    ui.show({
+      title: `${twist ? twistOf(twist).name : MODES[gameMode].name}: choose a difficulty`,
+      body: '',
+      cards: DIFFICULTY_IDS.map((id) => difficultyCard(DIFFICULTIES[id], gameMode === 'rush' ? bestTime(loadTime(id)) : bestScore(best(id)), () => {
+        saveDifficulty(id);
+        chooseGear(id, gameMode, twist);
+      })),
+      focusCard: DIFFICULTY_IDS.indexOf(loadDifficulty()),
+      buttons: [{ label: 'Back', quiet: true, action: twist ? chooseObsession : chooseMode }],
+    });
+  };
+
+  const chooseGear = (
+    difficulty: DifficultyId, gameMode: ModeId, twist: TwistId | null, packed: Packed = {
       ship: loadWallet().ship, booster: null, ...(gameMode === 'classic' ? { arena: loadArena() } : {}),
       ...(twist && twistOf(twist).ownWeapon ? {} : { weapon: loadWeapon() }),
     },
   ) => {
-    const back = () => chooseDifficulty(gameMode, twist, { ...packed, ship: loadWallet().ship });
     // Each arena has its own best scores.
-    const cards = () => DIFFICULTY_IDS.map((id) => {
-      const arena = packed.arena ?? null;
-      return difficultyCard(DIFFICULTIES[id], gameMode === 'rush' ? bestTime(loadTime(id)) : bestScore(loadBest(id, gameMode, twist ?? arena)), () => {
-        saveDifficulty(id);
-        newRun(randomRun(id, gameMode, { twist, arena, weapon: packed.weapon ?? FIRST_WEAPON, booster: charge(packed.booster) }));
-      });
-    });
+    const best = () => (gameMode === 'rush' ? bestTime(loadTime(difficulty)) : bestScore(loadBest(difficulty, gameMode, twist ?? packed.arena ?? null)));
     ui.show({
-      title: `${twist ? twistOf(twist).name : MODES[gameMode].name}: choose a difficulty`,
+      title: `${twist ? twistOf(twist).name : MODES[gameMode].name} on ${DIFFICULTIES[difficulty].name}: choose your gear`,
       body: '',
-      content: loadoutPicker(packed, () => openShop(back), () => ui.setCards(cards())),
-      cards: cards(),
-      focusCard: DIFFICULTY_IDS.indexOf(loadDifficulty()),
-      buttons: [{ label: 'Back', quiet: true, action: twist ? chooseObsession : chooseMode }],
+      content: gearPicker(
+        packed,
+        () => openShop(() => chooseGear(difficulty, gameMode, twist, { ...packed, ship: loadWallet().ship })),
+        () => ui.note(best()),
+      ),
+      buttons: [
+        {
+          label: 'Start',
+          action: () => newRun(randomRun(difficulty, gameMode, {
+            twist, arena: packed.arena ?? null, weapon: packed.weapon ?? FIRST_WEAPON, booster: charge(packed.booster),
+          })),
+        },
+        { label: 'Back', quiet: true, action: () => chooseDifficulty(gameMode, twist) },
+      ],
+      note: best(),
     });
   };
 
@@ -681,7 +703,7 @@ async function start(): Promise<void> {
     ui.hide();
     ui.hideHud();
     renderer.reset(p);
-    audio.startRound(0, false);
+    audio.startRound(0);
     lesson.show(p, fireKeyName, touch.active);
     setMode('playing');
   };
@@ -773,7 +795,7 @@ async function start(): Promise<void> {
       return;
     }
     const dt = mode === 'playing' ? slowMotion.pass(realDt) : realDt;
-    ui.hurt(mode === 'playing' && slowMotion.active);
+    ui.hurt(mode === 'playing' && slowMotion.now === 'hurt');
 
     if (mode === 'countdown') {
       countdown -= dt;
@@ -790,7 +812,11 @@ async function start(): Promise<void> {
       if (n > 0) audio.countdownBeep();
     }
 
-    if (!game) return;
+    if (!game) {
+      if (ui.home) titleFight.frame(realDt);
+      return;
+    }
+    renderer.show = null;
     const playing = game;
     const { player } = game;
     if (mode === 'playing') {
@@ -815,17 +841,18 @@ async function start(): Promise<void> {
         if (game.events.some((e) => e.type === 'playerHit' || e.type === 'quotaMissed')) {
           slowMotion.start();
           if (game.status !== 'playing') ending = SLOW_MOTION.ending;
-        }
+        } else if (game.events.some((e) => e.type === 'bossKilled')) slowMotion.start('boss');
+        else if (game.events.some((e) => e.type === 'ghostKilled')) slowMotion.start('kill');
         if (game instanceof Practice) {
           if (game.lesson !== lessonBefore) {
             audio.menu('pick');
-            audio.startRound(game.ghosts.length, false);
+            audio.startRound(game.ghosts.length);
             renderer.capture(game); // ghosts may have come or gone
           }
           if (game.lesson === 'done') break;
         } else audio.tick(game);
       }
-      audio.setMood(game.slowTicks > 0 || game.stopped || slowMotion.active ? 'slow' : 'play');
+      audio.setMood(game.slowTicks > 0 || game.stopped || (slowMotion.active && slowMotion.now !== 'kill') ? 'slow' : 'play');
     }
     const live = mode === 'playing' && game.status === 'playing';
     const smooth = live || mode === 'paused' || (mode === 'countdown' && game.tick > 0);
@@ -882,6 +909,7 @@ async function start(): Promise<void> {
     lesson.hide();
     game = null;
     ui.hideHud();
+    audio.play('main');
     const day = dayOf(new Date());
     const today = loadDaily(day);
     const lines = ['Every round, you fight everyone you’ve ever been.'];
@@ -895,20 +923,21 @@ async function start(): Promise<void> {
       ...MODE_IDS.filter((m) => loadModeBest(m)).map((m) => `Your best in ${MODES[m].name}: ${points(loadModeBest(m))}.`),
       ...(today.tries ? [`Today’s challenge: ${points(today.best)}.`] : []),
     ];
-    if (bests.length) lines.push(bests.join(' '));
     const days = streakOn(loadStreak(), day);
     const news = [
       ...(days ? [`Daily streak: ${plural(days, 'day')}.${loadStreak().last === day ? '' : ' Play today to keep it.'}`] : []),
       ...[rivalText(loadRivals())].filter((t) => t !== null),
     ];
-    if (news.length) lines.push(news.join(' '));
 
     const accept = { label: 'Accept challenge', action: () => newRun(challengeRun()) };
     const experienced = hasPlayed() || loadTaught();
     ui.show({
       title: 'Yesterme',
       body: lines.join('\n'),
-      ...(challenge ? {} : { content: howItWorks() }),
+      // Once you have played, you know.
+      ...(challenge || experienced ? {} : { content: howItWorks() }),
+      home: true,
+      note: [...news, ...bests].join(' '),
       buttons: experienced
         ? [
           ...(challenge ? [accept] : []),
@@ -924,6 +953,7 @@ async function start(): Promise<void> {
         ],
       showSettings: true,
     });
+    titleFight.enter();
   };
   showTitle();
   // A friend's link leads straight to them.
