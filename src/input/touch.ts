@@ -36,6 +36,8 @@ interface Thumb {
   dy: number;
 }
 
+const isDrag = (t: Thumb | null): boolean => t !== null && Math.hypot(t.dx, t.dy) >= AIM_DRAG;
+
 /**
  * On-screen controls. The left thumb steers from wherever it lands. The right thumb
  * shoots where it is dragged. Held still it shoots the way you fly. Grab aims in the same way.
@@ -137,8 +139,8 @@ export class TouchControls {
     this.drawFire();
   }
 
-  /** Buttons and aim for this tick. */
-  read(): { buttons: number; aim: number } {
+  /** Buttons and aim for this tick. aimed: whether a thumb points somewhere right now. */
+  read(): { buttons: number; aim: number; aimed: boolean } {
     const steer = this.move ? directionOf(this.move.dx, this.move.dy) : 0;
     const fire = this.fireThumb.read();
     const grab = this.grabThumb.read();
@@ -146,7 +148,8 @@ export class TouchControls {
     this.tapped = 0;
     const ahead = steer ? (DIRECTIONS.indexOf(steer) * AIM_STEPS) / 8 : this.lastAim;
     this.lastAim = fire.aim ?? grab.aim ?? ahead;
-    return { buttons, aim: this.lastAim };
+    const aimed = fire.aim !== null ? isDrag(this.fire) : grab.aim !== null && isDrag(this.grab);
+    return { buttons, aim: this.lastAim, aimed };
   }
 
   /** Fills the ultimate button as it charges, and dims dash while it recovers. */
@@ -166,7 +169,7 @@ export class TouchControls {
   private aimWith(thumb: AimThumb, before: Thumb | null, now: Thumb | null): void {
     if (!now) thumb.release();
     else if (!before) thumb.press();
-    else if (Math.hypot(now.dx, now.dy) >= AIM_DRAG) thumb.drag(aimOf(now.dx, now.dy));
+    else if (isDrag(now)) thumb.drag(aimOf(now.dx, now.dy));
   }
 
   private track(on: string | HTMLElement, reach: () => number, get: () => Thumb | null, set: (t: Thumb | null) => void): void {
