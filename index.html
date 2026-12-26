@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="description" content="Every round, you fight everyone you’ve ever been. A free arena shooter for your browser." />
+    <title>Yesterme</title>
+    <meta name="theme-color" content="#04060d" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Yesterme" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./icon-180.png" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='-16 -16 32 32'><path d='M14 0-12-12-6 0-12 12Z' fill='%237df9ff'/></svg>" />
+    <script type="module" crossorigin src="./assets/index-CuOyzCxQ.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-w972levn.css">
+  </head>
+  <body>
+    <main id="frame">
+      <div id="arena"></div>
+      <div id="hud" hidden>
+        <span id="hud-hearts" role="img"><span id="hearts-left"></span><span id="hearts-lost" class="lost"></span></span>
+        <span id="hud-round"></span>
+        <span id="hud-time"></span>
+        <span id="hud-score"><span id="hud-points"></span><span id="hud-mult"></span></span>
+        <div id="hud-goal"><span id="hud-cores"></span><span id="goal-bar"><span id="goal-fill"></span></span></div>
+      </div>
+      <div id="hud-foot"><span id="hud-upgrades"></span><span id="hud-streak"></span><span id="hud-auto"></span>
+        <span id="hud-muted"></span>
+        <span id="hud-ult" hidden><span id="ult-label"></span><span id="ult-bar"><span id="ult-fill"></span></span></span>
+      </div>
+      <div id="lesson" hidden>
+        <div id="lesson-text" role="status">
+          <strong id="lesson-title"></strong>
+          <span id="lesson-hint"></span>
+        </div>
+        <span id="lesson-step"></span>
+        <span id="lesson-skip"><kbd>Esc</kbd> to pause or skip</span>
+      </div>
+      <div id="countdown" aria-hidden="true"></div>
+      <div id="restarting" hidden>Keep holding R to restart</div>
+      <section id="panel" tabindex="-1" hidden>
+        <h1 id="panel-title"></h1>
+        <p id="panel-body"></p>
+        <div id="panel-content"></div>
+        <p id="panel-prompt"></p>
+        <div id="cards" hidden></div>
+        <div id="buttons"></div>
+        <p id="panel-note"></p>
+        <nav id="menu-links" aria-label="Settings" hidden>
+          <button id="open-controls" type="button">Controls</button>
+          <button id="open-sound" type="button">Sound</button>
+          <button id="open-screen" type="button">Screen</button>
+        </nav>
+      </section>
+      <section id="settings" role="dialog" aria-label="Settings" hidden>
+        <div id="settings-tabs" role="tablist">
+          <button id="tab-controls" type="button" role="tab" aria-controls="page-controls">Controls</button>
+          <button id="tab-sound" type="button" role="tab" aria-controls="page-sound">Sound</button>
+          <button id="tab-screen" type="button" role="tab" aria-controls="page-screen">Screen</button>
+        </div>
+        <div id="page-controls" class="page" role="tabpanel" aria-labelledby="tab-controls">
+          <dl class="keys">
+            <div><dt>WASD</dt><dd>Move</dd></div>
+            <div><dt>Mouse</dt><dd>Aim, hold to shoot</dd></div>
+            <div id="help-fire" hidden><dt id="help-fire-key"></dt><dd>Shoot, tap for auto-fire</dd></div>
+            <div><dt>Space</dt><dd>Dash through danger</dd></div>
+            <div><dt>E</dt><dd>Ultimate, when charged</dd></div>
+            <div><dt>Esc</dt><dd>Pause</dd></div>
+            <div><dt>M</dt><dd>Mute</dd></div>
+            <div id="help-restart"><dt>R</dt><dd>Hold to restart the run</dd></div>
+          </dl>
+          <dl class="thumbs">
+            <div><dt>Left thumb</dt><dd>Move</dd></div>
+            <div><dt>Fire</dt><dd>Hold to shoot, drag to aim</dd></div>
+            <div><dt>Dash</dt><dd>Dash through danger</dd></div>
+            <div><dt>Ultimate</dt><dd>Tap when charged</dd></div>
+          </dl>
+          <p class="hint">Near misses and ghost kills charge your ultimate.</p>
+          <div class="setting keys">
+            <span id="fire-key-label">Shoot with a key</span>
+            <button id="fire-key" type="button" aria-describedby="fire-key-label fire-key-note"></button>
+            <button id="fire-key-remove" type="button" hidden>Remove</button>
+            <span id="fire-key-note" role="status"></span>
+          </div>
+          <div class="setting thumbs">
+            <span>Button layout</span>
+            <button id="arrange-open" type="button">Move and resize</button>
+          </div>
+          <div class="setting thumbs" id="vibration-row">
+            <span id="vibration-label">Vibration</span>
+            <button id="vibration" type="button" aria-labelledby="vibration-label vibration"></button>
+          </div>
+        </div>
+        <div id="page-sound" class="page" role="tabpanel" aria-labelledby="tab-sound">
+          <div class="setting">
+            <label for="volume">Volume</label>
+            <input id="volume" type="range" min="0" max="100" step="5" />
+            <output id="volume-value" for="volume"></output>
+          </div>
+          <div class="setting">
+            <span id="music-label">Music</span>
+            <button id="music" type="button" aria-labelledby="music-label music"></button>
+          </div>
+          <div class="setting">
+            <span>All sound</span>
+            <button id="mute" type="button">Mute</button>
+          </div>
+        </div>
+        <div id="page-screen" class="page" role="tabpanel" aria-labelledby="tab-screen">
+          <div class="setting">
+            <span id="shake-label">Screen shake</span>
+            <button id="shake" type="button" aria-labelledby="shake-label shake"></button>
+          </div>
+          <div class="setting" id="fullscreen-row">
+            <span>Full screen</span>
+            <button id="fullscreen" type="button">Turn on</button>
+          </div>
+          <div class="setting" id="install-row">
+            <span>Install as an app</span>
+            <span id="install-note" role="status"></span>
+            <button id="install" type="button" hidden>Install</button>
+          </div>
+          <p class="credit">Icons by the artists of <a href="https://game-icons.net" target="_blank" rel="noopener">game-icons.net</a>, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>. <a href="https://github.com/Ayush-1789/yesterme/blob/main/CREDITS.md" target="_blank" rel="noopener">Who drew what</a></p>
+        </div>
+        <button id="settings-back" class="action" type="button">Back</button>
+      </section>
+    </main>
+    <div id="touch">
+      <div id="touch-move"></div>
+      <div id="touch-stick"><span></span></div>
+      <div id="touch-fire"></div>
+      <div id="touch-fire-button">Fire</div>
+      <button id="touch-dash" type="button">Dash</button>
+      <button id="touch-ult" type="button">Ultimate</button>
+      <button id="touch-pause" type="button" aria-label="Pause"></button>
+    </div>
+    <div id="arrange" role="dialog" aria-label="Button layout">
+      <p>Drag a button to move it. Tap one to choose it, then change its size.</p>
+      <div>
+        <button id="arrange-smaller" type="button" aria-label="Smaller">−</button>
+        <strong id="arrange-name" role="status"></strong>
+        <button id="arrange-bigger" type="button" aria-label="Bigger">+</button>
+      </div>
+      <div>
+        <button id="arrange-reset" type="button">Reset all</button>
+        <button id="arrange-done" type="button">Done</button>
+      </div>
+    </div>
+    <div id="fullscreen-tip" role="dialog" aria-modal="true" aria-labelledby="fullscreen-title" aria-describedby="fullscreen-text" hidden>
+      <div>
+        <strong id="fullscreen-title"></strong>
+        <p id="fullscreen-text"></p>
+        <button id="fullscreen-go" type="button">Go full screen</button>
+        <button id="fullscreen-no" type="button">Not now</button>
+      </div>
+    </div>
+    <div id="rotate" role="status"><strong>Turn your phone sideways</strong><span>If nothing happens, turn off rotation lock.</span></div>
+  </body>
+</html>
