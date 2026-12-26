@@ -62,7 +62,18 @@ export const touching = (
   bx: number, by: number, br: number,
 ): boolean => dist2(ax, ay, bx, by) < (ar + br) * (ar + br);
 
-/** mulberry32. State is a single uint32, so it is trivial to store and hash. */
+/** Square root by Newton's method, because the built-in one is not promised to be the same everywhere. Good for distances. */
+export function root(n: number): number {
+  if (n <= 0) return 0;
+  let r = 64;
+  for (let i = 0; i < 18; i++) r = (r + n / r) / 2;
+  return r;
+}
+
+/** How far apart two of them are, -512 to 511. */
+export const aimOff = (from: number, to: number): number =>
+  ((to - from + AIM_STEPS * 1.5) & (AIM_STEPS - 1)) - AIM_STEPS / 2;
+
 /** A separate, repeatable seed for one purpose in one round. */
 export function streamSeed(seed: number, round: number, purpose: number): number {
   let h = (seed ^ Math.imul(round, 0x9e3779b1) ^ Math.imul(purpose, 0x85ebca6b)) >>> 0;
@@ -71,6 +82,7 @@ export function streamSeed(seed: number, round: number, purpose: number): number
   return (h ^ (h >>> 15)) >>> 0;
 }
 
+/** mulberry32. State is a single uint32, so it is trivial to store and hash. */
 export class Rng {
   state: number;
   constructor(seed: number) {

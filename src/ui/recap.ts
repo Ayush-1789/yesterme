@@ -1,13 +1,14 @@
-import { GHOST, PLAYER, ROUND, TICK_RATE } from '../config/balance';
+import { ARENAS } from '../config/arenas';
+import { GHOST, ROUND, TICK_RATE } from '../config/balance';
 import { isDoubleRound } from '../config/twists';
 import type { Game } from '../sim/game';
-import { enemyChips } from './modeCards';
+import { enemyChips, titanChip } from './modeCards';
 import { make, plural, points, svg } from './dom';
 
-export const hearts = (left: number): HTMLElement => {
+export const hearts = (left: number, most: number): HTMLElement => {
   const kept = Math.max(0, left);
   return make('span', 'hearts',
-    '♥'.repeat(kept), make('span', 'lost', '♥'.repeat(Math.max(0, PLAYER.hearts - kept))));
+    '♥'.repeat(kept), make('span', 'lost', '♥'.repeat(Math.max(0, most - kept))));
 };
 
 function tile(tone: string, label: string, value: Node | string, note: string): HTMLElement {
@@ -23,6 +24,8 @@ export function roundRecap(g: Game, ghosts: number): HTMLElement {
   const quota = `Quota: ${g.quotaOf(next)} cores`;
   const crowd = g.crowdOf(next);
   const reversed = g.laws.reversed;
+  const titan = g.titanOf(next);
+  const place = newArena(g);
   return make('div', 'tiles',
     g.boss
       ? tile(g.met ? 'good' : 'bad', 'Boss', g.met ? 'Beaten' : 'Escaped', g.met ? 'You win back a heart' : 'You lost a heart')
@@ -30,26 +33,41 @@ export function roundRecap(g: Game, ghosts: number): HTMLElement {
         ? tile(g.met ? 'good' : 'bad', 'Your past self', `${g.progress} / ${g.quota}`,
           g.met ? 'You stopped it' : 'It met its quota: you lost a heart')
       : tile(g.met ? 'good' : 'bad', 'Cores', `${g.progress} / ${g.quota}`, g.met ? 'Quota met' : 'Missed: you lost a heart'),
-    tile('hurt', 'Hearts', hearts(g.player.hearts), g.player.hearts === 1 ? 'Last one!' : `${g.player.hearts} left`),
-    tile('gold', 'Score', points(g.score), `×${g.multiplierOf(next)} next round`),
-    g.mode.isBoss(next)
+    tile('hurt', 'Hearts', hearts(g.player.hearts, g.maxHearts), g.player.hearts === 1 ? 'Last one!' : `${g.player.hearts} left`),
+    tile('gold', 'Score', points(g.score), `×${nextPay(g)} next round`),
+    titan ? tile('hurt', `Round ${next}`, titanChip(titan), 'The boss')
+      : g.mode.isBoss(next)
       ? tile('hurt', `Round ${next}`, 'Boss', `${left}, fighting as one`)
-      : crowd ? tile('you', `Round ${next}`, enemyChips(crowd.kinds), quota)
+      : crowd ? tile('you', `Round ${next}`, enemyChips(crowd.kinds), place ? `${quota}. ${place}` : quota)
       : g.mode.id === 'twist'
         ? tile('ghosts', `Round ${next}`, isDoubleRound(next) ? 'Two twists' : g.bringsGhosts(next) ? left : 'New twist', 'You choose which')
       : tile('ghosts', `Round ${next}`, left, quota),
   );
 }
 
+/** What points are worth in the next round, before any twist. */
+const nextPay = (g: Game): number => {
+  const arena = g.arenaOf(g.round + 1);
+  return Math.round(g.multiplierOf(g.round + 1) * (arena ? ARENAS[arena].pay : 1) * 100) / 100;
+};
+
+/** Where you go next, if that is somewhere else. */
+const newArena = (g: Game): string => {
+  const next = g.arenaOf(g.round + 1);
+  return next && next !== g.arena?.id ? `New arena: ${ARENAS[next].name}` : '';
+};
+
 /** The same for Endless, which has no rounds. */
 function stretchRecap(g: Game): HTMLElement {
   const next = g.round + 1;
   const crowd = g.crowdOf(next);
+  const titan = g.titanOf(next);
   return make('div', 'tiles',
     tile('gold', 'Cores so far', points(g.depth), g.boss ? 'Boss beaten' : `Upgrade ${g.round} earned`),
-    tile('hurt', 'Hearts', hearts(g.player.hearts), g.player.hearts === 1 ? 'Last one!' : `${g.player.hearts} left`),
-    tile('gold', 'Score', points(g.score), `×${g.multiplierOf(next)} from here on`),
-    crowd ? tile('you', 'Next', enemyChips(crowd.kinds), `${g.quotaOf(next)} cores to the next upgrade`)
+    tile('hurt', 'Hearts', hearts(g.player.hearts, g.maxHearts), g.player.hearts === 1 ? 'Last one!' : `${g.player.hearts} left`),
+    tile('gold', 'Score', points(g.score), `×${nextPay(g)} from here on`),
+    crowd ? tile('you', 'Next', enemyChips(crowd.kinds), newArena(g) || `${g.quotaOf(next)} cores to the next upgrade`)
+      : titan ? tile('hurt', 'Next', titanChip(titan), 'A boss')
       : tile('hurt', 'Next', 'Boss', 'Made of you'),
   );
 }

@@ -1,5 +1,6 @@
 import { ARENA, ROUND } from '../config/balance';
-import { OWNER, enemyOf } from '../config/enemies';
+import { ARENAS } from '../config/arenas';
+import { OWNER, enemyOf, titanOfOwner } from '../config/enemies';
 import type { Track } from '../replay/track';
 import type { Game } from '../sim/game';
 import { twistOf } from '../config/twists';
@@ -7,8 +8,10 @@ import { CREDITS } from '../config/shop';
 import { creditsChip, plural, points } from './dom';
 
 export const modeName = (game: Game): string =>
-  (game.obsession ? `${game.mode.name}: ${twistOf(game.obsession).name}` : game.mode.name);
-
+  (game.obsession ? `${game.mode.name}: ${twistOf(game.obsession).name}`
+    : game.special ? `${game.mode.name}: ${game.special.name}`
+    : game.picked ? `${game.mode.name}: ${ARENAS[game.picked].name}`
+    : game.mode.name);
 
 const lower = (who: string) => who.replace(/^(Your|The|An?)\b/, (w) => w.toLowerCase());
 
@@ -16,6 +19,9 @@ const lower = (who: string) => who.replace(/^(Your|The|An?)\b/, (w) => w.toLower
 export function nameOf(owner: number): string {
   const enemy = enemyOf(owner);
   if (enemy) return `A ${enemy.name}`;
+  const titan = titanOfOwner(owner);
+  if (titan) return titan.name;
+  if (owner === OWNER.arena) return 'A bumper';
   if (owner > 0) return `Ghost ${owner}`;
   if (owner === OWNER.echo) return 'Your echo';
   if (owner === OWNER.mirror) return 'Your mirror';
@@ -30,6 +36,9 @@ export function causeOfDeath(game: Game): string {
   switch (h.how) {
     case 'time': return 'You ran out of time';
     case 'rival': return 'Your past self met its quota';
+    case 'hand': return 'The clock hand cut you down';
+    case 'embers': return 'You flew into your own fire';
+    case 'grinder': return 'The grinder got you';
     case 'walls': return 'The electric wall got you';
     case 'laser': return 'A laser cut you down';
     case 'lava': return 'The floor burned you';
@@ -38,10 +47,10 @@ export function causeOfDeath(game: Game): string {
     case 'hotCore': return 'Your hot core blew up on you';
     case 'own': return 'Your own bullet hit you';
     case 'bullet': return `${who} shot you`;
-    case 'touch': return h.owner < 0 && enemyOf(h.owner) ? `${who} caught you` : `You flew into ${lower(who)}`;
+    case 'touch': return h.owner < 0 && (enemyOf(h.owner) || titanOfOwner(h.owner)) ? `${who} caught you` : `You flew into ${lower(who)}`;
     case 'blade': return `${who}’s blade cut you`;
     case 'mine': return enemyOf(h.owner) ? 'A mine blew you up' : `${who}’s mine blew you up`;
-    case 'beam': return `${who}’s railgun hit you`;
+    case 'beam': return titanOfOwner(h.owner) ? `${who} had you in its sights` : `${who}’s railgun hit you`;
     case 'saws': return `${who}’s flying blade cut you`;
     case 'storm': return `${who}’s bullet storm hit you`;
     case 'blast': return `${who}’s blast dash caught you`;
@@ -54,7 +63,9 @@ const NS = 'http://www.w3.org/2000/svg';
 function line(track: Readonly<Track>, from: number, ticks: number, color: string, className: string): SVGPathElement {
   let d = '';
   for (let i = from; i < ticks; i += 6) {
-    d += `${i > from ? 'L' : 'M'}${Math.round(track.x[i]!)} ${Math.round(track.y[i]!)}`;
+    // No line where you leapt, through a wormhole or into a ghost's place.
+    const leapt = i > from && Math.hypot(track.x[i]! - track.x[i - 6]!, track.y[i]! - track.y[i - 6]!) > 160;
+    d += `${i > from && !leapt ? 'L' : 'M'}${Math.round(track.x[i]!)} ${Math.round(track.y[i]!)}`;
   }
   const path = document.createElementNS(NS, 'path');
   path.setAttribute('d', d);
@@ -90,19 +101,21 @@ function drawing(game: Game, ghostColor: (round: number) => string): SVGSVGEleme
 
 export interface RunResult {
   game: Game;
-  /** Best score on this difficulty before this run. */
-  best: number;
+  /** Best score on this difficulty before this run. Null: a day's special rule, kept apart from the others. */
+  best: number | null;
   practice: boolean;
   /** Somebody's score to beat, on the same seed. */
   target: number | null;
   /** Your day so far, this run included, if this was the daily challenge. */
-  daily: { best: number; tries: number } | null;
+  daily: { best: number; tries: number; streak: string } | null;
+  /** The ghost that keeps getting you, in words. */
+  rival: string | null;
   ghostColor: (round: number) => string;
   /** What the run paid, and what you have now. */
   credits: { earned: number; total: number };
 }
 
-export function summary({ game, best, practice, target, daily, ghostColor, credits }: RunResult): HTMLElement {
+export function summary({ game, best, practice, target, daily, rival, ghostColor, credits }: RunResult): HTMLElement {
   const root = document.createElement('div');
   root.className = 'summary';
   const add = (parent: HTMLElement, tag: string, className: string, text = '') => {
@@ -129,10 +142,11 @@ export function summary({ game, best, practice, target, daily, ghostColor, credi
   add(side, 'div', 'summary-score', points(final));
   if (dead) add(side, 'div', 'summary-note', `You keep a quarter of ${points(game.score)}`);
   const verdict = practice ? 'Practice run, not saved'
+    : best === null ? ''
     : final === 0 && best === 0 ? 'No points this time'
     : final > best ? (best > 0 ? `New best! Up from ${points(best)}` : 'Your first best score!')
     : `${points(best - final)} short of your best`;
-  add(side, 'div', final > best && !practice ? 'summary-verdict new' : 'summary-verdict', verdict);
+  if (verdict) add(side, 'div', best !== null && final > best && !practice ? 'summary-verdict new' : 'summary-verdict', verdict);
 
   if (target !== null) {
     const ahead = final - target;
@@ -146,6 +160,8 @@ export function summary({ game, best, practice, target, daily, ghostColor, credi
     paid.append(creditsChip(credits.earned), credits.earned ? ` earned. You have ${points(credits.total)}` : `. You get 1 for every ${points(CREDITS.pointsEach)} points you keep`);
   }
   if (daily) add(side, 'div', 'summary-verdict', `Today’s best: ${points(daily.best)} (try ${daily.tries})`);
+  if (daily?.streak) add(side, 'div', 'summary-verdict new', daily.streak);
+  if (rival) add(side, 'div', 'summary-verdict rival', rival);
 
   const { stats } = game;
   const top = stats.roundScores.reduce(

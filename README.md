@@ -26,19 +26,43 @@ finish you off.
 - **Earn credits.** The points you keep buy ships, looks and small boosts in the shop.
 - **Challenge a friend.** The link on the end screen gives them the same mode, difficulty and ship, the same cores
   to start with, the same first upgrades on offer, and your score to beat.
-- **Play the daily challenge.** One run a day, the same for everyone, with as many tries as you like.
+- **Play the daily challenge.** One run a day, the same for everyone, with one special rule and as many tries
+  as you like. Finish one every day to keep your streak.
+- **Settle scores.** The ghost that has ended the most of your runs becomes your rival, and is marked in the arena.
+- **Show it off.** The end screen turns your run into a picture: your score, how it ended and every path you flew.
 
 ## Four modes
 
 | | Who you fight | How it ends |
 |---|---|---|
 | **Classic** | Ghosts of your own past rounds, with bosses in rounds 5 and 10 | Beat the round 10 boss |
-| **Twist** | A new rule every round, and computer-controlled enemies. Your own ghosts are back in rounds 3, 6 and 9 | Beat the round 10 boss |
+| **Twist** | A new rule every round, and computer-controlled enemies. Your own ghosts are back in rounds 3, 6 and 9, and one of five special bosses waits in round 10 | Beat the round 10 boss |
 | **Obsession** | One of the 17 twists, picked by you, for the whole run | Beat the round 10 boss |
-| **Endless** | Enemies that keep getting tougher, and a boss made of you after every four upgrades | When you die or bank |
+| **Endless** | Enemies that keep getting tougher, and a boss after every four upgrades: a special one, then one made of you | When you die or bank |
+
+## Five arenas
+
+![The Clockwork arena: two burning hands sweep the floor](docs/clockwork.png)
+
+Each one has a danger of its own and pays 1.25 times the points. In Classic you choose where to play. Endless moves on
+after every boss, and Obsession in rounds 4 and 7.
+
+- **Bumpers** fling you away and bounce every bullet. Hit one too often and it bursts.
+- **Wormholes** carry ships and bullets across. One shot goes in, three come out, theirs included.
+- **Clockwork** sweeps the floor with two burning hands that turn around when the clock strikes.
+- **Embers** sets your own path on fire behind you.
+- **Grinder** has three belts that carry you and the cores into its teeth.
+
+## Five special bosses
+
+- **The Colossus** splits into two, four and eight.
+- **The Overseer** fills the arena with aiming lines. Find the gap.
+- **The Hive** sends out Chasers from cells that grow back.
+- **The Serpent** can only be hurt at the tip of its tail.
+- **The Warden** hides behind a shield with a single gap.
 
 The first time you meet an enemy in a mode, a box shows what it does. You keep a best score for each
-mode and difficulty, and in Obsession for each twist. The daily challenge is always Classic.
+mode and difficulty, in Obsession for each twist and in Classic for each arena. The daily challenge is always Classic.
 
 In **Twist** you choose one of two rules before each round, and the harder one pays more. In
 rounds 5 and 10 you get two at once. There are 17, and none comes back in the same run:

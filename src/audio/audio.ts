@@ -263,6 +263,14 @@ export class Audio {
           [57, 60, 63, 69].forEach((m, i) => this.blip(m, 1.1, 0.08, 'triangle', i * 0.18));
           synth.note(out, { at, midi: 21, slideTo: 45, length: 1.2, gain: 0.2, bright: 900 });
           break;
+        case 'bossPiece':
+          synth.note(out, { at, midi: 69, slideTo: 28, length: 0.45, gain: 0.26, bright: 4000 });
+          synth.hiss(out, { at, length: 0.35, gain: 0.35, type: 'lowpass', freq: 5000, sweepTo: 150 });
+          break;
+        case 'strike':
+          // A bell, with the overtones of one.
+          [57, 69, 72, 76, 81].forEach((m, i) => this.blip(m, 1.2 - i * 0.18, 0.13 - i * 0.02, 'sine'));
+          break;
         case 'bossExposed':
           [45, 51, 57].forEach((m, i) => this.blip(m, 0.5, 0.12, 'sawtooth', i * 0.05));
           break;

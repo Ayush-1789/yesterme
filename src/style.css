@@ -668,3 +668,39 @@ svg.enemy .eyes { stroke: #fff; stroke-width: 5; }
 .touch .twist-menu { gap: 6px; width: 95cqw; }
 .touch #panel .twist-tile { padding: 5px 7px; min-height: 34px; }
 .touch .twist-detail { min-height: 86px; padding: 6px 10px; gap: 3px; }
+
+/* Bosses of their own kind, arenas, and today's rule. */
+#panel svg.titan { stroke-width: 1.5; }
+#panel .meet svg.titan { stroke-width: 1.1; }
+#panel svg.place { fill: none; stroke-width: 1.6; }
+.daily-rule { display: grid; justify-items: center; gap: 0.5em; min-width: 34cqw; max-width: 56cqw; padding: 1.4em 2em; border: 1px solid var(--core); border-radius: 6px; background: var(--card); font-size: max(13px, 1.5cqw); }
+.daily-rule strong { font-size: 1.7em; color: var(--core); }
+#panel .daily-rule p { font-size: 1em; }
+#panel .daily-rule .daily-facts { color: var(--soft); }
+#panel .daily-rule svg { width: 3em; height: 3em; }
+.summary-verdict.rival { color: var(--ghost); }
+.score-picture canvas { display: block; width: min(66cqw, 96cqh); height: auto; border: 1px solid var(--line); border-radius: 6px; }
+.touch .score-picture canvas { width: 46cqw; }
+.touch .daily-rule { gap: 2px; padding: 8px 16px; min-width: 50cqw; max-width: 80cqw; }
+#panel:has(.loadout-picker) { gap: 1.2cqw; padding: 1cqw; }
+#panel:has(.loadout-picker) h1 { font-size: max(22px, 3.8cqw); }
+#panel:has(.loadout-picker) .card { padding: 1.1cqw 1.4cqw; }
+.touch #panel:has(.loadout-picker) { gap: 5px; padding: 4px; }
+.touch #panel:has(.loadout-picker) h1 { font-size: 18px; }
+.touch #panel:has(.loadout-picker) .card { padding: 5px 9px; gap: 1px; }
+.touch #panel:has(.loadout-picker) .action { padding: 0.25em 1.3em; font-size: 14px; }
+.touch .pack-row { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.touch .pack-row > * { flex: none; }
+.touch .pack-row button { padding: 0.25em 0.8em; }
+/* On a phone the names of enemies would be too small to read, and the pictures say it all. */
+.touch .tile .enemies { font-size: 0.8em; gap: 0 6px; }
+.touch .tile .enemy-chip:not(.big) { font-size: 0; }
+.touch #panel .tile svg.enemy { width: 19px; height: 19px; }
+.touch #panel:has(.summary) { gap: 5px; padding: 4px; }
+.touch #panel:has(.summary) h1 { font-size: 20px; }
+.touch #panel:has(.summary) .action { padding: 0.3em 1.2em; font-size: 14px; }
+.touch .summary { grid-template-columns: 38cqw 36cqw; gap: 2.4cqw; font-size: max(11px, 1.35cqw); line-height: 1.25; }
+.touch .summary-score { font-size: 2.2em; }
+.touch :is(.summary-note, .summary-credits, .summary-verdict) { margin-top: 0.2em; }
+.touch .summary-facts { margin-top: 0.4em; }
+.touch .summary-facts div { padding: 0.15em 0; }

@@ -115,7 +115,7 @@ describe('challenge links', () => {
         for (const mode of MODE_IDS) {
           const twist = mode === 'obsession' ? 'echo' as const : null;
           const c = { seed, score: 12450, round: 7, difficulty, mode, ship: 'dart' as const, twist };
-          expect(parseChallenge(challengeCode(c))).toEqual({ ...c, sameRules: true });
+          expect(parseChallenge(challengeCode(c))).toEqual({ arena: null, rule: null, ...c, sameRules: true });
         }
       }
     }

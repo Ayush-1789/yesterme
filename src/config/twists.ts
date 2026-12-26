@@ -54,7 +54,7 @@ export const TWISTS: readonly TwistInfo[] = [
     enemies: { thief: 2, chaser: 1 }, clashes: ['twins', 'lava', 'hole'],
   },
   {
-    id: 'lava', name: 'Lava floor', danger: 1, ghosts: false,
+    id: 'lava', name: 'Lava floor', danger: 2, ghosts: false,
     help: 'Tiles flash, then burn for the rest of the round, and so does any core on them. Safe ground runs out.',
     hint: 'Flashing tiles are about to burn',
     enemies: { chaser: 6 }, clashes: ['hole', 'twins'],
@@ -66,7 +66,7 @@ export const TWISTS: readonly TwistInfo[] = [
     enemies: { sniper: 3 }, clashes: ['twins', 'noGuns'],
   },
   {
-    id: 'bounce', name: 'Double bounce', danger: 1, ghosts: false,
+    id: 'bounce', name: 'Double bounce', danger: 2, ghosts: false,
     help: 'Every bullet bounces twice and slows down each time. After a bounce, your own can hit you too.',
     hint: 'Bounce shots into their backs, but mind your own',
     enemies: { shielder: 4, chaser: 1 },
@@ -74,7 +74,7 @@ export const TWISTS: readonly TwistInfo[] = [
   {
     id: 'oneBullet', name: 'One bullet', danger: 3, ghosts: false,
     help: 'You have one powerful shot that goes through everything. Then you must pick it up again.',
-    hint: 'Fetch your bullet before a Thief does', extra: -1, quota: 0.5,
+    hint: 'Fetch your bullet before a Thief does', extra: -1, quota: 0.42,
     enemies: { chaser: 4, thief: 1 }, clashes: ['hotCore', 'noGuns', 'twins'],
     useless: ['split', 'rapid', 'tail'],
   },
@@ -202,13 +202,13 @@ export const TWIST = {
   blackout: {
     light: 150, flash: 215, mines: 7, glowEvery: sec(0.9), glow: sec(0.6), fakes: 0.3,
   },
-  shrink: { close: sec(17), pushBack: 0.05, startAfter: sec(1), maxX: 390, maxY: 205, beside: [36, 84], knock: 12 },
+  shrink: { close: sec(17), pushBack: 0.05, startAfter: sec(1), titanMost: 0.6, maxX: 390, maxY: 205, beside: [36, 84], knock: 12 },
   lasers: {
-    every: sec(3.1), first: sec(1.2), warn: sec(0.9), speed: perSec(205), perCore: 0.02, fastest: 1.7, gap: 190, width: 7,
+    every: sec(3.5), first: sec(1.5), warn: sec(1), speed: perSec(190), perCore: 0.02, fastest: 1.7, gap: 190, width: 7,
     /** From this round on, two at a time. */
     crossed: 5,
   },
-  lava: { tile: 80, every: sec(0.32), warn: sec(1.5), most: 0.6, atCores: 0.2, first: sec(0.8) },
+  lava: { tile: 80, every: sec(0.38), warn: sec(1.6), most: 0.55, atCores: 0.2, first: sec(0.8) },
   hole: {
     /** Inside this ring it pulls harder than you can fly. */
     ring: 185, mouth: 30, strongest: 1.4, grows: 7, most: 230, cores: [120, 290], orbit: 0.9, sinks: 0.22,

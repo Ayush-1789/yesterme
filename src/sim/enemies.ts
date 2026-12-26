@@ -1,7 +1,8 @@
 import { GHOST, SCORE } from '../config/balance';
+import { TITAN } from '../config/bosses';
 import { BRAIN, CROWD, ENEMIES, ownerOf, type EnemyId } from '../config/enemies';
 import type { Game, Ghost } from './game';
-import { AIM_STEPS, aimAlong, clamp, cosAim, dist2, sinAim, touching, turnAim } from './math';
+import { AIM_STEPS, aimAlong, aimOff, clamp, cosAim, dist2, sinAim, touching, turnAim } from './math';
 
 /** The part of a ghost that only the computer-controlled ones have. */
 export interface Npc {
@@ -156,8 +157,14 @@ function go(g: Ghost, aim: number, distance: number): void {
 
 const towards = (g: Ghost, o: { x: number; y: number }): number => aimAlong(o.x - g.x, o.y - g.y);
 
+/** You, or whatever the arena has between here and you that gets it there sooner. */
+function wayTo(game: Game, g: Ghost): { x: number; y: number } {
+  const you = game.nearestBody(g.x, g.y);
+  return game.arena?.route(g, you) ?? you;
+}
+
 function chase(game: Game, g: Flown, turn: number, speed = g.npc.speed): void {
-  g.aim = turnAim(g.aim, towards(g, game.nearestBody(g.x, g.y)), Math.ceil(turn * game.rate));
+  g.aim = turnAim(g.aim, towards(g, wayTo(game, g)), Math.ceil(turn * game.rate));
   go(g, g.aim, speed * game.rate);
 }
 
@@ -316,9 +323,9 @@ export function stunHunters(game: Game, x: number, y: number, radius: number): v
 
 /** True if this enemy's shield takes a hit that flies along this aim. */
 export function blocksFront(g: Ghost, aim: number): boolean {
-  if (g.npc?.kind !== 'shielder') return false;
-  const off = ((aim + AIM_STEPS - g.aim) & (AIM_STEPS - 1)) - AIM_STEPS / 2;
-  return Math.abs(off) <= BRAIN.shielder.blocks;
+  const from = aim + AIM_STEPS / 2; // the side it comes from
+  if (g.gap !== null) return Math.abs(aimOff(g.gap, from)) > TITAN.warden.gap / 2;
+  return g.npc?.kind === 'shielder' && Math.abs(aimOff(g.aim, from)) <= BRAIN.shielder.blocks;
 }
 
 /** What killing it is worth, and what it leaves behind. */
