@@ -1,5 +1,5 @@
 /** Where the player put the touch controls, and how big. */
-export const CONTROLS = ['stick', 'fire', 'dash', 'ult', 'pause'] as const;
+export const CONTROLS = ['stick', 'fire', 'dash', 'ult', 'grab', 'pause'] as const;
 export type Control = (typeof CONTROLS)[number];
 
 export interface Placement {
@@ -10,6 +10,9 @@ export interface Placement {
   size: number;
 }
 export type Layout = Record<Control, Placement>;
+
+/** For a layout saved before there was a button to grab with: near its usual spot. */
+const LATER: Partial<Layout> = { grab: { x: 0.79, y: 0.52, size: 1 } };
 
 export const SIZE = { min: 0.6, max: 1.8, step: 0.1 } as const;
 
@@ -28,7 +31,7 @@ export function parseLayout(text: string | null): Layout | null {
     if (!raw) return null;
     const layout = {} as Layout;
     for (const id of CONTROLS) {
-      const p = raw[id];
+      const p = raw[id] ?? LATER[id];
       if (!p || ![p.x, p.y, p.size].every(Number.isFinite)) return null;
       layout[id] = tidy(p);
     }

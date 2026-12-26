@@ -45,6 +45,12 @@ function hazard(game: Game, x: number, y: number, t: number): number {
     const at = b.at + b.way * Math.max(0, t - b.warn) * 4;
     if (Math.abs(across - at) < 34 && Math.abs(along - b.gap) > 60) cost += 9;
   }
+  for (const m of game.surprises?.meteors ?? []) if (Math.abs(m.left - t) < 14 || t === 25) near(m.x, m.y, 100, 10);
+  if (game.surprises?.kind === 'rush' && game.surprises.left - t < 20) {
+    for (const c of game.cores) if (c.extra) near(c.x, c.y, 90, 6);
+  }
+  const { marked } = game.surprises ?? {};
+  if (marked?.alive && game.surprises!.left - t < 20) near(marked.x, marked.y, 130, 6);
   if (arena instanceof Clockwork) {
     for (const h of arena.hands) {
       const a = ((h.at + h.turn * arena.way * arena.pace * t) / 1024) * Math.PI * 2;
@@ -95,7 +101,8 @@ export function botCommand(game: Game): number {
     ...enemies.filter((g) => !g.shielded && !g.dashing && !blocksFront(g, aimAlong(g.x - p.x, g.y - p.y))),
   ];
   /** How close it wants to be. */
-  const ideal = loose ? 0 : dashes ? 95 : 210;
+  const reach = Math.min(BULLET.range * game.model.range, p.build.range);
+  const ideal = loose ? 0 : dashes ? 95 : Math.min(210, reach * 0.55);
   const target = targets.reduce((a, b) => (dist(b) < dist(a) ? b : a), targets[0] ?? { x: 640, y: 360 });
   // Worth a detour, but not a trip across the arena.
   const { lying } = game.drops;
@@ -172,7 +179,7 @@ export function botCommand(game: Game): number {
     if (b.warn > 4 || ahead < 0 || ahead > 60 || Math.abs(along - b.gap) < 80 || p.dashCooldown > 1) continue;
     buttons = BTN.dash | (b.upright ? (b.way > 0 ? BTN.left : BTN.right) : b.way > 0 ? BTN.up : BTN.down);
   }
-  if (dist(target) < BULLET.range * game.model.range) buttons |= BTN.fire;
+  if (dist(target) < reach) buttons |= BTN.fire;
   if (enemies.some((g) => !g.shielded && dist(g) < ULTIMATE.radius)) buttons |= BTN.ultimate;
   if (dashes) {
     const core = game.cores.includes(target as Core) ? (target as Core) : null;
@@ -183,6 +190,22 @@ export function botCommand(game: Game): number {
   const aim = Math.round((Math.atan2(target.y - p.y, target.x - p.x) / (Math.PI * 2)) * 1024);
   return packCommand(buttons, aim);
 }
+
+/** Catches whatever comes close and throws it at the nearest enemy. */
+export const grabby = (play: (game: Game) => number = botCommand) => (game: Game): number => {
+  const cmd = play(game);
+  const p = game.player;
+  if (game.hands.holding) {
+    const foes = game.ghosts.filter((g) => game.canHurt(g));
+    const near = foes.sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
+    if (!near) return cmd | BTN.grab;
+    const aim = Math.round((Math.atan2(near.y - p.y, near.x - p.x) / (Math.PI * 2)) * 1024) & 1023;
+    // Once to aim, once to let go.
+    return (cmd & ~(1023 << 6)) | (aim << 6) | (game.tick % 2 ? BTN.grab : 0);
+  }
+  const close = game.bullets.some((b) => b.hostile && !b.blade && Math.hypot(b.x - p.x, b.y - p.y) < 62);
+  return close && game.hands.rest <= 0 ? cmd | BTN.grab : cmd;
+};
 
 /**
  * Someone more like a person, for balancing: they react late to bullets, keep going the same way for a

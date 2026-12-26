@@ -1,4 +1,5 @@
 import { Texture } from 'pixi.js';
+import { BULLET } from '../config/balance';
 import { ENEMY_IDS, type EnemyId } from '../config/enemies';
 import { SHIP_IDS, type ShipId } from '../config/ships';
 import { DROP_IDS, type DropId } from '../config/drops';
@@ -122,12 +123,19 @@ export function createTextures() {
       c.fill(new Path2D('M0 -6 L6 0 L0 6 L-6 0 Z'));
     }),
     // Yours is a streak, theirs a ball: readable without relying on colour.
-    streak: bake(40, (c) => {
+    streak: bake(48, (c) => {
       c.shadowColor = '#fff';
-      c.shadowBlur = 6 * SCALE;
+      c.shadowBlur = 5 * SCALE;
       c.fillStyle = '#fff';
+      // As wide as it hits, with a bright middle.
+      const wide = BULLET.radius + BULLET.wider;
+      c.globalAlpha = 0.5;
       c.beginPath();
-      c.roundRect(-10, -2, 20, 4, 2);
+      c.roundRect(-13, -wide, 26, wide * 2, wide);
+      c.fill();
+      c.globalAlpha = 1;
+      c.beginPath();
+      c.roundRect(-9, -wide / 2, 19, wide, wide / 2);
       c.fill();
     }),
     ball: bake(36, (c) => {

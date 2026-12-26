@@ -17,6 +17,10 @@ finish you off.
 - **Build your ship.** There are 14 upgrades with three levels each. Your first pick is your Origin:
   it makes some later upgrades stronger and others weaker. The right two or three unlock one of
   8 combos, such as Railgun or Boomerang. From then on your ghosts have it all too.
+- **Choose a weapon.** Blaster, shotgun, charge beam or boomerang blade, all free. Your ghosts use the one you had.
+- **Catch and throw.** Hold Grab to catch bullets around you, let go to fling them back. Break a ghost with a caught
+  bullet and it fights for you in the next round.
+- **Watch for surprises.** In Classic and Endless a meteor shower, a core rush or a bounty can start mid-round.
 - **Bank or risk.** Bank your score and leave, or play on. If you die, you keep a quarter.
 - **Beat the bosses.** In rounds 5 and 10 your ghosts fight as one. In round 10, breaking one
   teleports you to where it was. Beat that one and you have won.
@@ -26,7 +30,7 @@ finish you off.
   flamethrower or fly at triple speed, for 8 seconds.
 - **Dodge closely.** Every three near misses in a row add 10% to all points, up to double. Losing a heart resets it.
 - **Earn credits.** The points you keep buy ships, looks and small boosts in the shop.
-- **Challenge a friend.** The link on the end screen gives them the same mode, difficulty and ship, the same cores
+- **Challenge a friend.** The link on the end screen gives them the same mode, difficulty, ship and weapon, the same cores
   to start with, the same first upgrades on offer, and your score to beat.
 - **Play the daily challenge.** One run a day, the same for everyone, with one special rule and as many tries
   as you like. Finish one every day to keep your streak.
@@ -117,7 +121,7 @@ You get 1 credit for every 1,000 points you keep. Your ghosts fly your ship too,
 
 The shop also has colours, trails, ghost styles and effects, two of which can only be earned. A booster (20 or 30
 credits) helps for one run, and once a run you can buy a heart when you are down to your last. Everyone flies
-the Dart in the daily challenge, and boosters and bought hearts work neither there nor in a friend's challenge.
+the Dart with the blaster in the daily challenge, and boosters and bought hearts work neither there nor in a friend's challenge.
 
 There is no real money and no account. Credits are kept in your browser, and the shop's Backup page gives
 you a code that brings everything back or moves it to another device.
@@ -138,6 +142,7 @@ when you open it.
 | Aim and shoot | Mouse, hold the left button | Hold Fire to aim automatically, drag it to aim yourself |
 | Dash | Space, Shift or right click | Dash |
 | Ultimate | E or Q | Ultimate |
+| Catch and throw | Hold F, let go | Hold Grab, let go |
 | Pause | Esc or P | Pause button |
 | Restart the run | Hold R | Pause, then Restart |
 
@@ -190,7 +195,7 @@ can therefore be stored as a seed and a list of inputs, and replayed exactly.
 
 | Folder | What is in it |
 |---|---|
-| `src/config` | Every gameplay number (`online.ts` has those for friends), and the lists of modes, difficulties, ships, shop items, enemies, twists, power drops, upgrades and combos |
+| `src/config` | Every gameplay number (`online.ts` has those for friends), and the lists of modes, difficulties, ships, shop items, weapons, enemies, twists, surprises, power drops, upgrades and combos |
 | `src/sim` | The rules. Knows nothing about screens, sound or input |
 | `src/replay` | Recording and replaying runs |
 | `src/render`, `src/audio`, `src/ui`, `src/input` | Drawing, sound, menus and controls |

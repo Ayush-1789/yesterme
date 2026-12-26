@@ -7,6 +7,7 @@ import type { BoosterId } from '../config/shop';
 import { FIRST_SHIP, type ShipId } from '../config/ships';
 import type { TwistId } from '../config/twists';
 import type { UpgradeId } from '../config/upgrades';
+import { FIRST_WEAPON, type WeaponId } from '../config/weapons';
 import { Game, type Loadout } from '../sim/game';
 
 export type Extra = 'heart' | 'reroll';
@@ -37,15 +38,16 @@ export interface RunLog {
   arena: ArenaId | null;
   /** What was different in a daily challenge. */
   rule: DailyRuleId | null;
+  weapon: WeaponId;
   rounds: RoundLog[];
   banked: boolean;
 }
 
 export const createRunLog = (
   seed: number, difficulty: DifficultyId = 'medium', mode: ModeId = 'classic',
-  { ship = FIRST_SHIP, booster = null, twist = null, arena = null, rule = null }: Partial<Loadout> = {},
+  { ship = FIRST_SHIP, booster = null, twist = null, arena = null, rule = null, weapon = FIRST_WEAPON }: Partial<Loadout> = {},
 ): RunLog => ({
-  rules: RULES_VERSION, seed, difficulty, mode, ship, booster, twist, arena, rule,
+  rules: RULES_VERSION, seed, difficulty, mode, ship, booster, twist, arena, rule, weapon,
   rounds: [{ pick: null, erase: null, twist: null, extras: [], commands: [] }], banked: false,
 });
 
@@ -108,7 +110,7 @@ export function hashGame(game: Game): number {
     game.progress, game.score, game.charge, game.won ? 1 : 0, game.mustErase ? 1 : 0, game.rng.state,
     p.x, p.y, p.aim, p.hearts, p.fireCooldown, p.dashTicks, p.dashCooldown, p.invuln, p.guard ? 1 : 0,
     p.guardIn, p.recharges, p.rage, p.bladesOut, p.chained, p.pushX, p.pushY, p.sway, p.shots, p.heat,
-    p.stormIn, p.haste, game.hunted, game.nextArrival, game.arrivals.length, game.twin?.x ?? -1,
+    p.stormIn, p.haste, p.wind, ...game.hands.state(), ...game.turned, game.hunted, game.nextArrival, game.arrivals.length, game.twin?.x ?? -1,
     game.streak, game.ultimateLeft, game.decoy?.x ?? -1, game.decoy?.y ?? -1, game.depth, game.crowd?.size ?? 0, game.clock, ...game.drops.state(),
     game.laws.hostilePace, ...Object.values(game.field), ...game.rules.flatMap((t) => t.state()),
   ].forEach(add);
@@ -126,20 +128,20 @@ export function hashGame(game: Game): number {
     [
       g.round, g.x, g.y, g.aim, g.hp, g.bladeReady, g.guard ? 1 : 0, g.guardIn, g.recharges, g.rage,
       g.bladesOut, g.chained, g.beamReady, g.offX, g.offY, g.pushX, g.pushY, g.npc?.left ?? 0,
-      g.npc?.phase.length ?? 0, g.npc?.carrying?.length ?? 0, g.npc?.shield ?? 0, g.ally,
+      g.npc?.phase.length ?? 0, g.npc?.carrying?.length ?? 0, g.npc?.shield ?? 0, g.ally, g.friend ? 1 : 0,
     ].forEach(add);
   }
   for (const b of game.bullets) {
     [
       b.x, b.y, b.vx, b.vy, b.ticksLeft, b.hostile ? 1 : 0, b.damage, b.bounces,
       b.pierced?.length ?? -1, b.nearMiss.length, b.radius, b.flown, b.split ? 1 : 0, b.returns ? 1 : 0,
-      b.blade ? 1 : 0, b.pace, b.wild ? 1 : 0, b.warped ? 1 : 0,
+      b.blade ? 1 : 0, b.pace, b.wild ? 1 : 0, b.warped ? 1 : 0, b.back ? 1 : 0, b.thrown ? 1 : 0,
     ].forEach(add);
   }
   for (const b of game.bombs) {
     [b.kind.length, b.x, b.y, b.owner, b.radius, b.count, b.homes ? 1 : 0, b.age, b.fuse ?? -1].forEach(add);
   }
   for (const b of game.beams) [b.x, b.y, b.aim, b.owner, b.fuse].forEach(add);
-  for (const c of game.cores) [c.x, c.y, c.hp, c.bladeReady, c.team ?? -1].forEach(add);
+  for (const c of game.cores) [c.x, c.y, c.hp, c.bladeReady, c.team ?? -1, c.extra ? 1 : 0].forEach(add);
   return h >>> 0;
 }

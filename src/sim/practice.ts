@@ -84,6 +84,10 @@ export class Practice extends Game {
     return false;
   }
 
+  protected override get canGrab(): boolean {
+    return false;
+  }
+
   /** The clock never runs out here: it starts over. */
   protected override endRound(): void {
     this.tick = 0;

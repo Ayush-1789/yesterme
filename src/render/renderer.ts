@@ -3,6 +3,9 @@ import {
   ARENA, BOSS, BULLET, COMBO, CORE, PLAYER, GHOST, ULTIMATE, UPGRADE,
 } from '../config/balance';
 import { ENEMIES, ENEMY_IDS, ownerOf, type EnemyId, type Threat } from '../config/enemies';
+import { GRAB } from '../config/grab';
+import { SURPRISES } from '../config/surprises';
+import { WEAPON } from '../config/weapons';
 import { DROP, DROPS, DROP_IDS, type DropId } from '../config/drops';
 import { SHIP_IDS, type ShipId } from '../config/ships';
 import { lookOf } from '../config/shop';
@@ -10,6 +13,7 @@ import { bladeAngle, type Beam, type Game, type GameEvent, type Ghost, type Ship
 import { ENEMY_LOOKS, SHADOW_COLOR, ghostColor, labelOf } from './looks';
 import { ArenaView } from './arenaView';
 import { SpritePool } from './spritePool';
+import { SurpriseView } from './surpriseView';
 import { SHIP_STYLES, createTextures, type ShipStyle, type Textures } from './textures';
 import { TitanView } from './titanView';
 import { TWIN_COLOR, TwistView } from './twistView';
@@ -52,6 +56,7 @@ export class Renderer {
   private enemies!: Record<EnemyId, SpritePool>;
   private twists!: TwistView;
   private place!: ArenaView;
+  private surprises!: SurpriseView;
   private titans!: TitanView;
   /** Enemies you already know need no name above them. */
   met: ReadonlySet<Threat> = new Set();
@@ -70,7 +75,7 @@ export class Renderer {
   private banner: Text | null = null;
   private bannerLife = 0;
   /** Railgun beams that have just fired, fading out. */
-  private flashes: { x: number; y: number; aim: number; color: number; life: number }[] = [];
+  private flashes: { x: number; y: number; aim: number; color: number; life: number; reach: number; radius: number }[] = [];
   private shake = 0;
   /** The player's own setting. The system's reduced motion setting also turns shaking off. */
   shakes = true;
@@ -102,6 +107,7 @@ export class Renderer {
       Container, Container, Container, Container, Container, Container, Container, Container, Container,
     ];
     this.place = new ArenaView(floor, over);
+    this.surprises = new SurpriseView(floor, over);
     this.twists = new TwistView(floor, dark, over);
     this.titans = new TitanView(fx, ships, over);
     fx.addChild(this.warnings);
@@ -171,11 +177,12 @@ export class Renderer {
     for (const e of events) {
       switch (e.type) {
         case 'shot':
-          if (!e.hostile) this.burst(e.x, e.y, COLOR.player, 1, 1);
+          if (!e.hostile) this.burst(e.x, e.y, COLOR.player, e.weapon === 'shotgun' ? 9 : 1, e.weapon === 'shotgun' ? 7 : 1);
+          if (!e.hostile && e.weapon === 'shotgun') this.shake = Math.max(this.shake, 4);
           break;
         case 'beam':
-          this.flashes.push({ x: e.x, y: e.y, aim: e.aim, color: e.hostile ? COLOR.hurt : COLOR.player, life: 1 });
-          this.shake = Math.max(this.shake, 5);
+          this.flashes.push({ x: e.x, y: e.y, aim: e.aim, color: e.hostile ? COLOR.hurt : COLOR.player, life: 1, reach: e.reach, radius: e.radius });
+          this.shake = Math.max(this.shake, e.charged ? 2.5 : 5);
           break;
         case 'swap':
           // Otherwise you would seem to fly there.
@@ -319,6 +326,32 @@ export class Renderer {
           this.ring(e.x, e.y, DROPS[e.kind].color, 3);
           this.announce(DROPS[e.kind].help, 2.6);
           this.shake = Math.max(this.shake, 12);
+          break;
+        case 'reach':
+          this.ring(e.x, e.y, 0xffffff, GRAB.radius / RING_RADIUS);
+          break;
+        case 'caughtBullet':
+          this.burst(e.x, e.y, 0xffffff, 14, 6);
+          this.ring(e.x, e.y, COLOR.core, 0.5);
+          break;
+        case 'thrown':
+          this.burst(e.x, e.y, COLOR.core, 16, 8);
+          this.shake = Math.max(this.shake, 5);
+          break;
+        case 'turned':
+          this.popup(e.x, e.y - 34, 'Turned! It fights for you next round', COLOR.player);
+          this.ring(e.x, e.y, COLOR.player, 2.4);
+          break;
+        case 'surprise':
+          this.announce(SURPRISES[e.kind].help, 2.6);
+          this.ring(e.x, e.y, SURPRISES[e.kind].color, e.kind === 'bounty' ? 2 : 7);
+          break;
+        case 'bounty':
+          this.popup(e.x, e.y - 34, `Bounty +${e.worth}`, SURPRISES.bounty.color);
+          this.ring(e.x, e.y, SURPRISES.bounty.color, 2.6);
+          break;
+        case 'coreBurst':
+          this.burst(e.x, e.y, SURPRISES.rush.color, 14, 6);
           break;
         case 'powerOver':
           this.ring(e.x, e.y, COLOR.player, 1.2);
@@ -485,7 +518,8 @@ export class Renderer {
       if (label.text !== name) label.text = name;
       label.tint = color;
       label.position.set(x, y - 36);
-      if (g.ally > 0) this.drawAlly(g, x, y, time);
+      if (g.friend) this.bars.circle(x, y, g.radius + 12).stroke({ width: 3, color: COLOR.player, alpha: 0.95 });
+      else if (g.ally > 0) this.drawAlly(g, x, y, time);
       if (g.npc) {
         this.drawEnemy(g, x, y, time, seen);
         return;
@@ -551,6 +585,8 @@ export class Renderer {
       if (p.guard) this.drawGuard(x, y, COLOR.player);
       if (p.rage > 0) this.drawRage(x, y, time, COLOR.core);
       this.drawBlades(p, x, y, ownBlades, COLOR.player);
+      this.drawHands(game, x, y, time);
+      if (p.wind > 0) this.drawWind(p, x, y);
       ships.push({ x, y });
       const { twin } = game;
       if (twin) {
@@ -577,14 +613,15 @@ export class Renderer {
       const behind = (1 - alpha) * (b.hostile ? game.rate : game.ownRate);
       s.position.set(b.x - b.vx * behind, b.y - b.vy * behind);
       s.rotation = b.blade ? time / 3 : (b.aim / 1024) * Math.PI * 2;
-      s.scale.set(b.blade ? 0.5 : (0.5 * b.radius) / BULLET.radius);
+      s.scale.set((0.5 * b.radius) / (b.blade ? UPGRADE.orbital.radius : BULLET.radius + (b.hostile ? 0 : BULLET.wider)));
       s.tint = b.blade && b.hostile ? COLOR.hurt : b.hostile ? bulletColor(b.owner)
-        : b.wild ? COLOR.hurt : b.twin ? TWIN_COLOR : COLOR.player;
+        : b.wild ? COLOR.hurt : b.thrown ? COLOR.core : b.twin ? TWIN_COLOR : COLOR.player;
       // Fade at the end of the range, but keep hostile shots readable.
       s.alpha = Math.max(b.hostile ? 0.6 : 0.2, Math.min(1, (b.ticksLeft * Math.abs(BULLET.speed)) / 60));
     }
 
     this.place.draw(game, time);
+    this.surprises.draw(game, time, place);
     this.titans.draw(game, time, place);
     this.twists.draw(game, time, ships.length ? ships : [p], place);
     pools.forEach((pool) => pool.end());
@@ -593,6 +630,36 @@ export class Renderer {
     const amount = !this.shakes || this.calm.matches || this.shake < 0.2 ? 0 : this.shake;
     this.world.position.set((Math.random() - 0.5) * amount, (Math.random() - 0.5) * amount);
     this.app.render();
+  }
+
+  /** How far you reach while you do, and what you hold. */
+  private drawHands({ hands }: Game, x: number, y: number, time: number): void {
+    if (hands.open > 0) {
+      this.bars.circle(x, y, GRAB.radius).fill({ color: 0xffffff, alpha: 0.07 }).stroke({ width: 2.5, color: 0xffffff, alpha: 0.8 });
+    }
+    if (!hands.holding) return;
+    hands.held.forEach((owner, i) => {
+      const a = time / 7 + (i * Math.PI * 2) / hands.held.length;
+      const s = this.pools.ball.next();
+      s.position.set(x + Math.cos(a) * 27, y + Math.sin(a) * 27);
+      s.rotation = 0;
+      s.scale.set(0.85);
+      s.alpha = 1;
+      s.tint = bulletColor(owner);
+    });
+    this.bars.moveTo(x, y - 38).arc(x, y, 38, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * hands.left) / GRAB.hold)
+      .stroke({ width: 3, color: COLOR.core, alpha: 0.9 });
+  }
+
+  /** A Charge beam gathering strength: a line that gets brighter the more it will do. */
+  private drawWind(p: Game['player'], x: number, y: number): void {
+    const k = Math.min(1, p.wind / WEAPON.beam.full);
+    const a = (p.aim / 1024) * Math.PI * 2;
+    const [dx, dy] = [Math.cos(a), Math.sin(a)];
+    const reach = p.build.range;
+    this.warnings.moveTo(x + dx * 20, y + dy * 20).lineTo(x + dx * reach, y + dy * reach)
+      .stroke({ width: 1 + 3 * k, color: COLOR.player, alpha: 0.12 + 0.3 * k * k });
+    this.bars.circle(x + dx * 24, y + dy * 24, 2 + 7 * k).fill({ color: k === 1 ? 0xffffff : COLOR.player, alpha: 0.9 });
   }
 
   /** Something wild to pick up, how long it will lie there, and what it is. */
@@ -824,22 +891,21 @@ export class Renderer {
 
   /** The line a ghost's beam is about to take, then every beam that has just fired. */
   private drawBeams(game: Game, dt: number): void {
-    const line = ({ x, y, aim }: Pick<Beam, 'x' | 'y' | 'aim'>, width: number, color: number, alpha: number) => {
+    const line = ({ x, y, aim, reach }: Pick<Beam, 'x' | 'y' | 'aim' | 'reach'>, width: number, color: number, alpha: number) => {
       const a = (aim / 1024) * Math.PI * 2;
-      const far = ARENA.w + ARENA.h;
       this.warnings
-        .moveTo(x, y).lineTo(x + Math.cos(a) * far, y + Math.sin(a) * far)
+        .moveTo(x, y).lineTo(x + Math.cos(a) * reach, y + Math.sin(a) * reach)
         .stroke({ width, color, alpha });
     };
-    const { hostileRadius, radius, ghostFuse } = COMBO.railgun;
+    const { ghostFuse } = COMBO.railgun;
     for (const b of game.beams) {
       const near = 1 - b.fuse / ghostFuse;
-      line(b, hostileRadius * 2, COLOR.hurt, 0.1 + 0.2 * near);
+      line(b, b.radius * 2, COLOR.hurt, 0.1 + 0.2 * near);
       line(b, 2, COLOR.hurt, 0.5 + 0.5 * near);
     }
     for (const f of this.flashes) {
-      line(f, radius * 2.4 * f.life, f.color, f.life * 0.7);
-      line(f, radius * f.life, 0xffffff, f.life);
+      line(f, f.radius * 2.4 * f.life, f.color, f.life * 0.7);
+      line(f, f.radius * f.life, 0xffffff, f.life);
       f.life -= dt * 4;
     }
     this.flashes = this.flashes.filter((f) => f.life > 0);
