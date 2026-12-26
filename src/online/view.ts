@@ -16,7 +16,7 @@ import { Possession } from '../sim/online/possession';
 import { isHelper } from '../sim/online/ultimates';
 import { EMOTE_MS } from './emotes';
 
-const FLOOR = 0x090c18;
+const FLOOR = 0x080c0f;
 const LINE = 0x24304f;
 /** The boss goes out in blasts: seconds after the first one, and how far from it. */
 const BOSS_BLASTS = [[0.18, 50], [0.36, 70], [0.56, 45], [0.8, 0]] as const;
@@ -104,7 +104,7 @@ export class FightView {
     host.appendChild(this.app.canvas);
     const tex = createTextures();
     const [behind, things, under, above] = [new Container(), new Container(), new Container(), new Container()];
-    this.backdrop = new Backdrop(behind, tex.spark);
+    this.backdrop = new Backdrop(behind);
     this.arena = new ArenaView(under, above);
     this.app.stage.addChild(behind, under, this.floor, this.marks, things, above, this.over, this.dark, this.labels);
     const pool = (texture: Texture) => new SpritePool(things, texture);

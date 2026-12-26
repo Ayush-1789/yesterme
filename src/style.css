@@ -1,6 +1,6 @@
 :root {
   color-scheme: dark;
-  --floor: #090c18;
+  --floor: #080c0f;
   --line: #24304f;
   --text: #e8efff;
   --soft: #a3b1d1;
@@ -22,35 +22,21 @@ body {
   display: grid;
   place-items: center;
   overflow: hidden;
-  background: #04060d;
+  background: #05080a;
   color: var(--text);
   font-family: Bahnschrift, 'DIN Alternate', system-ui, sans-serif;
 }
-/* The same stars as in the arena, all around it. On a phone they fill the strips under your thumbs. */
+/* The same stepped ground as in the arena, all around it. On a phone it fills the strips under your thumbs. */
 body::before {
-  content: '';
-  position: fixed;
-  inset: -20%;
-  z-index: -1;
-  background:
-    radial-gradient(1.5px 1.5px at 22px 38px, rgb(157 184 255 / 0.75), transparent),
-    radial-gradient(1px 1px at 91px 12px, rgb(255 255 255 / 0.7), transparent),
-    radial-gradient(1px 1px at 58px 104px, rgb(157 184 255 / 0.6), transparent),
-    radial-gradient(1.5px 1.5px at 132px 81px, rgb(255 201 228 / 0.6), transparent),
-    radial-gradient(1px 1px at 9px 131px, rgb(255 255 255 / 0.45), transparent);
-  background-size: 157px 149px;
-  animation: drift 40s linear infinite;
-}
-body::after {
   content: '';
   position: fixed;
   inset: 0;
   z-index: -1;
-  background: radial-gradient(60vmax 60vmax at 0 100%, var(--glow, rgb(43 77 255 / 0.2)), transparent 70%), radial-gradient(60vmax 60vmax at 100% 0, rgb(122 43 255 / 0.2), transparent 70%);
+  background: var(--edge, #4fae98);
+  mask: url('./assets/ground.svg') center / cover;
+  opacity: 0.2;
 }
-body:has(#frame.boss) { --glow: rgb(255 60 80 / 0.24); }
-@keyframes drift { to { transform: translate(-157px, 149px); } }
-@media (prefers-reduced-motion: reduce) { body::before { animation: none; } }
+body:has(#frame.boss) { --edge: #ff4d5e; }
 #frame {
   /* Everything inside scales with the arena through container units. */
   container-type: size;
@@ -533,7 +519,7 @@ body:not(.touch) .thumbs { display: none !important; }
     inset: 0;
     padding: 24px;
     text-align: center;
-    background: #04060d;
+    background: #05080a;
     color: var(--soft);
   }
   #rotate strong { font-size: 1.5em; color: var(--you); }

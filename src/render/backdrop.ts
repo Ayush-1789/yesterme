@@ -1,161 +1,156 @@
-import { Container, Graphics, Sprite, Texture } from 'pixi.js';
+import { type Container, Mesh, MeshGeometry, Shader } from 'pixi.js';
 import { ARENA } from '../config/balance';
 
-const CELL = 80;
-/** How finely the lines of the grid can bend. */
-const BEND = 40;
-const LINE = 0x24304f;
-const STARS = 90;
 const MOST_WAVES = 8;
-/** Pixels a wave travels in a second, and how wide its crest is. */
-const PACE = 620;
-const CREST = 85;
-/** What drifts behind the plain arena. Whatever is special about a round adds a colour of its own. */
-const GLOWS = [
-  { color: 0x2b4dff, x: 0.22, y: 0.3, size: 5.2, alpha: 0.2 },
-  { color: 0x7a2bff, x: 0.8, y: 0.72, size: 5.6, alpha: 0.18 },
-  { color: null, x: 0.55, y: 0.4, size: 4.4, alpha: 0.13 },
-] as const;
+/** What the edges of the ground are lit with, unless something is special about the round. */
+const EDGE = 0x4fae98;
+/** Seconds the ground takes to change to another color, roughly. */
+const FADE = 0.6;
 
-/** How bright a crest must be to be lit this much. */
-const CREST_LIGHT = [{ from: 0.06, alpha: 0.12 }, { from: 0.2, alpha: 0.28 }, { from: 0.45, alpha: 0.5 }] as const;
-
-interface Wave {
+export interface Wave {
   x: number; y: number;
-  /** How far it pushes the grid, in pixels. */
+  /** How hard it hits the ground: 6 is a nudge, 40 the end of a boss. */
   push: number;
   age: number; lasts: number;
 }
 
-/** Where a point of the grid is while waves pass through it. bright: how close it is to a crest, 0 to 1. */
-export function bend(x: number, y: number, waves: readonly Wave[]): { x: number; y: number; bright: number } {
-  let [toX, toY, bright] = [x, y, 0];
-  for (const w of waves) {
-    const [dx, dy] = [x - w.x, y - w.y];
-    const d = Math.hypot(dx, dy);
-    const off = (d - w.age * PACE) / CREST;
-    if (d < 1 || Math.abs(off) > 2.5) continue;
-    const near = Math.exp(-off * off) * (1 - w.age / w.lasts);
-    toX += (dx / d) * w.push * near;
-    toY += (dy / d) * w.push * near;
-    bright = Math.max(bright, near * Math.min(1, w.push / 14));
+/** Adds a wave. When there are too many, a big one takes the place of the smallest. */
+export function addWave(waves: Wave[], wave: Wave): void {
+  if (waves.length < MOST_WAVES) {
+    waves.push(wave);
+    return;
   }
-  return { x: toX, y: toY, bright };
+  const least = waves.reduce((a, b, i) => (b.push < waves[a]!.push ? i : a), 0);
+  if (waves[least]!.push <= wave.push) waves[least] = wave;
 }
 
-function glowTexture(): Texture {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 256;
-  const c = canvas.getContext('2d')!;
-  const g = c.createRadialGradient(128, 128, 0, 128, 128, 128);
-  for (const [at, alpha] of [[0, 1], [0.35, 0.55], [0.7, 0.14], [1, 0]] as const) g.addColorStop(at, `rgba(255,255,255,${alpha})`);
-  c.fillStyle = g;
-  c.fillRect(0, 0, 256, 256);
-  return Texture.from(canvas);
-}
+const VERTEX = `#version 300 es
+in vec2 aPosition;
+out vec2 vAt;
+uniform mat3 uProjectionMatrix;
+uniform mat3 uWorldTransformMatrix;
+uniform mat3 uTransformMatrix;
+void main() {
+  vAt = aPosition;
+  gl_Position = vec4((uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix * vec3(aPosition, 1.0)).xy, 0.0, 1.0);
+}`;
 
 /**
- * The floor of the arena: drifting stars, a soft glow, and a grid that ripples when something
- * blows up. All of it stays dim, so that nothing here is ever taken for a bullet.
+ * Ground cut into steps, like a map of a mountain. Each step is a shade lighter than the one
+ * below it, throws a soft shadow on it, and has a thin lit edge.
+ */
+const FRAGMENT = `#version 300 es
+precision highp float;
+in vec2 vAt;
+out vec4 color;
+uniform float uTime;
+uniform vec2 uShip;
+uniform vec3 uEdge;
+/** x, y, how far the crest has come, and how strong it still is. */
+uniform vec4 uWaves[${MOST_WAVES}];
+
+float ground(vec2 p) {
+  float t = uTime * 0.045;
+  vec2 q = p * 0.0052;
+  q += 0.75 * vec2(sin(q.y * 1.3 + t), cos(q.x * 1.1 - t * 0.8));
+  q += 0.35 * vec2(sin(q.y * 2.7 - t * 1.1 + 2.0), cos(q.x * 2.3 + t + 1.0));
+  return sin(q.x * 0.9 + t) + sin(q.y * 1.15 - t * 0.7) + 0.6 * sin((q.x + q.y) * 1.25 + 1.7) + 0.3 * sin((q.x - q.y) * 2.6 - t);
+}
+
+void main() {
+  float lit = 0.0;
+  float lift = 0.0;
+  for (int i = 0; i < ${MOST_WAVES}; i++) {
+    vec4 w = uWaves[i];
+    if (w.w <= 0.0) continue;
+    float off = (distance(vAt, w.xy) - w.z) / 80.0;
+    float crest = exp(-off * off) * w.w;
+    lift += crest;
+    lit = max(lit, crest);
+  }
+  // The ground sinks a little under your ship.
+  vec2 near = (vAt - uShip) / 150.0;
+  float h = (ground(vAt) - 0.75 * exp(-dot(near, near)) + lift * 1.3) * 2.6 + 20.0;
+  float level = floor(h);
+  float up = h - level;
+  float slope = max(fwidth(h), 0.0005);
+  // Pixels to the edge of this step, and to the foot of the next one.
+  float toEdge = up / slope;
+  float toNext = (1.0 - up) / slope;
+  float high = clamp((level - 12.0) / 15.0, 0.0, 1.0);
+  vec3 base = mix(vec3(0.020, 0.027, 0.031), vec3(0.068, 0.088, 0.094), high);
+  base += uEdge * (0.012 + 0.05 * high * high);
+  base *= 1.0 - 0.5 * exp(-toNext / 9.0);
+  // Every fourth edge is drawn stronger, as on a map.
+  float strong = mod(level, 4.0) < 0.5 ? 1.0 : 0.0;
+  float line = 1.0 - smoothstep(0.6 + 0.5 * strong, 1.7 + 0.5 * strong, toEdge);
+  // Steep ground would be nothing but lines.
+  line *= 1.0 - smoothstep(0.12, 0.4, slope);
+  float glow = exp(-toEdge / 10.0) * 0.07;
+  vec3 c = base + uEdge * (line * (0.09 + 0.12 * strong) + glow) + uEdge * lit * (line * 0.7 + 0.06);
+  color = vec4(c, 1.0);
+}`;
+
+const rgb = (color: number) => [(color >> 16) / 255, ((color >> 8) & 255) / 255, (color & 255) / 255] as const;
+
+/**
+ * The floor of the arena: stepped ground that slowly shifts, sinks under your ship and heaves
+ * when something blows up. All of it stays dim, so that nothing here is ever taken for a bullet.
  */
 export class Backdrop {
-  /** With reduced motion nothing drifts or ripples. */
+  /** With reduced motion nothing shifts or heaves. */
   private readonly calm = matchMedia('(prefers-reduced-motion: reduce)');
-  private readonly glows: Sprite[];
-  private readonly stars: { sprite: Sprite; x: number; y: number; depth: number; alpha: number }[];
-  private readonly grid = new Graphics();
-  /** The lit parts of the grid, from faint to bright. */
-  private readonly crests = CREST_LIGHT.map(() => new Graphics());
+  private readonly values: { uTime: number; uShip: Float32Array; uEdge: Float32Array; uWaves: Float32Array };
   private waves: Wave[] = [];
-  private rippled = true;
-  private time = Math.random() * 1000;
-  private lean = { x: 0, y: 0 };
 
-  constructor(parent: Container, spark: Texture) {
-    const glow = glowTexture();
-    this.glows = GLOWS.map(({ size, alpha }) => new Sprite({ texture: glow, anchor: 0.5, scale: size, alpha, blendMode: 'add' }));
-    this.stars = Array.from({ length: STARS }, (_, i) => {
-      const depth = 0.25 + 0.75 * (i / STARS) ** 2;
-      const sprite = new Sprite({ texture: spark, anchor: 0.5, scale: 0.05 + 0.1 * depth, blendMode: 'add' });
-      sprite.tint = i % 5 === 0 ? 0xffc9e4 : i % 3 === 0 ? 0xffffff : 0x9db8ff;
-      return { sprite, x: Math.random() * ARENA.w, y: Math.random() * ARENA.h, depth, alpha: 0.2 + 0.4 * depth };
+  constructor(parent: Container) {
+    const { w, h } = ARENA;
+    const shader = Shader.from({
+      gl: { vertex: VERTEX, fragment: FRAGMENT },
+      resources: {
+        ground: {
+          // Every start looks different.
+          uTime: { value: Math.random() * 4000, type: 'f32' },
+          uShip: { value: new Float32Array([w / 2, h / 2]), type: 'vec2<f32>' },
+          uEdge: { value: new Float32Array(rgb(EDGE)), type: 'vec3<f32>' },
+          uWaves: { value: new Float32Array(MOST_WAVES * 4), type: 'vec4<f32>', size: MOST_WAVES },
+        },
+      },
     });
-    parent.addChild(...this.glows, ...this.stars.map((s) => s.sprite), this.grid, ...this.crests);
+    this.values = shader.resources.ground.uniforms;
+    // A little larger than the arena, so that shaking never shows its edge.
+    const geometry = new MeshGeometry({
+      positions: new Float32Array([-40, -40, w + 40, -40, w + 40, h + 40, -40, h + 40]),
+      uvs: new Float32Array(8),
+      indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
+    });
+    parent.addChild(new Mesh({ geometry, shader }));
   }
 
-  /** Sends a ripple through the grid. push: 6 is a nudge, 40 the end of a boss. */
+  /** Sends a wave through the ground. push: 6 is a nudge, 40 the end of a boss. */
   wave(x: number, y: number, push: number): void {
-    if (this.calm.matches) return;
-    const wave = { x, y, push, age: 0, lasts: 0.45 + push / 45 };
-    if (this.waves.length < MOST_WAVES) this.waves.push(wave);
-    else {
-      // A big one takes the place of the smallest.
-      const least = this.waves.reduce((a, b, i, all) => (b.push < all[a]!.push ? i : a), 0);
-      if (this.waves[least]!.push <= push) this.waves[least] = wave;
-    }
+    if (!this.calm.matches) addWave(this.waves, { x, y, push, age: 0, lasts: 0.45 + push / 45 });
   }
 
   clear(): void {
     this.waves = [];
   }
 
-  /** color: what is special here, or null. at: what the stars shift against. */
+  /** color: what is special here, or null. at: the ship that the ground sinks under. */
   draw(dt: number, color: number | null, at: { x: number; y: number }): void {
+    const { values } = this;
     const still = this.calm.matches;
-    if (!still) this.time += dt;
-    const t = this.time;
-    const follow = still ? 0 : Math.min(1, dt * 4);
-    this.lean.x += (ARENA.w / 2 - at.x - this.lean.x) * follow;
-    this.lean.y += (ARENA.h / 2 - at.y - this.lean.y) * follow;
-    this.glows.forEach((s, i) => {
-      const g = GLOWS[i]!;
-      s.position.set(
-        ARENA.w * g.x + Math.sin(t / 11 + i * 2) * 130 + this.lean.x * 0.05,
-        ARENA.h * g.y + Math.cos(t / 14 + i * 3) * 80 + this.lean.y * 0.05,
-      );
-      s.tint = g.color ?? color ?? 0x1fa3b8;
-      if (g.color === null) s.alpha = color === null ? 0.1 : 0.24 + (still ? 0 : Math.sin(t * 1.3) * 0.03);
-    });
-    this.stars.forEach((s, i) => {
-      const x = s.x - t * 9 * s.depth + this.lean.x * 0.09 * s.depth;
-      const y = s.y + t * 3 * s.depth + this.lean.y * 0.09 * s.depth;
-      s.sprite.position.set(((x % ARENA.w) + ARENA.w) % ARENA.w, ((y % ARENA.h) + ARENA.h) % ARENA.h);
-      s.sprite.alpha = s.alpha * (0.75 + 0.25 * Math.sin(t * 1.7 + i * 1.9));
-    });
+    if (!still) {
+      values.uTime += dt;
+      const follow = Math.min(1, dt * 6);
+      values.uShip[0]! += (at.x - values.uShip[0]!) * follow;
+      values.uShip[1]! += (at.y - values.uShip[1]!) * follow;
+    }
+    const fade = still ? 1 : Math.min(1, (dt * 3) / FADE);
+    rgb(color ?? EDGE).forEach((to, i) => (values.uEdge[i]! += (to - values.uEdge[i]!) * fade));
     for (const w of this.waves) w.age += dt;
     this.waves = this.waves.filter((w) => w.age < w.lasts);
-    // A grid at rest costs nothing.
-    if (!this.waves.length && !this.rippled) return;
-    this.rippled = this.waves.length > 0;
-    this.drawGrid();
-  }
-
-  private drawGrid(): void {
-    const { grid, crests } = this;
-    grid.clear();
-    for (const c of crests) c.clear();
-    const lit = crests.map(() => false);
-    const line = (count: number, at: (i: number) => [number, number]) => {
-      let last = { x: 0, y: 0, bright: 0 };
-      for (let i = 0; i <= count; i++) {
-        const p = bend(...at(i), this.waves);
-        if (i === 0) grid.moveTo(p.x, p.y);
-        else {
-          grid.lineTo(p.x, p.y);
-          const light = CREST_LIGHT.filter(({ from }) => (p.bright + last.bright) / 2 > from).length - 1;
-          if (light >= 0) {
-            lit[light] = true;
-            crests[light]!.moveTo(last.x, last.y).lineTo(p.x, p.y);
-          }
-        }
-        last = p;
-      }
-    };
-    const bends = this.waves.length > 0;
-    const [tall, wide] = bends ? [ARENA.h / BEND, ARENA.w / BEND] : [1, 1];
-    for (let x = CELL; x < ARENA.w; x += CELL) line(tall, (i) => [x, (i * ARENA.h) / tall]);
-    for (let y = CELL; y < ARENA.h; y += CELL) line(wide, (i) => [(i * ARENA.w) / wide, y]);
-    grid.stroke({ width: 1, color: LINE, alpha: 0.6 });
-    crests.forEach((c, i) => lit[i] && c.stroke({ width: 2, color: 0x6f9bff, alpha: CREST_LIGHT[i]!.alpha }));
+    values.uWaves.fill(0);
+    this.waves.forEach((w, i) => values.uWaves.set([w.x, w.y, w.age * 620, Math.min(1.4, w.push / 18) * (1 - w.age / w.lasts)], i * 4));
   }
 }

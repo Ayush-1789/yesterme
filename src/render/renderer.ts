@@ -25,7 +25,7 @@ import type { Wallet } from '../ui/wallet';
 export { ghostColor };
 
 /** Player changes with the colour you wear. */
-const COLOR = { player: 0x7df9ff, core: 0xffd166, dim: 0x24304f, floor: 0x090c18, hurt: 0xff4d5e };
+const COLOR = { player: 0x7df9ff, core: 0xffd166, dim: 0x24304f, floor: 0x080c0f, hurt: 0xff4d5e };
 /** A hostile bullet looks like whoever fired it. Owner 0 is the boss's heart. */
 const bulletColor = (owner: number): number => (owner === 0 ? 0xff7a8a : ghostColor(owner));
 
@@ -130,7 +130,7 @@ export class Renderer {
     host.appendChild(this.app.canvas);
     this.tex = createTextures();
 
-    this.backdrop = new Backdrop(this.scene, this.tex.spark);
+    this.backdrop = new Backdrop(this.scene);
     this.scene.addChild(this.world);
     const layer = () => this.world.addChild(new Container());
     this.flash.rect(0, 0, ARENA.w, ARENA.h).fill(0xffffff);
