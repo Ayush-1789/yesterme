@@ -301,7 +301,7 @@ export abstract class Fight {
     } else if (this.left <= 0) this.goOn();
   }
 
-  /** Where automatic aim may point for this player. */
+  /** What this player can hurt, and how it moves. */
   targets(seat: number): { x: number; y: number; vx: number; vy: number }[] {
     const own = this.ships[seat]!;
     return [

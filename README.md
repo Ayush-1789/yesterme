@@ -145,10 +145,10 @@ when you open it.
 | | Computer | Phone (held sideways) |
 |---|---|---|
 | Move | WASD or arrow keys | Left thumb, anywhere on the left |
-| Aim and shoot | Mouse, hold the left button | Hold Fire to aim automatically, drag it to aim yourself |
+| Aim and shoot | Mouse, hold the left button | Drag Fire towards what you want to hit |
 | Dash | Space, Shift or right click | Dash |
 | Ultimate | E or Q | Ultimate |
-| Catch and throw | Hold F, let go | Hold Grab, let go |
+| Catch and throw | Hold F, let go | Hold Grab, drag it to aim, let go |
 | Pause | Esc or P | Pause button |
 | Restart the run | Hold R | Pause, then Restart |
 

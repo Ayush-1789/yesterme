@@ -11,7 +11,7 @@ function words(p: Practice, fireKey: string | null, touch: boolean): { title: st
       return {
         title: `Smash ${Math.max(0, 3 - p.progress)} glowing cores`,
         hint: touch
-          ? 'Hold [Fire] to shoot the nearest one, or drag it to aim. Your shots fall short, so get close.'
+          ? 'Hold [Fire] and drag it towards one. Your shots fall short, so get close.'
           : `Aim with the mouse and hold the [left button]${
           fireKey ? ` or [${fireKey}]` : ''
         }. Your shots fall short, so get close.`,

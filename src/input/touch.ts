@@ -1,5 +1,6 @@
 import { AIM_STEPS } from '../sim/math';
 import { BTN } from '../sim/command';
+import { AimThumb } from './aimThumb';
 import { CONTROLS, type Control, type Layout } from './layout';
 
 const el = (id: string): HTMLElement => document.getElementById(id)!;
@@ -7,8 +8,10 @@ const el = (id: string): HTMLElement => document.getElementById(id)!;
 /** How far the stick travels, and how far it must move before it counts. CSS pixels. */
 const REACH = 52;
 const DEAD_ZONE = 12;
-/** Dragging the fire thumb this far takes over from automatic aim. */
-const AIM_DRAG = 20;
+/** Dragging Fire or Grab this far aims. */
+const AIM_DRAG = 14;
+/** Ticks that Fire waits for a drag before it shoots straight ahead. */
+const AIM_WAIT = 8;
 
 /** Right, then clockwise: the same eight directions the keyboard has. */
 const DIRECTIONS = [
@@ -35,7 +38,7 @@ interface Thumb {
 
 /**
  * On-screen controls. The left thumb steers from wherever it lands. The right thumb
- * shoots: held still it aims for you, dragged it aims where you point.
+ * shoots where it is dragged. Held still it shoots the way you fly. Grab aims in the same way.
  */
 export class TouchControls {
   active = false;
@@ -49,7 +52,9 @@ export class TouchControls {
   private move: Thumb | null = null;
   private fire: Thumb | null = null;
   private tapped = 0;
-  private grabbing = false;
+  private grab: Thumb | null = null;
+  private readonly fireThumb = new AimThumb(AIM_WAIT);
+  private readonly grabThumb = new AimThumb(0);
   private lastAim = 0;
   private shown = '';
 
@@ -68,7 +73,7 @@ export class TouchControls {
     // The space around the button fires too. The button itself counts wherever it is moved.
     for (const id of ['touch-fire', 'touch-fire-button']) {
       this.track(id, () => REACH, () => this.fire, (t) => {
-        if (t && !this.fire) this.tapped |= BTN.fire;
+        this.aimWith(this.fireThumb, this.fire, t);
         this.fire = t;
         this.drawFire();
       });
@@ -77,10 +82,11 @@ export class TouchControls {
     this.press(el('touch-ult'), () => { this.tapped |= BTN.ultimate; });
     // Held, unlike the others: letting go is what throws.
     const { grab } = this.elements;
-    this.press(grab, () => {
-      this.tapped |= BTN.grab;
-      this.grabbing = true;
-    }, () => { this.grabbing = false; });
+    this.track(grab, () => REACH, () => this.grab, (t) => {
+      this.aimWith(this.grabThumb, this.grab, t);
+      this.grab = t;
+      grab.classList.toggle('down', !!t);
+    });
     el('touch-pause').addEventListener('click', onPause);
     el('touch').addEventListener('contextmenu', (e) => e.preventDefault());
   }
@@ -115,26 +121,31 @@ export class TouchControls {
 
   dropTaps(): void {
     this.tapped = 0;
+    this.fireThumb.dropTap();
+    this.grabThumb.dropTap();
   }
 
   clear(): void {
     this.move = null;
     this.fire = null;
-    this.grabbing = false;
+    this.grab = null;
+    this.fireThumb.clear();
+    this.grabThumb.clear();
+    this.elements.grab.classList.remove('down');
     this.tapped = 0;
     this.drawStick();
     this.drawFire();
   }
 
-  /** Buttons and aim for this tick. autoAim is the direction of the best target, if any. */
-  read(autoAim: number | null): { buttons: number; aim: number } {
+  /** Buttons and aim for this tick. */
+  read(): { buttons: number; aim: number } {
     const steer = this.move ? directionOf(this.move.dx, this.move.dy) : 0;
-    const buttons = this.tapped | steer | (this.fire ? BTN.fire : 0) | (this.grabbing ? BTN.grab : 0);
+    const fire = this.fireThumb.read();
+    const grab = this.grabThumb.read();
+    const buttons = this.tapped | steer | (fire.down ? BTN.fire : 0) | (grab.down ? BTN.grab : 0);
     this.tapped = 0;
-    const f = this.fire;
-    if (f && Math.hypot(f.dx, f.dy) >= AIM_DRAG) this.lastAim = aimOf(f.dx, f.dy);
-    else if (buttons & (BTN.fire | BTN.grab) && autoAim !== null) this.lastAim = autoAim;
-    else if (steer && !f) this.lastAim = (DIRECTIONS.indexOf(steer) * AIM_STEPS) / 8;
+    const ahead = steer ? (DIRECTIONS.indexOf(steer) * AIM_STEPS) / 8 : this.lastAim;
+    this.lastAim = fire.aim ?? grab.aim ?? ahead;
     return { buttons, aim: this.lastAim };
   }
 
@@ -152,8 +163,14 @@ export class TouchControls {
     grab.textContent = holding ? 'Throw' : 'Grab';
   }
 
-  private track(id: string, reach: () => number, get: () => Thumb | null, set: (t: Thumb | null) => void): void {
-    const zone = el(id);
+  private aimWith(thumb: AimThumb, before: Thumb | null, now: Thumb | null): void {
+    if (!now) thumb.release();
+    else if (!before) thumb.press();
+    else if (Math.hypot(now.dx, now.dy) >= AIM_DRAG) thumb.drag(aimOf(now.dx, now.dy));
+  }
+
+  private track(on: string | HTMLElement, reach: () => number, get: () => Thumb | null, set: (t: Thumb | null) => void): void {
+    const zone = typeof on === 'string' ? el(on) : on;
     zone.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       if (get()) return;
@@ -183,7 +200,7 @@ export class TouchControls {
     zone.addEventListener('pointercancel', end);
   }
 
-  private press(button: HTMLElement, action: () => void, release: () => void = () => {}): void {
+  private press(button: HTMLElement, action: () => void): void {
     button.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       // Sliding off it is not letting go.
@@ -192,10 +209,7 @@ export class TouchControls {
       button.classList.add('down');
     });
     for (const type of ['pointerup', 'pointercancel', 'pointerleave']) {
-      button.addEventListener(type, () => {
-        button.classList.remove('down');
-        release();
-      });
+      button.addEventListener(type, () => button.classList.remove('down'));
     }
   }
 

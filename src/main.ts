@@ -12,7 +12,7 @@ import { FIRST_SHIP, SHIPS, type ShipId } from './config/ships';
 import { TWISTS, twistOf, type TwistId } from './config/twists';
 import { COMBOS, comboHints, combosOf, type UpgradeId } from './config/upgrades';
 import { FIRST_WEAPON, WEAPONS, type WeaponId } from './config/weapons';
-import { autoAim } from './input/autoAim';
+import { aimAssist } from './input/aimAssist';
 import { Input } from './input/input';
 import { TouchControls } from './input/touch';
 import { Renderer, ghostColor } from './render/renderer';
@@ -797,7 +797,7 @@ async function start(): Promise<void> {
       owed += dt;
       while (owed >= TICK && game.status === 'playing') {
         owed -= TICK;
-        const cmd = input.command(player.x, player.y, ARENA.w, () => autoAim(playing));
+        const cmd = input.command(player.x, player.y, ARENA.w, (aim) => aimAssist(playing, aim));
         const lessonBefore = game instanceof Practice ? game.lesson : null;
         if (!lessonBefore) recordCommand(log, cmd);
         renderer.capture(game);

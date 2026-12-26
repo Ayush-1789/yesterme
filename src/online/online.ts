@@ -3,14 +3,14 @@ import type { Audio } from '../audio/audio';
 import { ARENA, BULLET, TICK_RATE } from '../config/balance';
 import { NET, ONLINE_VERSION, ULTS, isOnlineMode, type AttackId, type ExtraAttackId } from '../config/online';
 import type { Input } from '../input/input';
-import { aimOf, type TouchControls } from '../input/touch';
+import { nudge } from '../input/aimAssist';
+import type { TouchControls } from '../input/touch';
 import { Link, type Route } from '../net/link';
 import { Match } from '../net/match';
 import { CODE_LETTERS, ROOM_CODE, type Player } from '../net/messages';
 import { decode, encode } from '../net/packet';
 import type { Profile, Setup, Talk } from '../net/talk';
 import { BTN, commandAim, packCommand, withSlot } from '../sim/command';
-import { AIM_STEPS } from '../sim/math';
 import { Boss } from '../sim/online/boss';
 import type { Fight, FightEvent, Plan } from '../sim/online/fight';
 import { ultimateOf } from '../sim/online/ultimates';
@@ -429,19 +429,8 @@ export async function createOnline({ ui, input, touch, audio, leave: backToTitle
     tapped |= withSlot(0, slot);
   };
 
-  const nearestAim = (f: Fight, seat: number): number | null => {
-    const you = f.ships[seat]!;
-    let nearest = Infinity;
-    let aim: number | null = null;
-    for (const t of f.targets(seat)) {
-      const distance = Math.hypot(t.x - you.x, t.y - you.y);
-      if (distance >= nearest) continue;
-      nearest = distance;
-      const ticks = Math.min(distance, BULLET.range) / BULLET.speed;
-      aim = aimOf(t.x + t.vx * ticks - you.x, t.y + t.vy * ticks - you.y);
-    }
-    return aim;
-  };
+  const assist = (f: Fight, seat: number, aim: number): number =>
+    nudge(aim, f.ships[seat]!, f.targets(seat), BULLET.range, (d) => d / BULLET.speed);
 
   const command = (f: Fight, seat: number): number => {
     const you = f.ships[seat]!;
@@ -449,14 +438,10 @@ export async function createOnline({ ui, input, touch, audio, leave: backToTitle
     const taps = tapped;
     tapped = 0;
     if (!input.enabled) return packCommand(0, you.aim) | taps;
-    const aim = () => nearestAim(f, seat);
-    // Thumbs that do not aim: the gap in a ring goes to the side where nobody is.
-    const cmd = (ONLINE_BITS & input.command(you.x, you.y, ARENA.w, () => {
-      const at = aim();
-      return boss && at !== null ? (at + AIM_STEPS / 2) & (AIM_STEPS - 1) : at;
-    })) | taps;
+    // The boss's Fire leaves a gap in a ring, which is nothing to point at somebody.
+    const cmd = (ONLINE_BITS & input.command(you.x, you.y, ARENA.w, (aim) => (boss ? aim : assist(f, seat, aim)))) | taps;
     if (!boss || !touch.active || !(cmd & (BTN.dash | withSlot(0, 3)))) return cmd;
-    return (cmd & ~(1023 << 6)) | ((aim() ?? commandAim(cmd)) << 6);
+    return packCommand(0, assist(f, seat, commandAim(cmd))) | (cmd & ~(1023 << 6));
   };
 
   const hear = (f: Fight, events: readonly FightEvent[], seat: number) => {
