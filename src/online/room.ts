@@ -1,20 +1,53 @@
-import { ONLINE_MODES, ONLINE_VERSION, areAttacks, FIRST_ATTACKS, isOnlineMode } from '../config/online';
+import { ATTACK_PICKS, EXTRA_ATTACKS, FIRST_ATTACKS, NET, ONLINE_MODES, ONLINE_VERSION, areAttacks, isOnlineArena, isOnlineMode } from '../config/online';
+import { FIRST_SHIP, SHIP_IDS, isShip } from '../config/ships';
 import type { Profile, Setup } from '../net/talk';
 import type { Plan } from '../sim/online/fight';
 import { tidyName } from '../ui/storage';
 
 /** What a friend's phone says about them. It may be older or newer than this one, so nothing is taken for granted. */
 export function readProfile(p: Partial<Profile> | null | undefined): Profile | null {
-  if (!p || typeof p.page !== 'number') return null;
+  if (!p || typeof p.page !== 'number' || p.page < 0) return null;
   return {
     page: p.page, name: tidyName(String(p.name ?? '')) || 'Friend', version: Number(p.version), busy: p.busy === true,
     attacks: areAttacks(p.attacks) ? p.attacks : [...FIRST_ATTACKS],
+    ship: isShip(p.ship) ? p.ship : FIRST_SHIP, again: p.again === true,
   };
 }
 
 export function readSetup(s: Partial<Setup> | null | undefined): Setup | null {
   if (!s || !isOnlineMode(s.mode)) return null;
-  return { mode: s.mode, boss: Number(s.boss), right: Array.isArray(s.right) ? s.right.map(Number) : [] };
+  return {
+    mode: s.mode, boss: Number(s.boss), right: Array.isArray(s.right) ? s.right.map(Number) : [],
+    bots: Math.max(0, Math.min(NET.players, Math.floor(Number(s.bots)) || 0)), arena: isOnlineArena(s.arena) ? s.arena : null,
+  };
+}
+
+/** How many a mode can be played with, given how many people there are. */
+const totals = (setup: Setup, people: number): number[] => ONLINE_MODES[setup.mode].players.filter((n) => n >= people);
+
+/** How many computer players join: as many as asked for, or whatever the mode needs. Nobody is made to play alone with them. */
+export function botsIn(setup: Setup, people: number): number {
+  if (people < 1 || (people === 1 && !setup.bots)) return 0;
+  const fits = totals(setup, people);
+  return (fits.find((n) => n >= people + setup.bots) ?? fits.at(-1) ?? people) - people;
+}
+
+/** One more or one fewer, or the next number that works. Null if there is none. */
+export function changeBots(setup: Setup, people: number, more: boolean): Setup | null {
+  const now = people + botsIn(setup, people);
+  const fits = totals(setup, people);
+  const next = more ? fits.find((n) => n > now) : fits.filter((n) => n < now).at(-1);
+  if (next !== undefined) return { ...setup, bots: next - people };
+  return !more && people === 1 && now > 1 ? { ...setup, bots: 0 } : null;
+}
+
+const BOT_NAMES = ['Bolt', 'Pixel', 'Turbo'] as const;
+
+/** Everybody who would play: the people in the room, and computer players for the empty places. */
+export function everyone(setup: Setup, people: readonly Profile[]): Profile[] {
+  return [...people, ...BOT_NAMES.slice(0, botsIn(setup, people.length)).map((name, i): Profile => ({
+    page: -1 - i, name, version: ONLINE_VERSION, busy: false, attacks: [...FIRST_ATTACKS], ship: SHIP_IDS[(i + 1) % SHIP_IDS.length]!, again: true,
+  }))];
 }
 
 /** Whose side everyone is on, with people in the order of their seats. Fixes a setup that no longer fits who is here. */
@@ -50,13 +83,17 @@ export function problemWith(setup: Setup, people: readonly Profile[]): string | 
   if (busy) return `${busy.name} is still in a match.`;
   const { players, name, who } = ONLINE_MODES[setup.mode];
   if (players.includes(people.length)) return null;
-  if (people.length < 2) return 'Waiting for your friends to open the link.';
+  if (people.length < 2) return 'Waiting for your friends to open the link. You can also play against the computer.';
   return `${name} is for ${who}. There are ${people.length} of you.`;
 }
 
 export function planFor(setup: Setup, people: readonly Profile[], seed: number): Plan {
   const sides = sidesOf(setup, people);
-  return { mode: setup.mode, seed, sides, attacks: setup.mode === 'boss' ? people[sides.indexOf(0)]!.attacks : [] };
+  const boss = setup.mode === 'boss' ? people[sides.indexOf(0)]! : null;
+  // The computer brings something else each time.
+  const attacks = !boss ? [] : boss.page >= 0 ? boss.attacks
+    : Array.from({ length: ATTACK_PICKS }, (_, i) => EXTRA_ATTACKS[(seed + i) % EXTRA_ATTACKS.length]!);
+  return { mode: setup.mode, seed, sides, attacks, ships: people.map((p) => p.ship), arena: setup.arena, bots: people.map((p) => p.page < 0) };
 }
 
 /** Two friends of the same name need telling apart. */

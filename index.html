@@ -36,6 +36,20 @@
         <span id="lesson-step"></span>
         <span id="lesson-skip"><kbd>Esc</kbd> to pause or skip</span>
       </div>
+      <div id="online-hud">
+        <div id="score"></div>
+        <div id="route"></div>
+        <div id="hint" role="status"></div>
+        <div id="news" role="status"></div>
+        <div id="attacks" hidden>
+          <span id="energy"><span id="energy-fill"></span></span>
+          <div id="attack-buttons"></div>
+        </div>
+        <div id="power" hidden><span id="power-label"></span><span id="power-bar"><span id="power-fill"></span></span></div>
+        <button id="menu-open" type="button">Menu</button>
+        <button id="emote-open" type="button" aria-label="Emotes">😂</button>
+        <div id="emote-row" hidden></div>
+      </div>
       <div id="countdown" aria-hidden="true"></div>
       <div id="restarting" hidden>Keep holding R to restart</div>
       <section id="panel" tabindex="-1" hidden>

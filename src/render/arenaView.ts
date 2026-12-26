@@ -2,6 +2,7 @@ import { Container, Graphics } from 'pixi.js';
 import { ARENAS, ARENA_RULES } from '../config/arenas';
 import { ARENA } from '../config/balance';
 import { Bumpers, Clockwork, Embers, Grinder, Wormholes } from '../sim/arenas';
+import { laneWay, mouthsOf, type Place } from '../sim/online/places';
 import type { Game } from '../sim/game';
 import { dim } from './shapes';
 
@@ -35,7 +36,17 @@ export class ArenaView {
     else if (arena instanceof Grinder) this.grinder(arena, time);
   }
 
-  private bumpers(t: Bumpers, time: number): void {
+  /** The same for an online match, or nothing for the plain arena. */
+  drawPlace(p: Place | null, time: number): void {
+    this.floor.clear();
+    this.over.clear();
+    if (p?.id === 'bumpers') this.bumpers(p, time);
+    else if (p?.id === 'wormholes') this.wormholes({ mouths: mouthsOf(p) }, time);
+    else if (p?.id === 'clockwork') this.clockwork({ x: ARENA.w / 2, y: ARENA.h / 2, hands: p.hands, way: p.way, strikesIn: p.turnsIn }, time);
+    else if (p) this.grinder({ laneWay: (lane) => laneWay(p, lane), moved: p.moved, turnsIn: p.turnsIn }, time);
+  }
+
+  private bumpers(t: Pick<Bumpers, 'bumpers'>, time: number): void {
     const { floor } = this;
     const { hits, warn, bullets } = ARENA_RULES.bumpers;
     const { color } = ARENAS.bumpers;
@@ -67,7 +78,7 @@ export class ArenaView {
     }
   }
 
-  private wormholes(t: Wormholes, time: number): void {
+  private wormholes(t: Pick<Wormholes, 'mouths'>, time: number): void {
     const { floor } = this;
     const { radius } = ARENA_RULES.wormholes;
     const { mouths } = t;
@@ -95,7 +106,7 @@ export class ArenaView {
     }
   }
 
-  private clockwork(t: Clockwork, time: number): void {
+  private clockwork(t: Pick<Clockwork, 'x' | 'y' | 'hands' | 'way' | 'strikesIn'>, time: number): void {
     const { floor, over } = this;
     const { width, strikes, warn } = ARENA_RULES.clockwork;
     const { color } = ARENAS.clockwork;
@@ -147,7 +158,7 @@ export class ArenaView {
     }
   }
 
-  private grinder(t: Grinder, time: number): void {
+  private grinder(t: Pick<Grinder, 'laneWay' | 'moved' | 'turnsIn'>, time: number): void {
     const { floor, over } = this;
     const { lanes, teeth, warn } = ARENA_RULES.grinder;
     const { color } = ARENAS.grinder;

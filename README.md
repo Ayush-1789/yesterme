@@ -61,6 +61,12 @@ nothing to install and no account.
 Ships take many hits online and heal after five seconds without one. Between rounds, everybody picks one of three upgrades at
 the same time. In Be the boss that happens before the fight and once the boss is down to half its health.
 
+- **Computer players** fill empty places, and can even be the boss.
+- **Your ship** comes with you, with an ultimate that charges by itself and faster when you hit. Speed and range are the same for all.
+- **Arenas:** Bumpers, Wormholes, Clockwork and Grinder work online too. The host picks.
+- **A golden core** appears in the middle once in every round of Heist. It is worth five, slows you down, and you cannot dash with it.
+- **Emotes** are on Z to N or behind the button with the face. After a match, a rematch starts as soon as everybody wants one.
+
 ## Five arenas
 
 ![The Clockwork arena: two burning hands sweep the floor](docs/clockwork.png)
@@ -170,11 +176,11 @@ that the phones talk directly (WebRTC) if their networks allow it, and through t
 their players press, and all work out the same fight from it. The server stores nothing.
 
 ```sh
-npm run build:online
+npm run build
 npm run server       # then open http://localhost:3000, or use it with npm run dev
 ```
 
-`render.yaml` sets it up on [Render](https://render.com)'s free plan:
+It also hands out the whole game itself. `render.yaml` sets it up on [Render](https://render.com)'s free plan:
 [deploy it there](https://render.com/deploy?repo=https://github.com/Ayush-1789/yesterme). That server sleeps after 15 minutes
 without visitors and takes about a minute to wake up. The published game looks for it at the address in `src/online/server.ts`.
 
@@ -199,5 +205,5 @@ can therefore be stored as a seed and a list of inputs, and replayed exactly.
 | `src/sim` | The rules. Knows nothing about screens, sound or input |
 | `src/replay` | Recording and replaying runs |
 | `src/render`, `src/audio`, `src/ui`, `src/input` | Drawing, sound, menus and controls |
-| `src/net`, `src/online`, `server` | Playing with friends: keeping up to four phones in step, the page and the server. The rules are in `src/sim/online` |
+| `src/net`, `src/online`, `server` | Playing with friends: keeping up to four phones in step, the lobby and the server. The rules, and the computer players, are in `src/sim/online` |
 | `tests` | Tests, and a bot that plays whole runs |

@@ -1,8 +1,8 @@
-/* Only what the online page has on top of style.css. */
-#touch #touch-pause::before { content: none; }
-#touch #touch-pause { width: auto; height: auto; padding: 0.6em 1em; border-radius: 6px; font-size: 13px; }
-/* Only the boss has an ultimate here, and only once. */
-#touch #touch-ult:not(.ready) { display: none; }
+/* Only what playing with friends has on top of style.css. */
+body:not(.online) #online-hud, .online #arena canvas:not(.fight), body:not(.online) canvas.fight { display: none; }
+.online :is(#hud, #hud-foot, #countdown) { display: none; }
+/* The boss has one only once. */
+.is-boss #touch #touch-ult:not(.ready) { display: none; }
 .soft { color: var(--soft); }
 
 #score {
@@ -57,9 +57,7 @@
   pointer-events: none;
 }
 #news.big { font-size: 10cqw; line-height: 1; color: var(--text); opacity: 0.6; }
-body:not(.touch) #menu-open { display: block; }
-#menu-open {
-  display: none;
+#menu-open, #emote-open {
   position: absolute;
   right: 0;
   bottom: calc(100% + 0.5cqw);
@@ -71,7 +69,43 @@ body:not(.touch) #menu-open { display: block; }
   font: inherit;
   cursor: pointer;
 }
-#frame:has(#panel:not([hidden])) :is(#score, #route, #hint, #news, #menu-open, #attacks) { visibility: hidden; }
+.touch #menu-open { display: none; }
+#emote-open { right: 6.5em; }
+.touch #emote-open { left: 1.4cqw; right: auto; top: 12cqh; bottom: auto; z-index: 2; padding: 0.35em 0.6em; font-size: 18px; }
+#emote-row { position: absolute; right: 0; top: 0.8cqw; z-index: 2; display: flex; gap: 0.4em; }
+.touch #emote-row { left: calc(1.4cqw + 52px); right: auto; top: 12cqh; }
+:is(.emote, #panel .emote) {
+  display: inline-grid;
+  justify-items: center;
+  padding: 0.15em 0.35em;
+  border: 1px solid #40507a;
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--soft);
+  font-size: max(20px, 2cqw);
+  line-height: 1.25;
+  cursor: pointer;
+}
+.emote kbd { font: 11px system-ui, sans-serif; }
+#panel .emote:hover { border-color: var(--text); }
+#power {
+  position: absolute;
+  right: 2cqw;
+  bottom: 1.2cqw;
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+  color: var(--soft);
+  font-size: max(12px, 1.3cqw);
+  pointer-events: none;
+}
+#power-bar { width: 9cqw; height: 0.6em; background: var(--line); overflow: hidden; }
+#power-fill { display: block; height: 100%; background: var(--you); transform-origin: left; transform: scaleX(0); }
+#power.ready { color: var(--core); }
+#power.ready #power-fill { background: var(--core); }
+/* The button shows it there. */
+.touch #power { display: none; }
+#frame:has(#panel:not([hidden])) #online-hud { visibility: hidden; }
 
 /* The boss's attacks. A mouse aims right through them: there they only show the keys. */
 #attacks {
@@ -117,7 +151,11 @@ body:not(.touch) #menu-open { display: block; }
 .friends { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.5em 1em; }
 .friend { display: inline-flex; align-items: center; gap: 0.45em; font-weight: 600; font-size: 1.15em; }
 .friend svg { width: 1.3em; height: 1.3em; }
-.dot { width: 0.7em; height: 0.7em; border-radius: 50%; background: currentColor; }
+.said { font-size: 1.3em; line-height: 1; }
+.emotes { display: flex; gap: 0.4em; }
+.lobby .loadout-picker { max-width: 88cqw; font-size: 0.95em; }
+.pack-power { flex: 1 1 24em; color: var(--soft); }
+.pack-power strong { color: var(--text); }
 #panel .small { display: inline-flex; align-items: center; gap: 0.4em; padding: 0.35em 0.8em; border: 1px solid #40507a; background: none; color: var(--text); }
 #panel .small:hover { border-color: var(--text); }
 #panel .small[aria-pressed='true'] { border-color: var(--hurt); background: rgb(255 107 120 / 0.16); }
@@ -135,6 +173,19 @@ body:not(.touch) #menu-open { display: block; }
 .offers { display: grid; grid-template-columns: repeat(3, minmax(0, 27cqw)); gap: 1.4cqw; }
 .touch .offers { grid-template-columns: repeat(3, minmax(0, 30cqw)); }
 .touch .card.mode { gap: 0.25em; }
-.touch #panel:has(.lobby) { gap: 7px; padding: 6px; }
-.touch #panel:has(.lobby) h1 { font-size: 20px; }
+.touch #panel:has(.lobby) { gap: 5px; padding: 4px; }
+.touch .lobby { gap: 4px; }
+.touch .lobby .friends { gap: 4px 10px; }
+.touch #panel .lobby .small { padding: 0.2em 0.7em; }
+.touch .lobby .modes { grid-template-columns: repeat(3, minmax(0, 32cqw)); gap: 1cqw; }
+.touch #panel .lobby .card.mode { padding: 5px 9px; line-height: 1.25; }
+.touch .lobby .attack-picker { max-width: 98cqw; gap: 4px; }
+.touch #panel .lobby .attack-help { font-size: 11px; line-height: 1.2; }
+.touch .lobby .loadout-picker { padding: 4px 10px; }
+.touch .lobby .pack-power { flex: none; }
+.touch #panel .lobby .emote { padding: 0 0.3em; font-size: 18px; }
+.touch #panel:has(.lobby) h1 { font-size: 18px; }
 .touch #panel:has(.lobby) .action { padding: 0.35em 1.1em; font-size: 14px; }
+
+/* Grabbing is only for playing alone. */
+#touch #touch-grab:is(.online *) { display: none; }

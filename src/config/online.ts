@@ -1,4 +1,6 @@
+import type { ArenaId } from './arenas';
 import { TICK_RATE } from './balance';
+import type { UltimateId } from './ships';
 import type { UpgradeId, UpgradeKind } from './upgrades';
 
 const sec = (s: number) => Math.round(s * TICK_RATE);
@@ -124,12 +126,14 @@ export const HEIST = {
   down: sec(4),
   /** Crew shoot at a rival this near instead of where you aimed then. */
   crewSight: 260,
+  /** One a round, in the middle. Too heavy to dash with, and your past selves leave it alone. */
+  gold: { x: 640, y: 360, from: sec(12), warn: sec(3), worth: 5, weight: 0.35, grab: 38 },
 } as const;
 
 export const BOSS = {
   ticks: sec(150),
   /** For one, two and three rivals. */
-  health: [3600, 7200, 11000],
+  health: [3600, 7600, 12500],
   /** The three against it. */
   hunters: 150,
   radius: 46,
@@ -184,6 +188,42 @@ export const FIRST_ATTACKS: readonly ExtraAttackId[] = ['laser', 'hole', 'summon
 export const ATTACK_PICKS = 3;
 export const areAttacks = (ids: unknown): ids is ExtraAttackId[] => Array.isArray(ids) && ids.length === ATTACK_PICKS
   && new Set(ids).size === ATTACK_PICKS && ids.every((id) => EXTRA_ATTACKS.some((known) => known === id));
+
+/** What each ship can do once its ultimate is charged. Nothing here takes a quarter of anybody's health. */
+export const ULTS = {
+  /** Charges by itself in this long. */
+  charge: sec(40),
+  /** A plain bullet that hits a ship makes it this much sooner. Everything else is worth less. */
+  hit: sec(1), boss: 0.25, body: 0.25,
+  nova: { radius: 230, hit: 25, boss: 160, push: 16 },
+  decoy: { ticks: sec(4), health: 75, blast: 130, hit: 25, boss: 130 },
+  /** Whoever stands still takes less, so that nobody dies in it. */
+  stop: { ticks: sec(2), boss: sec(1), radius: 270, share: 0.5 },
+  betrayal: { ticks: sec(6), health: 75, radius: 260, every: sec(0.45), speed: perSec(190), near: 200, range: 420 },
+} as const;
+
+export const ULT_HELP: Readonly<Record<UltimateId, string>> = {
+  nova: 'Clears bullets and blasts everyone near you away.',
+  decoy: 'You vanish for 4 seconds while a fake you flies on. Then it blows up.',
+  stop: 'Rivals near you and their bullets stand still for 2 seconds.',
+  betrayal: 'Bullets near you turn on your rivals, and a copy of you fights for you for 6 seconds.',
+};
+
+/** Embers is missing: with four paths on fire there would be nowhere left to fly. */
+export const ONLINE_ARENAS = ['bumpers', 'wormholes', 'clockwork', 'grinder'] as const satisfies readonly ArenaId[];
+export type OnlineArenaId = (typeof ONLINE_ARENAS)[number];
+export const isOnlineArena = (id: unknown): id is OnlineArenaId => ONLINE_ARENAS.some((known) => known === id);
+
+/** What is different about the arenas online. The rest is in arenas.ts. */
+export const PLACES = {
+  /** The middle stays free for the golden core. */
+  bumpers: [[640, 235, 44], [640, 485, 44], [330, 360, 36], [950, 360, 36]],
+  /** How often a bullet can bounce off them or go through a wormhole. */
+  bends: 5,
+  burst: 12, hand: 15, teeth: 15,
+  /** Until the arena hurts the same ship again. */
+  again: sec(0.7),
+} as const;
 
 /** The game's upgrades, retuned for fights between friends. Lists hold one value per level. */
 export const GEAR = {
