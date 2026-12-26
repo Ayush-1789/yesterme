@@ -3,6 +3,7 @@ import type { TitanId } from '../config/bosses';
 import { ENEMIES, OWNER, enemyOf, titanOfOwner, type EnemyId, type Threat } from '../config/enemies';
 import type { DropId } from '../config/drops';
 import type { ShipId, UltimateId } from '../config/ships';
+import type { UpgradeId } from '../config/upgrades';
 import type { IconId } from './icons';
 
 /**
@@ -52,6 +53,12 @@ export const ARENA_ICONS: Readonly<Record<ArenaId, IconId>> = {
 };
 
 export const DROP_ICONS: Readonly<Record<DropId, IconId>> = { giant: 'giant', flame: 'flamer', speed: 'sprint' };
+
+export const UPGRADE_ICONS: Readonly<Record<UpgradeId, IconId>> = {
+  ricochet: 'bouncing-sword', split: 'striking-arrows', blast: 'fire-dash', piercer: 'supersonic-arrow',
+  bulletTime: 'stopwatch', mines: 'land-mine', orbital: 'orbital', glass: 'cracked-glass', longshot: 'spyglass',
+  rapid: 'minigun', seeker: 'missile-swarm', tail: 'scorpion-tail', shield: 'checked-shield', heavy: 'cannon',
+};
 
 /** One for each round that can leave a ghost. No cyan or gold: those are you and the cores. */
 const GHOST_COLORS = [

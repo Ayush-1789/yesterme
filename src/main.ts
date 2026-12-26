@@ -824,6 +824,11 @@ async function start(): Promise<void> {
   };
   requestAnimationFrame(frame);
 
+  /** A page of its own, because most players never need it. */
+  const playOnline = () => {
+    location.href = './online.html';
+  };
+
   const showTitle = () => {
     setMode('menu');
     stopRestart();
@@ -861,13 +866,14 @@ async function start(): Promise<void> {
         ? [
           ...(challenge ? [accept] : []),
           { label: challenge ? 'Random run' : 'Play', quiet: !!challenge, action: chooseMode },
+          { label: 'Play with friends', quiet: true, action: playOnline },
           { label: 'Daily challenge', quiet: true, action: showDaily },
           { label: `Shop: ${plural(loadWallet().credits, 'credit')}`, quiet: true, action: () => openShop(showTitle) },
           { label: 'Tutorial', quiet: true, action: startTutorial },
         ]
         : [
           { label: challenge ? 'Learn to play first' : 'Play', action: startTutorial },
-          ...(challenge ? [{ ...accept, quiet: true }] : []),
+          ...(challenge ? [{ ...accept, quiet: true }] : [{ label: 'Play with friends', quiet: true, action: playOnline }]),
         ],
       showSettings: true,
     });

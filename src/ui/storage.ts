@@ -2,6 +2,7 @@ import { ARENA_IDS, isArena, type ArenaId } from '../config/arenas';
 import { DIFFICULTY_IDS, isDifficulty, type DifficultyId } from '../config/difficulty';
 import { THREATS, type Threat } from '../config/enemies';
 import { MODE_IDS, isMode, type ModeId } from '../config/modes';
+import { FIRST_ATTACKS, areAttacks, type ExtraAttackId } from '../config/online';
 import { TWISTS, isTwist, type TwistId } from '../config/twists';
 import type { FireKey } from '../input/input';
 import { parseLayout, type Layout } from '../input/layout';
@@ -197,3 +198,14 @@ export function saveSettings(s: Settings): void {
   write('muted', s.muted ? '1' : '0');
   write('music', s.music ? '1' : '0');
 }
+
+/** What friends see above your ship. */
+export const MOST_NAME = 12;
+export const tidyName = (name: string): string => name.replace(/\s+/g, ' ').trim().slice(0, MOST_NAME);
+export const loadName = (): string => tidyName(read('name') ?? '');
+export const saveName = (name: string): void => write('name', name);
+export const loadAttacks = (): ExtraAttackId[] => {
+  const ids = (read('attacks') ?? '').split(',');
+  return areAttacks(ids) ? ids : [...FIRST_ATTACKS];
+};
+export const saveAttacks = (ids: readonly ExtraAttackId[]): void => write('attacks', ids.join(','));

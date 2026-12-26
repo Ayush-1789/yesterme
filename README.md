@@ -43,6 +43,20 @@ finish you off.
 | **Endless** | Enemies that keep getting tougher, and a boss after every four upgrades: a special one, then one made of you | When you die or bank |
 | **Boss Rush** | All five special bosses back to back, with an upgrade after each | Beat all five, as fast as you can |
 
+## Three modes with friends
+
+Choose **Play with friends**, make a room and send the link. Up to four players, each on their own phone or computer, with
+nothing to install and no account.
+
+| | Players | What it is |
+|---|---|---|
+| **Possession** | 3 or 4 | Everyone for themselves, in an arena that shrinks. Die, and you are a ghost: take over a Chaser or a Sniper, set off mines or sweep a laser. Kill somebody and you are back. First to win two rounds |
+| **Heist** | 1 vs 1 or 2 vs 2 | Fill your vault with cores, or raid theirs. Your past selves come back each round as crew and do their job again. Fullest vault after five rounds |
+| **Be the boss** | 1 vs 3, or fewer | One of you is a huge boss with five attacks, three of them picked before the match. Each attack gives a warning and opens a weak spot. The others can bring each other back, and win if the boss falls in time |
+
+Ships take many hits online and heal after five seconds without one. Between rounds, everybody picks one of three upgrades at
+the same time. In Be the boss that happens before the fight and once the boss is down to half its health.
+
 ## Five arenas
 
 ![The Clockwork arena: two burning hands sweep the floor](docs/clockwork.png)
@@ -144,23 +158,20 @@ npm run build    # type-check and build into dist/
 npm run deploy   # test, build and publish to GitHub Pages
 ```
 
-## Playing online (an early test)
+## The online server
 
-`online.html` is a separate page where two friends fly against each other. It is not part of the published game yet.
-One player makes a match and sends the link, the other opens it.
+Playing with friends needs the small server in `server/`, which is plain Node.js. It brings the players of a room together. After
+that the phones talk directly (WebRTC) if their networks allow it, and through the server if not. They only send each other what
+their players press, and all work out the same fight from it. The server stores nothing.
 
 ```sh
 npm run build:online
-npm run server       # then open http://localhost:3000
+npm run server       # then open http://localhost:3000, or use it with npm run dev
 ```
-
-The server in `server/` is plain Node.js. It hands out that page and brings the two players together. After that the
-phones talk directly (WebRTC) if their networks allow it, and through the server if not. They only send each other what
-their players press, and both work out the same fight from it. The server stores nothing.
 
 `render.yaml` sets it up on [Render](https://render.com)'s free plan:
 [deploy it there](https://render.com/deploy?repo=https://github.com/Ayush-1789/yesterme). That server sleeps after 15 minutes
-without visitors and takes about a minute to wake up.
+without visitors and takes about a minute to wake up. The published game looks for it at the address in `src/online/server.ts`.
 
 ## Credits
 
@@ -179,9 +190,9 @@ can therefore be stored as a seed and a list of inputs, and replayed exactly.
 
 | Folder | What is in it |
 |---|---|
-| `src/config` | Every gameplay number, and the lists of modes, difficulties, ships, shop items, enemies, twists, power drops, upgrades and combos |
+| `src/config` | Every gameplay number (`online.ts` has those for friends), and the lists of modes, difficulties, ships, shop items, enemies, twists, power drops, upgrades and combos |
 | `src/sim` | The rules. Knows nothing about screens, sound or input |
 | `src/replay` | Recording and replaying runs |
 | `src/render`, `src/audio`, `src/ui`, `src/input` | Drawing, sound, menus and controls |
-| `src/net`, `src/online`, `server` | Playing online: keeping two phones in step, the test page and the server |
+| `src/net`, `src/online`, `server` | Playing with friends: keeping up to four phones in step, the page and the server. The rules are in `src/sim/online` |
 | `tests` | Tests, and a bot that plays whole runs |

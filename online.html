@@ -3,23 +3,27 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="robots" content="noindex" />
-    <meta name="description" content="Fly against a friend in Yesterme. An early test." />
-    <title>Yesterme online test</title>
+    <meta name="description" content="Play Yesterme with up to three friends. Three modes, one link, nothing to install." />
+    <title>Yesterme with friends</title>
     <meta name="theme-color" content="#04060d" />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='-16 -16 32 32'><path d='M14 0-12-12-6 0-12 12Z' fill='%237df9ff'/></svg>" />
   </head>
-  <body>
+  <body class="online">
     <main id="frame">
       <div id="arena"></div>
+      <div id="score"></div>
       <div id="route"></div>
-      <div id="score" hidden><span id="score-you">You</span><span id="score-points"></span><span id="score-friend">Friend</span></div>
+      <div id="hint" role="status"></div>
       <div id="news" role="status"></div>
+      <div id="attacks" hidden>
+        <span id="energy"><span id="energy-fill"></span></span>
+        <div id="attack-buttons"></div>
+      </div>
       <button id="menu-open" type="button">Menu</button>
       <section id="panel" tabindex="-1">
         <h1 id="panel-title">Yesterme</h1>
         <p id="panel-body" role="status"></p>
-        <p id="panel-link" class="room-link" hidden></p>
+        <div id="panel-content"></div>
         <div id="buttons"></div>
         <p id="panel-note"></p>
       </section>

@@ -37,7 +37,7 @@ function neon(c: CanvasRenderingContext2D, path: Path2D, blur: number, fill: num
 }
 
 /** A picture of an icon, pointing right if it turns. fill: how solid it is inside its bright outline. */
-function icon(id: IconId, size: number, turns: number | null, look: { blur?: number; fill?: number; line?: number; dark?: boolean } = {}): Texture {
+export function icon(id: IconId, size: number, turns: number | null, look: { blur?: number; fill?: number; line?: number; dark?: boolean } = {}): Texture {
   const { blur = 7, fill = 1, line = 0, dark = false } = look;
   return bake(size + 30, (c) => {
     const path = new Path2D(ICONS[id]);

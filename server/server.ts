@@ -4,8 +4,8 @@ import { ROOM_CODE, type ClientMessage } from '../src/net/messages.ts';
 import type { Page } from './files.ts';
 import { Rooms } from './rooms.ts';
 
-/** A match sends about 30 messages a second. More than this is not a match. */
-const MOST_PER_SECOND = 200;
+/** A match sends about 30 messages a second, and setting up direct connections some more. More than this is not a match. */
+const MOST_PER_SECOND = 300;
 const PING_MS = 20_000;
 
 /**
@@ -77,12 +77,16 @@ export function createGameServer(files: ReadonlyMap<string, Page>, rooms = new R
         return;
       }
       if (binary) {
-        rooms.forward(member, data as Buffer);
+        // See forSeats in messages.ts.
+        const bytes = data as Buffer;
+        if (bytes.length > 1) rooms.forward(member, bytes.subarray(1), bytes[0]);
         return;
       }
       const message = parse(String(data));
       if (message?.t === 'beat') rooms.tell(connection, { t: 'beat' });
-      else if (message?.t === 'signal') rooms.forward(member, JSON.stringify({ t: 'signal', data: message.data }));
+      else if (message?.t === 'signal' || message?.t === 'talk') {
+        rooms.forward(member, JSON.stringify({ t: message.t, data: message.data }));
+      }
     });
   };
 
