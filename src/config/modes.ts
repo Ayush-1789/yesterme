@@ -23,7 +23,7 @@ export interface Mode {
   keeps: number;
 }
 
-const TWIST_QUOTAS = [10, 13, 16, 18, 20, 22, 24, 27, 26, 0];
+const TWIST_QUOTAS = [12, 15, 19, 21, 23, 25, 27, 30, 29, 0];
 
 export const MODES: Readonly<Record<ModeId, Mode>> = {
   classic: {
@@ -54,7 +54,7 @@ export const MODES: Readonly<Record<ModeId, Mode>> = {
     quota: (round) => {
       if (isBossRound(round)) return 0;
       const n = round - Math.floor(round / ROUND.bossEvery);
-      return Math.round(12 + 2 * n + (n * n) / 5);
+      return Math.round(15 + 2 * n + (n * n) / 5);
     },
     // Each boss is made of the stretches since the last one.
     keeps: ROUND.bossEvery - 1,

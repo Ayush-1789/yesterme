@@ -35,7 +35,7 @@ export const DIFFICULTIES: Readonly<Record<DifficultyId, Difficulty>> = {
   },
   hard: {
     id: 'hard', name: 'Hard',
-    quotaScale: 1.2, bulletSpeedScale: 0.75, maxGhosts: ROUND.maxGhosts, bossExtraTicks: -5 * TICK_RATE,
+    quotaScale: 1.15, bulletSpeedScale: 0.75, maxGhosts: ROUND.maxGhosts, bossExtraTicks: -5 * TICK_RATE,
     scoreScale: 1.5, enemyPace: 1.15, fewerEnemies: 0,
   },
 };

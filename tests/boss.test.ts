@@ -62,7 +62,7 @@ const beat = (game: Game) => {
 describe('round plan', () => {
   it('puts bosses every fifth round and a rising quota on the rest', () => {
     expect([1, 4, 5, 9, 10, 11, 15].map(isBossRound)).toEqual([false, false, true, false, true, false, true]);
-    expect([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(quotaFor)).toEqual([10, 14, 18, 22, 0, 24, 26, 28, 30, 0]);
+    expect([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(quotaFor)).toEqual([13, 18, 22, 27, 0, 30, 33, 37, 40, 0]);
   });
 
   it('caps ghosts by dropping the oldest', () => {

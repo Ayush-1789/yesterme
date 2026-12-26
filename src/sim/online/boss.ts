@@ -12,7 +12,7 @@ interface Act {
   warn: number;
   left: number;
   aim: number;
-  /** The place or player it is meant for. For a laser, seat is the way it turns: 1 or -1. */
+  /** The place it is meant for, and the player, or -1. */
   x: number;
   y: number;
   seat: number;
@@ -31,6 +31,8 @@ export class Boss extends Fight {
   act: Act | null = null;
   /** Until the next attack can start. */
   recover = 0;
+  /** The cannon: first until it fires, then until it can again. */
+  gun = 0;
   /** Where the armour is open, and for how long. all: while stunned. */
   weak = { aim: 0, left: 0, all: false };
   hole: { x: number; y: number; left: number } | null = null;
@@ -49,7 +51,7 @@ export class Boss extends Fight {
     const hunters = plan.sides.length - 1;
     const boss = this.ships[this.boss]!;
     boss.radius = RULES.radius;
-    for (const s of this.hunters) s.most = RULES.hunters;
+    for (const s of this.hunters) s.most = RULES.hunters[hunters - 1]!;
     boss.most = boss.health = RULES.health[hunters - 1]!;
     this.setUp();
     this.offer(this.hunters.map((s) => s.seat));
@@ -69,6 +71,7 @@ export class Boss extends Fight {
   }
 
   canStart(id: AttackId): boolean {
+    if (id === 'cannon') return this.gun === 0 && !this.act && !(this.weak.all && this.weak.left);
     return !this.act && this.recover === 0 && !(this.weak.all && this.weak.left) && this.energy >= ATTACKS[id].cost
       && (id !== 'past' || this.past === 'ready') && (id !== 'hole' || !this.hole)
       && (id !== 'cage' || !this.bodies.some((b) => b.kind === 'cage'));
@@ -89,6 +92,7 @@ export class Boss extends Fight {
   protected override picked(): void {
     if (this.past === 'locked') {
       super.picked();
+      if (!this.plan.bots[this.boss]) this.left += RULES.brief;
       return;
     }
     for (const s of this.ships) if (s.in) s.safe = FIGHTER.safe;
@@ -116,7 +120,7 @@ export class Boss extends Fight {
     this.tickBeams((beam) => {
       beam.x = boss.x;
       beam.y = boss.y;
-      if (beam.warn === 0) beam.aim += this.act?.id === 'laser' ? this.act.seat * RULES.laser.turn : 0;
+      beam.aim = boss.aim;
     });
     if (this.dark > 0) this.dark--;
     this.judge();
@@ -199,47 +203,83 @@ export class Boss extends Fight {
     if (this.recover > 0) this.recover--;
     if (this.weak.left > 0) this.weak.left--;
     this.energy = Math.min(RULES.energy, this.energy + RULES.refill);
-    if (this.act) {
-      this.carryOn(boss, this.act);
+    const { act } = this;
+    if (act) {
+      this.follow(boss, act, commandAim(cmd));
+      if (act.id !== 'charge') this.walk(boss, cmd, RULES.busy);
+      this.carryOn(boss, act);
       return;
     }
-    if (this.weak.all && this.weak.left > 0) return;
+    if (this.weak.all && this.weak.left > 0) {
+      this.gun = 0;
+      return;
+    }
     this.weak.all = false;
     boss.aim = commandAim(cmd);
-    const [mx, my] = direction(cmd);
-    boss.x += mx * RULES.speed;
-    boss.y += my * RULES.speed;
-    this.drift(boss);
+    this.walk(boss, cmd, 1);
     const slot = slotOf(cmd);
     const want: AttackId | null = cmd & BTN.ultimate ? 'past' : slot ? this.extras[slot - 1] ?? null
-      : cmd & BTN.dash ? 'charge' : cmd & BTN.fire ? 'ring' : null;
+      : cmd & BTN.dash ? 'charge' : null;
     if (want && this.canStart(want)) this.begin(boss, want);
+    else this.cannon(boss, (cmd & BTN.fire) !== 0);
+  }
+
+  private walk(boss: Ship, cmd: number, share: number): void {
+    const [mx, my] = direction(cmd);
+    boss.x += mx * RULES.speed * share;
+    boss.y += my * RULES.speed * share;
+    this.drift(boss);
+  }
+
+  /** Goes where the boss points at the moment it fires. */
+  private cannon(boss: Ship, fires: boolean): void {
+    const { warn, rest, shells, spread, speed, range, radius, hit, turn } = RULES.cannon;
+    if (this.gun === 0) {
+      if (fires) this.gun = warn + rest;
+      return;
+    }
+    if (--this.gun !== rest) return;
+    const [x, y] = [boss.x + cosAim(boss.aim) * boss.radius, boss.y + sinAim(boss.aim) * boss.radius];
+    for (let i = 0; i < shells; i++) {
+      const aim = boss.aim + (i - (shells - 1) / 2) * spread;
+      this.launch({ side: OURS, seat: boss.seat, x, y, aim, speed, left: range, damage: hit, radius, turn, ball: true });
+    }
+    this.say('shot', boss.seat, x, y);
+  }
+
+  /** You can still aim during the warning, until shortly before the end. A laser can be steered all along. */
+  private follow(boss: Ship, act: Act, aim: number): void {
+    if (act.id === 'laser') {
+      boss.aim = act.warn > RULES.lock ? aim : act.warn > 0 ? boss.aim : turnAim(boss.aim, aim, RULES.laser.turn);
+      return;
+    }
+    if (act.id !== 'charge') boss.aim = aim;
+    if (act.warn <= RULES.lock) return;
+    if (act.id === 'charge') act.aim = boss.aim = aim;
+    const target = act.seat < 0 ? undefined : this.ships[act.seat];
+    if (target?.in) [act.x, act.y] = [target.x, target.y];
   }
 
   private begin(boss: Ship, id: AttackId): void {
     const { aim } = boss;
-    const act: Act = { id, warn: RULES[id].warn, left: 0, aim, x: boss.x, y: boss.y, seat: 1 };
-    if (id === 'hole') {
-      act.x = clamp(boss.x + cosAim(aim) * RULES.hole.away, 60, ARENA.w - 60);
-      act.y = clamp(boss.y + sinAim(aim) * RULES.hole.away, 60, ARENA.h - 60);
-    } else if (id === 'cage') {
-      const target = this.inFront(boss);
+    const act: Act = { id, warn: RULES[id].warn, left: 0, aim, x: boss.x, y: boss.y, seat: -1 };
+    if (id === 'hole' || id === 'cage' || id === 'mines') {
+      const target = this.marked;
       if (!target) return;
       [act.x, act.y, act.seat] = [target.x, target.y, target.seat];
     } else if (id === 'laser') {
-      // The beam starts beside whoever you aim at, and sweeps over them.
       const { warn, sweep, hit } = RULES.laser;
-      act.seat = this.random() < 0.5 ? 1 : -1;
       act.left = sweep;
-      this.beams.push({ side: OURS, seat: boss.seat, x: boss.x, y: boss.y, aim: aim - act.seat * 170, warn, left: sweep, hit });
+      this.beams.push({ side: OURS, seat: boss.seat, x: boss.x, y: boss.y, aim, warn, left: sweep, hit });
     }
     this.energy -= ATTACKS[id].cost;
     this.act = act;
     this.say('warn', boss.seat, act.x, act.y);
   }
 
-  /** The player nearest to where the boss aims. */
-  private inFront(boss: Ship): Ship | null {
+  /** The player nearest to where the boss aims. Some attacks go for them. */
+  get marked(): Ship | null {
+    const boss = this.ships[this.boss]!;
     let best: Ship | null = null;
     let least = Infinity;
     for (const s of this.hunters) {
@@ -268,7 +308,9 @@ export class Boss extends Fight {
         return;
       }
     }
-    if (act.left <= 0) this.end(boss);
+    if (act.left > 0) return;
+    if (act.id === 'ring') this.wave(boss, act.aim + AIM_STEPS / RULES.ring.bullets / 2);
+    this.end(boss);
   }
 
   /** The attack is over, and the armour opens behind it. */
@@ -278,19 +320,24 @@ export class Boss extends Fight {
     this.weak = { aim: (boss.aim + AIM_STEPS / 2) & (AIM_STEPS - 1), left: ticks, all };
   }
 
+  private wave(boss: Ship, from: number): void {
+    const { bullets, speed, range } = RULES.ring;
+    this.say('ring', boss.seat, boss.x, boss.y);
+    for (let i = 0; i < bullets; i++) {
+      this.launch({
+        side: OURS, seat: boss.seat, x: boss.x, y: boss.y, aim: from + (i * AIM_STEPS) / bullets, speed, left: range,
+        damage: FIGHTER.bullet, radius: 8, ball: true,
+      });
+    }
+  }
+
   private strike(boss: Ship, act: Act): void {
     const { x, y } = boss;
     switch (act.id) {
-      case 'ring': {
-        const { bullets, gap, speed, range } = RULES.ring;
-        this.say('ring', boss.seat, x, y);
-        for (let i = 0; i < bullets; i++) {
-          const aim = (i * AIM_STEPS) / bullets;
-          if (Math.abs(aimOff(act.aim, aim)) < gap) continue;
-          this.launch({ side: OURS, seat: boss.seat, x, y, aim, speed, left: range, damage: FIGHTER.bullet, radius: 7, ball: true });
-        }
-        break;
-      }
+      case 'ring':
+        this.wave(boss, act.aim);
+        act.left = RULES.ring.again;
+        return;
       case 'charge':
         this.say('ring', boss.seat, x, y);
         act.left = RULES.charge.most;
@@ -304,7 +351,7 @@ export class Boss extends Fight {
         this.summon(boss);
         break;
       case 'mines':
-        this.sow(boss);
+        this.sow(boss, act);
         break;
       case 'dark':
         this.dark = RULES.dark.ticks;
@@ -344,14 +391,14 @@ export class Boss extends Fight {
     }
   }
 
-  private sow(boss: Ship): void {
+  private sow(boss: Ship, at: { x: number; y: number }): void {
     const { count, life, trigger, blast, hit, spread, apart } = RULES.mines;
     const sown: { x: number; y: number }[] = [];
     for (let tries = 0; sown.length < count && tries < 40; tries++) {
       const aim = Math.floor(this.random() * AIM_STEPS);
       const away = 90 + this.random() * (spread - 90);
-      const x = clamp(boss.x + cosAim(aim) * away, 30, ARENA.w - 30);
-      const y = clamp(boss.y + sinAim(aim) * away, 30, ARENA.h - 30);
+      const x = clamp(at.x + cosAim(aim) * away, 30, ARENA.w - 30);
+      const y = clamp(at.y + sinAim(aim) * away, 30, ARENA.h - 30);
       if (sown.some((o) => touching(x, y, apart, o.x, o.y, 0))) continue;
       sown.push({ x, y });
       this.mines.push({

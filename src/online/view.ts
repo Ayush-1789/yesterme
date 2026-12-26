@@ -78,6 +78,10 @@ export class FightView {
   private colors: number[] = [];
   private ships: readonly ShipId[] = [];
   private bossSeat = -1;
+  /** Whether this phone plays the boss. */
+  private isBoss = false;
+  /** How much its hits did, floating up. */
+  private scores: { text: Text; left: number }[] = [];
   private emotes: { face: Text; left: number }[] = [];
   private sparks: Spark[] = [];
   /** How far from its true place each ship is drawn, shrinking to nothing. */
@@ -124,8 +128,11 @@ export class FightView {
   }
 
   /** A new match. boss: the seat of the boss, or -1. */
-  reset(names: readonly string[], colors: readonly number[], ships: readonly ShipId[], boss: number): void {
+  reset(names: readonly string[], colors: readonly number[], ships: readonly ShipId[], boss: number, seat: number): void {
     this.bossSeat = boss;
+    this.isBoss = boss === seat;
+    for (const s of this.scores) s.text.destroy();
+    this.scores = [];
     this.ships = ships;
     for (const e of this.emotes) e.face.destroy();
     this.emotes = names.map(() => ({ face: this.text('', 34, WHITE), left: 0 }));
@@ -195,7 +202,10 @@ export class FightView {
         case 'shot': this.burst(x, y, color, 2, 5); break;
         case 'dash': this.ring(x, y, color, 0.5); break;
         case 'back': case 'enter': case 'pick': this.ring(x, y, color, 1); break;
-        case 'hit': case 'bodyHit': this.burst(x, y, color, 8, 4); break;
+        case 'hit': case 'bodyHit':
+          this.burst(x, y, color, 8, 4);
+          if (type === 'hit' && this.isBoss && seat !== this.bossSeat) this.scored(x, y, size);
+          break;
         case 'weak': this.burst(x, y, GOLD, 10, 6); break;
         case 'bodyDown':
           this.burst(x, y, color, 20, 6);
@@ -233,6 +243,23 @@ export class FightView {
         default:
       }
     }
+  }
+
+  private scored(x: number, y: number, damage: number): void {
+    const text = this.text(String(Math.round(damage)), 26, GOLD);
+    text.position.set(x, y - 30);
+    this.scores.push({ text, left: 0.8 });
+    this.ring(x, y, WHITE, 0.8);
+  }
+
+  private drawScores(dt: number): void {
+    this.scores = this.scores.filter((s) => {
+      s.left -= dt;
+      s.text.y -= dt * 50;
+      s.text.alpha = Math.min(1, s.left * 3);
+      if (s.left <= 0) s.text.destroy();
+      return s.left > 0;
+    });
   }
 
   /** Everybody else plays on, so here time does not slow down for it. */
@@ -283,6 +310,7 @@ export class FightView {
       shot.tint = this.colors[s.seat] ?? RED;
     }
     this.drawSparks(dt);
+    this.drawScores(dt);
     this.darkness(f, seat, share);
     this.drawEmotes(f, seat, share, dt);
     for (const pool of this.all) pool.end();
@@ -544,29 +572,54 @@ export class FightView {
       this.floor.circle(hole.x, hole.y, radius).stroke({ width: 2, color: HOLE, alpha: 0.3 });
       this.floor.circle(hole.x, hole.y, BOSS.hole.core).fill({ color: 0x010206 }).stroke({ width: 4, color: HOLE });
     }
+    if (seat === f.boss && f.phase === 'play') this.bossAims(f);
     if (!act || act.warn <= 0) return;
     // Every attack shows itself before it comes.
     const k = 1 - act.warn / BOSS[act.id].warn;
+    const boss = f.ships[f.boss]!;
     const { floor } = this;
     const flash = 0.45 + 0.35 * Math.sin(this.time * 22);
     const a = radians(act.aim);
     if (act.id === 'ring') {
-      const gap = radians(BOSS.ring.gap);
-      const r = 70 + 90 * k;
-      floor.moveTo(act.x + Math.cos(a + gap) * r, act.y + Math.sin(a + gap) * r)
-        .arc(act.x, act.y, r, a + gap, a - gap + Math.PI * 2).stroke({ width: 6, color: RED, alpha: flash });
+      floor.circle(boss.x, boss.y, 70 + 90 * k).stroke({ width: 6, color: RED, alpha: flash });
     } else if (act.id === 'charge') {
       const [ex, ey] = [act.x + Math.cos(a) * 1500, act.y + Math.sin(a) * 1500];
       floor.moveTo(act.x, act.y).lineTo(ex, ey).stroke({ width: BOSS.radius * 2, color: RED, alpha: 0.12 + 0.14 * k });
       floor.moveTo(act.x, act.y).lineTo(ex, ey).stroke({ width: 3, color: RED, alpha: flash });
-    } else if (act.id === 'hole') floor.circle(act.x, act.y, BOSS.hole.radius * k).stroke({ width: 4, color: HOLE, alpha: flash });
+    } else if (act.id === 'hole') {
+      floor.circle(act.x, act.y, BOSS.hole.radius).stroke({ width: 3, color: HOLE, alpha: 0.5 });
+      floor.circle(act.x, act.y, BOSS.hole.radius * k).stroke({ width: 4, color: HOLE, alpha: flash });
+    }
     else if (act.id === 'cage') {
       floor.circle(act.x, act.y, BOSS.cage.radius).fill({ color: RED, alpha: 0.1 + 0.15 * k }).stroke({ width: 4, color: RED, alpha: flash });
       floor.circle(act.x, act.y, BOSS.cage.radius * (2 - k)).stroke({ width: 3, color: RED, alpha: 0.6 });
     } else if (act.id !== 'laser') {
       const color = act.id === 'dark' ? ASLEEP : act.id === 'past' ? this.colors[seat]! : RED;
-      floor.circle(act.x, act.y, BOSS.radius + 14 + 60 * (1 - k)).stroke({ width: 5, color, alpha: flash });
+      const at = act.id === 'mines' && seat === f.boss ? act : boss;
+      floor.circle(at.x, at.y, BOSS.radius + 14 + 60 * (1 - k)).stroke({ width: 5, color, alpha: flash });
     }
+  }
+
+  /** What only the boss sees: where its cannon points, and who the next attack goes for. */
+  private bossAims(f: Boss): void {
+    const boss = f.ships[f.boss]!;
+    const { cannon, radius } = BOSS;
+    if (!f.act) {
+      for (const side of [-1, 1]) {
+        const a = radians(boss.aim + side * cannon.spread);
+        const [dx, dy] = [Math.cos(a), Math.sin(a)];
+        this.floor.moveTo(boss.x + dx * (radius + 20), boss.y + dy * (radius + 20)).lineTo(boss.x + dx * 520, boss.y + dy * 520);
+      }
+      this.floor.stroke({ width: 2, color: WHITE, alpha: 0.22 });
+    }
+    const target = f.marked;
+    if (!target || !f.extras.some((id) => id === 'hole' || id === 'cage' || id === 'mines')) return;
+    const turn = this.time * 2;
+    for (let i = 0; i < 4; i++) {
+      const from = turn + (i * Math.PI) / 2;
+      this.floor.moveTo(target.x + Math.cos(from) * 34, target.y + Math.sin(from) * 34).arc(target.x, target.y, 34, from, from + 0.9);
+    }
+    this.floor.stroke({ width: 3, color: RED, alpha: 0.8 });
   }
 
   private boss(f: Boss, s: Ship, x: number, y: number, color: number): void {
@@ -585,6 +638,11 @@ export class FightView {
       x + Math.cos(a - 0.22) * (s.radius + 3), y + Math.sin(a - 0.22) * (s.radius + 3),
       x + Math.cos(a + 0.22) * (s.radius + 3), y + Math.sin(a + 0.22) * (s.radius + 3),
     ]).fill({ color });
+    // The cannon is about to fire.
+    if (f.gun > BOSS.cannon.rest) {
+      const k = 1 - (f.gun - BOSS.cannon.rest) / BOSS.cannon.warn;
+      over.circle(x + Math.cos(a) * (s.radius + 12), y + Math.sin(a) * (s.radius + 12), 6 + 10 * k).fill({ color: WHITE, alpha: 0.85 });
+    }
     if (weak.left > 0) {
       const wide = stunned ? Math.PI : radians(BOSS.weak.wide);
       const middle = radians(weak.aim);
