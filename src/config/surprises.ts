@@ -21,10 +21,8 @@ export const SURPRISE_IDS = Object.keys(SURPRISES) as SurpriseId[];
 
 /** Distances are pixels, times are ticks. */
 export const SURPRISE = {
-  /** In a round with a clock there is at most one, this likely, and this long after the start. */
+  /** At most one a round, this likely, and this long after the start. */
   chance: 0.8, first: [sec(6), sec(12)],
-  /** Without a clock they keep coming, this far apart. */
-  again: [sec(24), sec(38)],
   meteors: { lasts: sec(6), every: 20, fuse: sec(1.1), radius: 76, damage: 6, atYou: 3 },
   /** Cores that do not fight back until their time is up. */
   rush: { cores: 8, hp: 2, lasts: sec(7), blinks: sec(1.8), bullets: 5, range: 300, fromYou: 150, wallMargin: 60 },

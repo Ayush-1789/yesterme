@@ -865,9 +865,9 @@ export class Game {
     return true;
   }
 
-  /** Twists are surprise enough, and so are bosses. */
+  /** Only in Classic: twists are surprise enough, and so are bosses. */
   protected get hasSurprises(): boolean {
-    return !this.boss && (this.mode.id === 'endless' || (this.mode.id === 'classic' && this.round > 1));
+    return !this.boss && this.mode.id === 'classic' && this.round > 1;
   }
 
   /** Without a clock, this is what keeps you from waiting around. */

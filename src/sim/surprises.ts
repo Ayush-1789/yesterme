@@ -24,15 +24,13 @@ export class Surprises extends Rule {
   /** The one with a price on its head. */
   marked: Ghost | null = null;
   private wait = 0;
-  private last: SurpriseId | null = null;
   private until = 0;
   private count = 0;
 
   constructor(game: Game, private readonly rng: Rng) {
     super(game);
-    const { chance, first, again } = SURPRISE;
-    if (!game.mode.timed) this.wait = this.between(again);
-    else this.wait = rng.next() < chance ? this.between(first) : Infinity;
+    const { chance, first } = SURPRISE;
+    this.wait = rng.next() < chance ? this.between(first) : Infinity;
   }
 
   private between([least, most]: readonly [number, number]): number {
@@ -54,9 +52,9 @@ export class Surprises extends Rule {
     else if (this.left <= 0) this.end();
   }
 
-  /** Never the same twice in a row, and no bounty without anyone to put it on. */
+  /** No bounty without anyone to put it on. */
   private pick(): SurpriseId {
-    const open = SURPRISE_IDS.filter((id) => id !== this.last && (id !== 'bounty' || this.wanted().length > 0));
+    const open = SURPRISE_IDS.filter((id) => id !== 'bounty' || this.wanted().length > 0);
     return open[Math.floor(this.rng.next() * open.length)]!;
   }
 
@@ -66,7 +64,7 @@ export class Surprises extends Rule {
 
   start(kind: SurpriseId): void {
     const { game } = this;
-    this.kind = this.last = kind;
+    this.kind = kind;
     this.left = SURPRISE[kind].lasts;
     let [x, y] = [ARENA.w / 2, ARENA.h / 2];
     if (kind === 'meteors') this.until = this.count = 0;
@@ -87,7 +85,7 @@ export class Surprises extends Rule {
       this.ring(this.marked.x, this.marked.y, bullets, range, this.marked.round);
     }
     this.kind = this.marked = null;
-    this.wait = game.mode.timed ? Infinity : this.between(SURPRISE.again);
+    this.wait = Infinity;
   }
 
   private ring(x: number, y: number, bullets: number, range: number, owner: number): void {

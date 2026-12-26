@@ -250,10 +250,10 @@ describe('surprises', () => {
     return { game: fresh, s };
   };
 
-  it('turn up in Classic and Endless, but never in the first round or a boss fight', () => {
+  it('turn up only in Classic, and never in the first round or a boss fight', () => {
     expect(new Game(1).surprises).toBeNull();
     expect(later(new Game(1), 5).surprises).toBeNull();
-    expect(new Game(1, 'medium', 'endless').surprises).not.toBeNull();
+    expect(new Game(1, 'medium', 'endless').surprises).toBeNull();
     let seen = 0;
     for (let seed = 1; seed <= 12; seed++) {
       playBot(seed, 2, false, 'medium', 'classic', {}, (g) => {

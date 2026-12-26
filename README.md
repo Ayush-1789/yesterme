@@ -20,7 +20,7 @@ finish you off.
 - **Choose a weapon.** Blaster, shotgun, charge beam or boomerang blade, all free. Your ghosts use the one you had.
 - **Catch and throw.** Hold Grab to catch bullets around you, let go to fling them back. Break a ghost with a caught
   bullet and it fights for you in the next round.
-- **Watch for surprises.** In Classic and Endless a meteor shower, a core rush or a bounty can start mid-round.
+- **Watch for surprises.** In Classic a meteor shower, a core rush or a bounty can start mid-round.
 - **Bank or risk.** Bank your score and leave, or play on. If you die, you keep a quarter.
 - **Beat the bosses.** In rounds 5 and 10 your ghosts fight as one. In round 10, breaking one
   teleports you to where it was. Beat that one and you have won.
