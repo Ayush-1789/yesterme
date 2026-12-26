@@ -1,6 +1,8 @@
 import { Application, Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
 import { ARENA } from '../config/balance';
 import { BOSS, HEIST } from '../config/online';
+import { SHIP_IDS, type ShipId } from '../config/ships';
+import { ArenaView } from '../render/arenaView';
 import { hexagon, dim } from '../render/shapes';
 import { SpritePool } from '../render/spritePool';
 import { createTextures, icon } from '../render/textures';
@@ -9,6 +11,8 @@ import { Boss } from '../sim/online/boss';
 import { BEAM_WIDTH, gearLevel, type Body, type Fight, type FightEvent, type Ship } from '../sim/online/fight';
 import { Heist } from '../sim/online/heist';
 import { Possession } from '../sim/online/possession';
+import { isHelper } from '../sim/online/ultimates';
+import { EMOTE_MS } from './emotes';
 
 const FLOOR = 0x090c18;
 const LINE = 0x24304f;
@@ -17,6 +21,7 @@ const GOLD = 0xffd166;
 const ASLEEP = 0x7d8bb0;
 const HOLE = 0xa974ff;
 const WHITE = 0xffffff;
+const ICE = 0x9fd8ff;
 /** You are always cyan. */
 const YOU = 0x7df9ff;
 /** On your side, and against you. No cyan or gold: those are you and the cores. */
@@ -41,7 +46,7 @@ interface Spark {
   x: number; y: number; vx: number; vy: number; life: number; color: number; ring: number;
 }
 
-type PoolName = 'ship' | 'past' | 'chaser' | 'sniper' | 'mine' | 'guard' | 'laser' | 'ghost' | 'boss' | 'core' | 'streak' | 'ball' | 'blade' | 'spark' | 'ring';
+type PoolName = 'chaser' | 'sniper' | 'mine' | 'guard' | 'laser' | 'ghost' | 'boss' | 'core' | 'streak' | 'ball' | 'blade' | 'spark' | 'ring';
 
 const radians = (aim: number): number => (aim / AIM_STEPS) * Math.PI * 2;
 const between = (from: number, to: number, share: number): number => from + (to - from) * share;
@@ -50,6 +55,10 @@ const between = (from: number, to: number, share: number): number => from + (to 
 export class FightView {
   private readonly app = new Application();
   private pools!: Record<PoolName, SpritePool>;
+  /** Each ship as it is, and as an outline for past selves. */
+  private hulls!: Record<ShipId, { plain: SpritePool; hollow: SpritePool }>;
+  private all: SpritePool[] = [];
+  private arena!: ArenaView;
   private readonly floor = new Graphics();
   private readonly over = new Graphics();
   private readonly labels = new Container();
@@ -60,6 +69,8 @@ export class FightView {
   /** How full each vault is. */
   private counts: Text[] = [];
   private colors: number[] = [];
+  private ships: readonly ShipId[] = [];
+  private emotes: { face: Text; left: number }[] = [];
   private sparks: Spark[] = [];
   /** How far from its true place each ship is drawn, shrinking to nothing. */
   private glides: { x: number; y: number }[] = [];
@@ -77,22 +88,26 @@ export class FightView {
     await this.app.init({
       width: ARENA.w, height: ARENA.h, background: FLOOR, antialias: true, preference: 'webgl', autoStart: false, sharedTicker: false,
     });
+    this.app.canvas.className = 'fight';
     host.appendChild(this.app.canvas);
     const tex = createTextures();
     const grid = new Graphics();
     for (let x = 80; x < ARENA.w; x += 80) grid.moveTo(x, 0).lineTo(x, ARENA.h);
     for (let y = 80; y < ARENA.h; y += 80) grid.moveTo(0, y).lineTo(ARENA.w, y);
     grid.stroke({ width: 1, color: LINE, alpha: 0.45 });
-    const things = new Container();
-    this.app.stage.addChild(grid, this.floor, this.marks, things, this.over, this.dark, this.labels);
+    const [things, under, above] = [new Container(), new Container(), new Container()];
+    this.arena = new ArenaView(under, above);
+    this.app.stage.addChild(grid, under, this.floor, this.marks, things, above, this.over, this.dark, this.labels);
     const pool = (texture: Texture) => new SpritePool(things, texture);
     this.pools = {
       spark: pool(tex.spark), ring: pool(tex.ring), core: pool(tex.core), mine: pool(tex.enemies.mine),
-      laser: pool(icon('laser-warning', 34, null)), past: pool(tex.ships.dart.hollow), chaser: pool(tex.enemies.chaser),
+      laser: pool(icon('laser-warning', 34, null)), chaser: pool(tex.enemies.chaser),
       sniper: pool(tex.enemies.sniper), guard: pool(tex.enemies.shielder), boss: pool(icon('daemon-skull', 58, null)),
-      ghost: pool(icon('ghost', 36, null)), ship: pool(tex.ships.dart.plain), blade: pool(tex.blade),
+      ghost: pool(icon('ghost', 36, null)), blade: pool(tex.blade),
       streak: pool(tex.streak), ball: pool(tex.ball),
     };
+    this.hulls = Object.fromEntries(SHIP_IDS.map((id) => [id, { hollow: pool(tex.ships[id].hollow), plain: pool(tex.ships[id].plain) }])) as typeof this.hulls;
+    this.all = [...Object.values(this.pools), ...Object.values(this.hulls).flatMap((h) => [h.hollow, h.plain])];
     const fit = () => {
       const width = host.clientWidth || ARENA.w;
       this.app.renderer.resolution = Math.min(devicePixelRatio || 1, 2);
@@ -104,7 +119,10 @@ export class FightView {
   }
 
   /** A new match. */
-  reset(names: readonly string[], colors: readonly number[]): void {
+  reset(names: readonly string[], colors: readonly number[], ships: readonly ShipId[]): void {
+    this.ships = ships;
+    for (const e of this.emotes) e.face.destroy();
+    this.emotes = names.map(() => ({ face: this.text('', 34, WHITE), left: 0 }));
     this.sparks = [];
     this.glides = names.map(() => ({ x: 0, y: 0 }));
     this.colors = [...colors];
@@ -118,6 +136,28 @@ export class FightView {
     const t = new Text({ text, anchor: 0.5, resolution: 2, style: { fontFamily: 'system-ui, sans-serif', fontSize, fontWeight: '700', fill } });
     layer.addChild(t);
     return t;
+  }
+
+  /** Shows a face above somebody for a moment. */
+  emote(seat: number, face: string): void {
+    const e = this.emotes[seat];
+    if (!e) return;
+    e.face.text = face;
+    e.left = EMOTE_MS.shown / 1000;
+  }
+
+  private drawEmotes(f: Fight, seat: number, share: number, dt: number): void {
+    this.emotes.forEach((e, i) => {
+      const s = f.ships[i]!;
+      e.left -= dt;
+      // It must not give away somebody who has vanished.
+      e.face.visible = e.left > 0 && !s.gone && (!s.cloak || s.side === f.ships[seat]!.side);
+      if (!e.face.visible) return;
+      const { x, y } = this.at(s, seat, share);
+      const up = s.radius + 58;
+      e.face.position.set(Math.min(ARENA.w - 24, Math.max(24, x)), y - up < 20 ? y + up : y - up);
+      e.face.scale.set(Math.min(1, e.left * 5, (EMOTE_MS.shown / 1000 - e.left) * 8));
+    });
   }
 
   /** Above a ship, or below it where there is no room. Never past the edge. */
@@ -166,6 +206,14 @@ export class FightView {
         case 'ring': this.ring(x, y, color, 1.3); break;
         case 'stun': this.burst(x, y, WHITE, 16, 7); break;
         case 'half': this.ring(x, y, RED, 4); break;
+        case 'gold':
+          this.burst(x, y, GOLD, 40, 8);
+          this.ring(x, y, GOLD, 2);
+          break;
+        case 'ult':
+          for (const k of [1, 0.6]) this.ring(x, y, this.ships[seat] === 'longshot' ? ICE : color, (size / 56) * k);
+          this.burst(x, y, color, 36, 11);
+          break;
         default:
       }
     }
@@ -175,7 +223,9 @@ export class FightView {
   draw(f: Fight, seat: number, share: number, dt: number): void {
     const { pools, floor, over } = this;
     this.time += dt;
-    for (const pool of Object.values(pools)) pool.begin();
+    for (const pool of this.all) pool.begin();
+    for (const name of this.names) name.visible = false;
+    this.arena.drawPlace(f.scene, f.tick + share);
     floor.clear();
     over.clear();
     const fade = Math.exp(-dt * 14);
@@ -199,7 +249,8 @@ export class FightView {
     }
     this.drawSparks(dt);
     this.darkness(f, seat, share);
-    for (const pool of Object.values(pools)) pool.end();
+    this.drawEmotes(f, seat, share, dt);
+    for (const pool of this.all) pool.end();
     this.app.render();
   }
 
@@ -219,8 +270,8 @@ export class FightView {
   private ship(f: Fight, s: Ship, seat: number, share: number): void {
     const { x, y } = this.at(s, seat, share);
     const color = this.colors[s.seat]!;
-    this.names[s.seat]!.visible = false;
     if (s.gone) return;
+    if (s.still > 0) this.over.circle(x, y, s.radius + 13).fill({ color: ICE, alpha: 0.18 }).stroke({ width: 3, color: ICE, alpha: 0.9 });
     if (f instanceof Boss && s.seat === f.boss) {
       if (!s.in) return;
       this.boss(f, s, x, y, color);
@@ -248,12 +299,16 @@ export class FightView {
       if (f instanceof Boss) this.downed(s, x, y, color);
       return;
     }
-    const sprite = this.pools.ship.next();
+    // Vanished: rivals see nothing but what it carries.
+    const hidden = s.cloak > 0 && s.side !== f.ships[seat]!.side;
+    if (s.gold) this.golden(x, y + 34);
+    if (hidden) return;
+    const sprite = this.hulls[this.ships[s.seat]!].plain.next();
     sprite.position.set(x, y);
     sprite.rotation = radians(s.aim);
     sprite.scale.set(0.5);
     sprite.tint = color;
-    sprite.alpha = s.safe > 6 && f.phase === 'play' ? 0.5 + Math.sin(this.time * 20) * 0.2 : 1;
+    sprite.alpha = s.cloak > 0 ? 0.3 : s.safe > 6 && f.phase === 'play' ? 0.5 + Math.sin(this.time * 20) * 0.2 : 1;
     for (const b of f.blades(s)) {
       const blade = this.pools.blade.next();
       blade.position.set(b.x + x - s.x, b.y + y - s.y);
@@ -268,10 +323,21 @@ export class FightView {
     this.label(s.seat, x, y, 48);
   }
 
+  /** The heavy one. */
+  private golden(x: number, y: number): void {
+    const core = this.pools.core.next();
+    core.position.set(x, y);
+    core.scale.set(0.95 + 0.08 * Math.sin(this.time * 6));
+    core.rotation = this.time;
+    core.tint = GOLD;
+    this.over.circle(x, y, 26 + 3 * Math.sin(this.time * 6)).stroke({ width: 3, color: GOLD, alpha: 0.6 });
+  }
+
   private carried(x: number, y: number): void {
     const core = this.pools.core.next();
     core.position.set(x, y);
     core.scale.set(0.24);
+    core.rotation = 0;
     core.tint = GOLD;
   }
 
@@ -282,7 +348,7 @@ export class FightView {
 
   /** Waiting for a friend. */
   private downed(s: Ship, x: number, y: number, color: number): void {
-    const sprite = this.pools.past.next();
+    const sprite = this.hulls[this.ships[s.seat]!].hollow.next();
     sprite.position.set(x, y);
     sprite.rotation = radians(s.aim);
     sprite.scale.set(0.5);
@@ -308,6 +374,23 @@ export class FightView {
       this.bar(x, y - b.radius - 14, 70, left, RED);
       return;
     }
+    if (b.still > 0) this.over.circle(x, y, b.radius + 12).stroke({ width: 3, color: ICE, alpha: 0.9 });
+    if (isHelper(b)) {
+      // Rivals must not be able to tell a decoy from the real thing.
+      const fake = b.kind === 'decoy' && b.side !== f.ships[seat]!.side;
+      const hull = this.hulls[this.ships[b.seat]!];
+      const sprite = (b.kind === 'decoy' && !fake ? hull.hollow : hull.plain).next();
+      sprite.position.set(x, y);
+      sprite.rotation = radians(b.aim);
+      sprite.scale.set(0.5);
+      sprite.tint = color;
+      sprite.alpha = fake ? 1 : 0.65;
+      if (!fake) return;
+      const s = f.ships[b.seat]!;
+      this.bar(x, y - 36, 48, s.health / s.most, color);
+      this.label(b.seat, x, y, 48);
+      return;
+    }
     if (f instanceof Possession) {
       if (b.wait > 0) return;
       const sprite = this.pools[b.kind as 'chaser' | 'sniper' | 'mine' | 'laser'].next();
@@ -327,7 +410,7 @@ export class FightView {
     }
     if (!b.solid) return;
     const kind = b.kind === 'minion' ? 'chaser' : b.kind === 'guard' ? 'guard' : 'past';
-    const sprite = this.pools[kind].next();
+    const sprite = (kind === 'past' ? this.hulls[this.ships[b.seat]!].hollow : this.pools[kind]).next();
     sprite.position.set(x, y);
     sprite.scale.set(b.kind === 'guard' ? 0.75 : 0.5);
     sprite.rotation = kind === 'guard' ? 0 : radians(b.aim);
@@ -400,9 +483,15 @@ export class FightView {
       const from = -Math.PI / 2;
       this.floor.moveTo(x, y - 20).arc(x, y, 20, from, from + Math.PI * 2 * (1 - f.nodes[i]! / HEIST.refill)).stroke({ width: 3, color: GOLD, alpha: 0.5 });
     });
+    const { gold } = f;
+    if (gold.seat < 0 && !gold.banked) {
+      if (gold.wait === 0) this.golden(gold.x, gold.y);
+      else if (gold.wait <= HEIST.gold.warn) this.floor.circle(gold.x, gold.y, 30 + gold.wait / 2).stroke({ width: 4, color: GOLD, alpha: 0.5 + 0.3 * Math.sin(this.time * 12) });
+    }
     for (const c of f.cores) {
       const core = this.pools.core.next();
       core.position.set(c.x, c.y);
+      core.rotation = 0;
       core.scale.set(0.5 + 0.03 * Math.sin(this.time * 5 + c.x));
       core.tint = GOLD;
       core.alpha = c.node < 0 && c.left < 120 ? 0.4 + 0.4 * Math.sin(this.time * 16) : 1;

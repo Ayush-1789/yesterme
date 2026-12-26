@@ -1,10 +1,9 @@
-import '../style.css';
 import './online.css';
-import { Audio } from '../audio/audio';
+import type { Audio } from '../audio/audio';
 import { ARENA, BULLET, TICK_RATE } from '../config/balance';
-import { NET, ONLINE_VERSION, isOnlineMode, type AttackId, type ExtraAttackId } from '../config/online';
-import { Input } from '../input/input';
-import { TouchControls, aimOf } from '../input/touch';
+import { NET, ONLINE_VERSION, ULTS, isOnlineMode, type AttackId, type ExtraAttackId } from '../config/online';
+import type { Input } from '../input/input';
+import { aimOf, type TouchControls } from '../input/touch';
 import { Link, type Route } from '../net/link';
 import { Match } from '../net/match';
 import { CODE_LETTERS, ROOM_CODE, type Player } from '../net/messages';
@@ -14,13 +13,17 @@ import { BTN, commandAim, packCommand, withSlot } from '../sim/command';
 import { AIM_STEPS } from '../sim/math';
 import { Boss } from '../sim/online/boss';
 import type { Fight, FightEvent, Plan } from '../sim/online/fight';
+import { ultimateOf } from '../sim/online/ultimates';
 import type { GameEvent } from '../sim/game';
 import { copyText, el, make } from '../ui/dom';
 import { goFullscreen } from '../ui/fullscreen';
-import { MOST_NAME, loadAttacks, loadFireKey, loadLayout, loadName, saveAttacks, saveName, tidyName } from '../ui/storage';
+import { MOST_NAME, loadAttacks, loadFireKey, loadName, loadWallet, saveAttacks, saveName, saveWallet, tidyName } from '../ui/storage';
+import type { Panel, Ui } from '../ui/ui';
+import { takeShip } from '../ui/wallet';
+import { EMOTES, EMOTE_MS } from './emotes';
 import { Hud, setText, verdict, type Cast } from './hud';
-import { lobby, offerCards } from './lobby';
-import { distinctNames, nextSides, planFor, problemWith, readProfile, readSetup } from './room';
+import { emoteRow, lobby, offerCards } from './lobby';
+import { changeBots, distinctNames, everyone, nextSides, planFor, problemWith, readProfile, readSetup } from './room';
 import { serverAddress, wakeServer } from './server';
 import { FightView, colorsFor } from './view';
 
@@ -60,13 +63,8 @@ const random = (): number => crypto.getRandomValues(new Uint32Array(1))[0]!;
 const newCode = (): string =>
   Array.from(crypto.getRandomValues(new Uint8Array(6)), (n) => CODE_LETTERS[n % CODE_LETTERS.length]).join('');
 
-interface Button {
-  label: string;
-  quiet?: boolean;
-  disabled?: boolean;
-  action: (button: HTMLButtonElement) => void;
-}
-
+/** Upgrades come up in the middle of a fight, so a click right then was meant for something else. */
+const PICK_GUARD_MS = 500;
 interface Playing {
   match: Match;
   cast: Cast;
@@ -76,16 +74,38 @@ interface Playing {
   endedAt: number;
 }
 
-async function start(): Promise<void> {
+/** What the page already has. */
+export interface Stage {
+  ui: Ui;
+  input: Input;
+  touch: TouchControls;
+  audio: Audio;
+  /** Back to the title screen. */
+  leave: () => void;
+}
+
+export interface Online {
+  /** From the title screen, or right from a friend's link. */
+  open(): void;
+  /** While it is open, once for every picture. dt: seconds since the last one. */
+  frame(now: number, dt: number): void;
+  /** The pause button. */
+  menu(): void;
+  /** The Escape key. */
+  escape(): void;
+}
+
+/** The room a friend's link leads to. */
+export const invitedTo = (): string | null => {
+  const code = new URLSearchParams(location.search).get('room')?.toUpperCase() ?? '';
+  return ROOM_CODE.test(code) ? code : null;
+};
+
+/** Playing with friends, on the same page and with the same controls as the rest of the game. */
+export async function createOnline({ ui, input, touch, audio, leave: backToTitle }: Stage): Promise<Online> {
   wakeServer();
-  const arena = el('arena');
   const view = new FightView();
-  await view.init(arena);
-  const touch = new TouchControls(() => openMenu());
-  touch.setLayout(loadLayout());
-  const input = new Input(arena, touch);
-  input.setFireKey(loadFireKey());
-  const audio = new Audio();
+  await view.init(el('arena'));
   const hud = new Hud();
 
   let link: Link | null = null;
@@ -93,9 +113,16 @@ async function start(): Promise<void> {
   let code = '';
   let here: readonly Player[] = [];
   const profiles = new Map<number, Profile>();
-  let setup: Setup = { mode: 'possession', boss: 0, right: [] };
+  const FIRST_SETUP: Setup = { mode: 'possession', boss: 0, right: [], bots: 0, arena: null };
+  let setup = FIRST_SETUP;
   /** How the last match went, for the top of the lobby. */
-  let last: { title: string; body: string } | null = null;
+  let last: Pick<Panel, 'title' | 'body' | 'tone'> | null = null;
+  /** You would like to go again. */
+  let again = false;
+  /** Faces in the lobby, by page, and until when. */
+  const faces = new Map<number, { face: string; until: number }>();
+  let emotedAt = -Infinity;
+  let pickFrom = 0;
   let connectingSince = 0;
   let owed = 0;
   let sentAt = 0;
@@ -103,23 +130,12 @@ async function start(): Promise<void> {
   let lastRoute: Route | null = null;
   /** Buttons on screen, pressed since the last tick. */
   let tapped = 0;
-  let screen: 'start' | 'lobby' | 'menu' | 'pick' | 'none' = 'start';
+  let screen: 'closed' | 'start' | 'lobby' | 'menu' | 'pick' | 'none' = 'closed';
 
   // Screens
 
-  const showPanel = (title: string, body: string, buttons: Button[], more: { content?: HTMLElement; note?: string } = {}) => {
-    setText('panel-title', title);
-    setText('panel-body', body);
-    setText('panel-note', more.note ?? '');
-    el('panel-content').replaceChildren(...(more.content ? [more.content] : []));
-    el('buttons').replaceChildren(...buttons.map(({ label, quiet, disabled, action }) => {
-      const b = make('button', quiet ? 'action quiet' : 'action', label) as HTMLButtonElement;
-      b.type = 'button';
-      b.disabled = !!disabled;
-      b.addEventListener('click', () => action(b));
-      return b;
-    }));
-    el('panel').hidden = false;
+  const showPanel = (title: string, body: string, buttons: Panel['buttons'], more: Partial<Panel> = {}) => {
+    ui.show({ title, body, buttons, ...more });
     setPlaying(false);
   };
   const setPlaying = (on: boolean) => {
@@ -130,7 +146,7 @@ async function start(): Promise<void> {
   };
   const hidePanel = () => {
     screen = 'none';
-    el('panel').hidden = true;
+    ui.hide();
     setPlaying(true);
   };
 
@@ -145,6 +161,7 @@ async function start(): Promise<void> {
   const isHost = () => !!link && here.length > 0 && here.every((p) => p.seat >= link!.seat!);
   const myProfile = (): Profile => ({
     page: link!.page, name: loadName() || 'Friend', version: ONLINE_VERSION, busy: !!playing, attacks: loadAttacks(),
+    ship: loadWallet().ship, again,
   });
   const tellMe = () => {
     if (!link) return;
@@ -165,37 +182,54 @@ async function start(): Promise<void> {
     if (!link || playing || link.state === 'full') return;
     screen = 'lobby';
     const url = `${location.origin}${location.pathname}?room=${code}`;
-    const all = people();
-    const alone = all.length < 2;
+    const friends = people();
+    const all = everyone(setup, friends);
+    const alone = friends.length < 2;
     const problem = problemWith(setup, all);
     const host = isHost();
-    const hostName = all[0]?.name ?? 'your friend';
+    const hostName = friends[0]?.name ?? 'your friend';
     const connecting = status();
-    const share: Button[] = [
+    const ready = friends.filter((p) => p.again).length;
+    const share: Panel['buttons'] = [
       ...('share' in navigator ? [{
-        label: 'Share link', quiet: !alone,
+        label: 'Share link', quiet: all.length > 1,
         action: () => void navigator.share({ title: 'Yesterme', text: 'Play Yesterme with me', url }).catch(() => {}),
       }] : []),
       {
-        label: 'Copy link', quiet: !alone || 'share' in navigator,
+        label: 'Copy link', quiet: all.length > 1 || 'share' in navigator,
         action: (b) => void copyText(url).then((ok) => (b.textContent = ok ? 'Copied! Now send it' : url)),
       },
     ];
     showPanel(
       last?.title ?? 'Play with friends', connecting || last?.body || (alone ? 'Send the link to up to three friends, then come back here.' : ''),
       [
-        ...(host && !alone ? [{ label: 'Start', disabled: !!problem || !!connecting, action: startMatch }] : []),
-        ...(all.length < 4 ? share : []),
+        ...(last ? [{
+          label: ready ? `Rematch: ${ready} of ${friends.length} ready` : 'Rematch', disabled: !!problem || !!connecting || again,
+          action: rematch,
+        }] : []),
+        // Without waiting for everybody, or for the first time.
+        ...(host && all.length > 1 && !(last && alone) ? [{ label: last ? 'Start now' : 'Start', quiet: !!last, disabled: !!problem || !!connecting, action: startMatch }] : []),
+        ...(friends.length < 4 ? share : []),
         { label: 'Leave', quiet: true, action: leave },
       ],
       {
-        content: connecting && !all.length ? make('div') : lobby({
-          setup, people: all, own: link.page, isHost: host,
+        ...(last?.tone && { tone: last.tone }),
+        content: connecting && !friends.length ? make('div') : lobby({
+          setup, people: all, own: link.page, isHost: host, faces: new Map([...faces].filter(([, f]) => f.until > performance.now()).map(([page, f]) => [page, f.face])),
           onMode: (mode) => changeSetup({ ...setup, mode }),
           onSides: () => changeSetup(nextSides(setup, people())),
           onAttacks: chooseAttacks,
+          onArena: (to) => changeSetup({ ...setup, arena: to }),
+          fewer: changeBots(setup, friends.length, false), more: changeBots(setup, friends.length, true), onBots: changeSetup,
+          onShip: (ship) => {
+            saveWallet(takeShip(loadWallet(), ship) ?? loadWallet());
+            audio.menu('pick');
+            tellMe();
+            showLobby();
+          },
+          onEmote: emote,
         }),
-        note: alone ? '' : problem ?? (host ? '' : `${hostName} chooses the mode and starts.`),
+        note: problem ?? (host ? '' : `${hostName} chooses the mode and starts.`),
       },
     );
   };
@@ -207,18 +241,57 @@ async function start(): Promise<void> {
     showLobby();
   };
 
+  const rematch = () => {
+    again = true;
+    audio.menu('pick');
+    tellMe();
+    showLobby();
+    startIfReady();
+  };
+  /** Once everybody wants to go again, nobody has to press Start. */
+  const startIfReady = () => {
+    if (last && isHost() && people().length === here.length && people().every((p) => p.again)) startMatch();
+  };
+
+  const emote = (which: number) => {
+    const now = performance.now();
+    if (!link || now - emotedAt < EMOTE_MS.apart) return;
+    emotedAt = now;
+    link.talk({ k: 'emote', page: link.page, which });
+    showEmote(link.page, which);
+  };
+  const showEmote = (page: number, which: number) => {
+    const face = EMOTES[which]?.face;
+    if (!face) return;
+    if (playing) view.emote(playing.pages.indexOf(page), face);
+    if (screen !== 'lobby') return;
+    faces.set(page, { face, until: performance.now() + EMOTE_MS.shown });
+    showLobby();
+    setTimeout(() => screen === 'lobby' && showLobby(), EMOTE_MS.shown + 50);
+  };
+  el('emote-row').replaceChildren(...emoteRow((which) => {
+    emote(which);
+    el('emote-row').hidden = true;
+  }));
+  el('emote-open').addEventListener('click', () => (el('emote-row').hidden = !el('emote-row').hidden));
+
   // The room
 
   const onTalk = (talk: Talk) => {
     if (talk?.k === 'me') {
       const p = readProfile(talk.me);
       if (p) profiles.set(p.page, p);
+    } else if (talk?.k === 'emote') {
+      showEmote(talk.page, talk.which);
+      return;
     } else if (talk?.k === 'setup') setup = readSetup(talk.setup) ?? setup;
     else if (talk?.k === 'start') {
       if (isOnlineMode(talk.plan?.mode) && talk.players.includes(link!.page)) begin(talk.id, talk.plan, talk.players);
       return;
     }
-    if (screen === 'lobby') showLobby();
+    if (screen !== 'lobby') return;
+    showLobby();
+    startIfReady();
   };
 
   const enter = (roomCode: string) => {
@@ -260,14 +333,27 @@ async function start(): Promise<void> {
 
   const leave = () => {
     link?.close();
+    link = null;
+    playing = null;
+    last = null;
+    again = false;
+    here = [];
+    setup = FIRST_SETUP;
+    profiles.clear();
+    faces.clear();
     saveRoom(null);
-    location.href = location.pathname;
+    hud.end();
+    history.replaceState(null, '', location.pathname);
+    screen = 'closed';
+    document.body.classList.remove('online');
+    setPlaying(false);
+    backToTitle();
   };
 
   // A match
 
   const startMatch = () => {
-    const all = people();
+    const all = everyone(setup, people());
     if (!isHost() || playing || problemWith(setup, all)) return;
     if (touch.active) void goFullscreen();
     const plan = planFor(setup, all, random());
@@ -280,23 +366,26 @@ async function start(): Promise<void> {
   const begin = (id: number, plan: Plan, pages: readonly number[]) => {
     const seat = pages.indexOf(link!.page);
     const match = new Match(id, seat, plan, performance.now());
-    const names = distinctNames(pages.map((page) => profiles.get(page) ?? { page, name: 'Friend', version: ONLINE_VERSION, busy: true, attacks: [] }));
+    const bots = everyone({ ...setup, mode: plan.mode, bots: plan.bots.filter(Boolean).length }, pages.flatMap((page) => profiles.get(page) ?? []));
+    const names = distinctNames(pages.map((page) => profiles.get(page) ?? bots.find((p) => p.page === page) ?? readProfile({ page })!));
     const cast: Cast = { seat, names, colors: colorsFor(plan.sides, seat, plan.mode === 'boss') };
     playing = { match, cast, pages, endedAt: 0 };
     last = null;
+    again = false;
+    faces.clear();
     owed = 0;
     tapped = 0;
     lastRoute = null;
-    view.reset(names, cast.colors);
+    view.reset(names, cast.colors, plan.ships);
     hud.begin(match.now, cast, useAttack);
     tellMe();
     audio.startRound(4, plan.mode === 'boss');
     hidePanel();
   };
 
-  const endMatch = (title: string, body: string) => {
+  const endMatch = (title: string, body: string, won: boolean | null = null) => {
     playing = null;
-    last = { title, body };
+    last = { title, body, ...(won !== null && { tone: won ? 'good' : 'bad' }) };
     hud.end();
     tellMe();
     showLobby();
@@ -323,16 +412,20 @@ async function start(): Promise<void> {
         },
       },
       { label: 'Leave', quiet: true, action: leave },
-    ], { note: 'If a friend’s ship jumps around, try going through the server. The top left corner shows which way is in use.' });
+    ], { showSettings: true, note: 'If a friend’s ship jumps around, try going through the server. The top left corner shows which way is in use.' });
   };
   el('menu-open').addEventListener('click', openMenu);
   addEventListener('keydown', (e) => {
-    if (e.repeat || !playing) return;
-    if (e.code === 'Escape') {
-      if (screen === 'none') openMenu();
-      else if (screen === 'menu') hidePanel();
-    } else if (/^(Digit|Numpad)[123]$/.test(e.code)) tapped |= withSlot(0, Number(e.code.at(-1)));
+    if (e.repeat || e.ctrlKey || e.metaKey || !link || el('panel').inert) return;
+    const which = EMOTES.findIndex((m) => m.code === e.code);
+    if (which >= 0 && e.code !== loadFireKey()?.code) emote(which);
+    else if (playing && /^(Digit|Numpad)[123]$/.test(e.code)) tap(Number(e.code.at(-1)));
   });
+  /** One of the boss's attacks, or an upgrade. */
+  const tap = (slot: number) => {
+    if (screen === 'pick' && performance.now() < pickFrom) return;
+    tapped |= withSlot(0, slot);
+  };
 
   const nearestAim = (f: Fight, seat: number): number | null => {
     const you = f.ships[seat]!;
@@ -364,7 +457,7 @@ async function start(): Promise<void> {
     return (cmd & ~(1023 << 6)) | ((aim() ?? commandAim(cmd)) << 6);
   };
 
-  const hear = (events: readonly FightEvent[], seat: number) => {
+  const hear = (f: Fight, events: readonly FightEvent[], seat: number) => {
     const sounds = events.flatMap((e): GameEvent[] => {
       const own = e.seat === seat;
       const { x, y } = e;
@@ -379,6 +472,9 @@ async function start(): Promise<void> {
         case 'blast': return [{ type: 'explosion', x, y, radius: e.size, hostile: !own }];
         case 'blocked': return [{ type: 'shieldBroken', x, y, round: 0 }];
         case 'shield': return own ? [{ type: 'shieldBack', x, y, round: 0 }] : [];
+        case 'ult': return [{ type: 'ultimate', kind: ultimateOf(f, e.seat), x, y }];
+        case 'bounce': return [{ type: 'bounce', x, y }];
+        case 'gold': return [{ type: 'quotaMet' }];
         case 'core': return own ? [{ type: 'grabbed', x, y }] : [];
         case 'bank': return [{ type: 'coreSmashed', x, y }];
         case 'steal': return [{ type: 'stolen', x, y }];
@@ -401,11 +497,13 @@ async function start(): Promise<void> {
     const ship = f.ships[seat]!;
     if (ship.offers.length && screen === 'none') {
       screen = 'pick';
+      pickFrom = performance.now() + PICK_GUARD_MS;
       showPanel('Choose an upgrade', '', [], {
         content: offerCards(ship, (slot) => {
-          tapped |= withSlot(0, slot);
+          tap(slot);
           audio.menu('pick');
         }),
+        afterPlay: true,
       });
     } else if (!ship.offers.length && screen === 'pick') hidePanel();
     if (screen === 'pick') setText('panel-title', `Choose an upgrade: ${Math.max(0, Math.ceil(f.left / TICK_RATE))}`);
@@ -433,7 +531,7 @@ async function start(): Promise<void> {
     // Your own shots and dashes were shown the moment you made them.
     const later = events.filter((e) => e.seat !== cast.seat || (e.type !== 'shot' && e.type !== 'dash'));
     view.show(later);
-    hear(later, cast.seat);
+    hear(m.now, later, cast.seat);
 
     owed = Math.min(owed + dt * m.pace, 0.1);
     let latest = sentInput;
@@ -442,7 +540,7 @@ async function start(): Promise<void> {
       latest = command(m.now, cast.seat);
       const own = m.advance(latest);
       view.show(own);
-      hear(own, cast.seat);
+      hear(m.now, own, cast.seat);
     }
     if (m.waiting) owed = Math.min(owed, TICK);
 
@@ -458,13 +556,8 @@ async function start(): Promise<void> {
     }
   };
 
-  let lastFrame = performance.now();
   let pingShownAt = 0;
-  const frame = () => {
-    requestAnimationFrame(frame);
-    const now = performance.now();
-    const dt = Math.min((now - lastFrame) / 1000, 0.1);
-    lastFrame = now;
+  const frame = (now: number, dt: number) => {
     if (screen === 'lobby' && link?.state === 'offline') setText('panel-body', status());
     const p = playing;
     if (!p) return;
@@ -476,7 +569,7 @@ async function start(): Promise<void> {
     followPhase(f, cast.seat);
     const you = f.ships[cast.seat]!;
     if (f instanceof Boss && f.boss === cast.seat) touch.show(f.past === 'ready' ? 1 : 0, f.canStart('charge'));
-    else touch.show(0, you.dashCooldown === 0);
+    else touch.show(you.charge / ULTS.charge, you.dashCooldown === 0 && !you.gold);
     if (now - pingShownAt > 500) {
       pingShownAt = now;
       const { ping } = match;
@@ -487,45 +580,48 @@ async function start(): Promise<void> {
     else if (match.over) {
       p.endedAt ||= now;
       if (now - p.endedAt < ENDING_MS) return;
-      const { title, body } = verdict(f, cast);
-      endMatch(title, body);
+      const { title, body, won } = verdict(f, cast);
+      endMatch(title, body, won);
     }
   };
-  requestAnimationFrame(frame);
 
   // The first screen
 
-  const invited = new URLSearchParams(location.search).get('room')?.toUpperCase() ?? '';
-  const isInvited = ROOM_CODE.test(invited);
-  const field = make('input', 'name-field') as HTMLInputElement;
-  field.id = 'name';
-  field.maxLength = MOST_NAME;
-  field.value = loadName();
-  field.autocomplete = 'off';
-  field.enterKeyHint = 'go';
-  const label = make('label', '', 'Your name ') as HTMLLabelElement;
-  label.htmlFor = 'name';
-  const go = () => {
-    saveName(tidyName(field.value));
-    field.blur();
-    enter(isInvited ? invited : newCode());
+  const open = () => {
+    const invited = invitedTo();
+    screen = 'start';
+    document.body.classList.add('online');
+    const field = make('input', 'name-field') as HTMLInputElement;
+    field.id = 'name';
+    field.maxLength = MOST_NAME;
+    field.value = loadName();
+    field.autocomplete = 'off';
+    field.enterKeyHint = 'go';
+    const label = make('label', '', 'Your name ') as HTMLLabelElement;
+    label.htmlFor = 'name';
+    const go = () => {
+      saveName(tidyName(field.value));
+      field.blur();
+      enter(invited ?? newCode());
+    };
+    field.addEventListener('keydown', (e) => e.key === 'Enter' && go());
+    showPanel(
+      invited ? 'Your friend is waiting' : 'Play with friends',
+      invited ? 'Up to four players in one arena, each on their own phone or computer.'
+        : 'Up to four players in one arena, each on their own phone or computer. Make a room and send the link. The computer can fill empty places.',
+      [
+        { label: invited ? 'Join' : 'Make a room', action: go },
+        { label: 'Back', quiet: true, action: leave },
+      ],
+      { content: make('div', 'name-row', label, field), note: 'Your friends see this name above your ship.' },
+    );
   };
-  field.addEventListener('keydown', (e) => e.key === 'Enter' && go());
-  showPanel(
-    isInvited ? 'Your friend is waiting' : 'Play with friends',
-    isInvited ? 'Two to four players in one arena, each on their own phone or computer.'
-      : 'Two to four players in one arena, each on their own phone or computer. Make a room and send the link.',
-    [
-      { label: isInvited ? 'Join' : 'Make a room', action: go },
-      { label: 'Back to the game', quiet: true, action: () => (location.href = './') },
-    ],
-    { content: make('div', 'name-row', label, field), note: 'Your friends see this name above your ship.' },
-  );
   if (import.meta.env.DEV) Object.assign(window, { debugMatch: () => playing?.match });
+  return {
+    open, frame, menu: openMenu,
+    escape: () => {
+      if (screen === 'none') openMenu();
+      else if (screen === 'menu') hidePanel();
+    },
+  };
 }
-
-start().catch((err: unknown) => {
-  console.error(err);
-  el('panel-title').textContent = 'The game could not start';
-  el('panel-body').textContent = 'It needs WebGL. Try updating your browser or turning on hardware acceleration.';
-});

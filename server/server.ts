@@ -9,7 +9,7 @@ const MOST_PER_SECOND = 300;
 const PING_MS = 20_000;
 
 /**
- * Hands out the online page and connects the players in a room. Plain Node.js with nothing
+ * Hands out the game and connects the players in a room. Plain Node.js with nothing
  * about any one host in it, so it can move.
  */
 export function createGameServer(files: ReadonlyMap<string, Page>, rooms = new Rooms()): Server {

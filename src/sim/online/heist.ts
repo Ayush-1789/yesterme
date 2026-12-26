@@ -3,6 +3,7 @@ import { FIGHTER, HEIST as RULES, PAST, PHASES } from '../../config/online';
 import { BTN, commandAim } from '../command';
 import { AIM_STEPS, aimAlong, clamp, cosAim, dist2, sinAim, touching } from '../math';
 import { Fight, type Body, type Plan, type Ship } from './fight';
+import { createPlace } from './places';
 import { Past } from './plain';
 
 export interface Core {
@@ -31,6 +32,8 @@ export class Heist extends Fight {
   /** Ticks until each place has a core again. */
   nodes: number[] = RULES.nodes.map(() => 0);
   overtime = false;
+  /** wait: ticks until it is there. seat: who carries it, or -1. */
+  gold = { x: 0, y: 0, wait: 0, seat: -1, banked: false };
   /** Every finished round of every player. */
   private pasts: { seat: number; past: Past }[] = [];
   /** This round so far, for each player. */
@@ -50,6 +53,8 @@ export class Heist extends Fight {
     this.clear();
     this.clock = 0;
     this.cores = [];
+    this.scene = createPlace(this.plan.arena);
+    this.gold = { x: RULES.gold.x, y: RULES.gold.y, wait: RULES.gold.from, seat: -1, banked: false };
     this.nodes = RULES.nodes.map(() => 0);
     for (const s of this.ships) this.goHome(s);
     this.diary = this.ships.map(() => []);
@@ -87,6 +92,7 @@ export class Heist extends Fight {
   protected play(commands: readonly number[]): void {
     this.clock++;
     this.grow();
+    if (this.gold.wait > 0 && --this.gold.wait === RULES.gold.warn) this.say('warn', -1, this.gold.x, this.gold.y);
     for (const s of this.ships) {
       if (s.gone) continue;
       const cmd = commands[s.seat]!;
@@ -97,13 +103,14 @@ export class Heist extends Fight {
           this.say('back', s.seat, s.x, s.y);
         }
       } else {
-        this.steer(s, cmd, 1 - s.load * RULES.weight);
+        this.steer(s, s.gold ? cmd & ~BTN.dash : cmd, 1 - s.load * RULES.weight - (s.gold ? RULES.gold.weight : 0));
         this.haul(s, RULES.carry);
+        this.lift(s);
       }
       const marks = (cmd & BTN.fire ? Past.FIRE : 0) | (s.in ? 0 : Past.AWAY);
       if (!this.overtime) this.diary[s.seat]!.push(s.x, s.y, s.aim, marks);
     }
-    for (const b of this.bodies) this.repeat(b);
+    for (const b of this.bodies) if (b.kind === 'crew') this.repeat(b);
     this.fly();
     this.tickMines();
     this.cores = this.cores.filter((c) => c.node >= 0 || --c.left > 0);
@@ -156,7 +163,7 @@ export class Heist extends Fight {
   private nearestRival(b: Body): { x: number; y: number } | null {
     let nearest = RULES.crewSight * RULES.crewSight;
     let found: { x: number; y: number } | null = null;
-    for (const o of [...this.ships.filter((s) => s.in), ...this.bodies.filter((c) => c.solid)]) {
+    for (const o of [...this.ships.filter((s) => s.in && !s.cloak), ...this.bodies.filter((c) => c.solid)]) {
       const d = o.side === b.side ? Infinity : dist2(b.x, b.y, o.x, o.y);
       if (d < nearest) [found, nearest] = [o, d];
     }
@@ -201,6 +208,33 @@ export class Heist extends Fight {
     }
   }
 
+  /** Takes the golden core, or brings it home. */
+  private lift(s: Ship): void {
+    const { gold } = this;
+    if (gold.seat === s.seat) {
+      gold.x = s.x;
+      gold.y = s.y;
+      const { x, y } = Heist.vault(s.side);
+      if (!touching(s.x, s.y, 0, x, y, RULES.vault.radius)) return;
+      Object.assign(gold, { seat: -1, banked: true });
+      s.gold = false;
+      this.vaults[s.side]! += RULES.gold.worth;
+      this.say('bank', s.seat, s.x, s.y);
+    } else if (gold.seat < 0 && gold.wait === 0 && !gold.banked && touching(s.x, s.y, 0, gold.x, gold.y, RULES.gold.grab)) {
+      gold.seat = s.seat;
+      s.gold = true;
+      this.say('gold', s.seat, s.x, s.y);
+    }
+  }
+
+  /** The golden one stays where it falls. */
+  private letGo(s: Ship): void {
+    this.drop(s);
+    if (!s.gold) return;
+    s.gold = false;
+    this.gold.seat = -1;
+  }
+
   private drop(c: Carrier): void {
     for (let i = 0; i < c.load; i++) {
       const aim = Math.floor(this.random() * AIM_STEPS);
@@ -212,7 +246,7 @@ export class Heist extends Fight {
   }
 
   protected fell(s: Ship): void {
-    this.drop(s);
+    this.letGo(s);
     s.work = RULES.down;
   }
 
@@ -222,7 +256,7 @@ export class Heist extends Fight {
   }
 
   protected leaves(s: Ship): void {
-    if (s.in) this.drop(s);
+    if (s.in) this.letGo(s);
     s.in = false;
     const here = new Set(this.ships.filter((o) => !o.gone).map((o) => o.side));
     if (here.size < 2) this.finish([...here]);

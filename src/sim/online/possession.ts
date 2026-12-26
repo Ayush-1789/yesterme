@@ -2,6 +2,7 @@ import { ARENA, PLAYER } from '../../config/balance';
 import { FIGHTER, PHASES, POSSESSION as RULES } from '../../config/online';
 import { BTN, commandAim } from '../command';
 import { AIM_STEPS, aimAlong, clamp, cosAim, dist2, sinAim, touching, turnAim } from '../math';
+import { createPlace } from './places';
 import { Fight, direction, towards, type Beam, type Body, type Plan, type Ship } from './fight';
 
 export interface Soul {
@@ -45,6 +46,7 @@ export class Possession extends Fight {
     this.clear();
     this.clock = 0;
     this.bodies = [];
+    this.scene = createPlace(this.plan.arena);
     const turn = (this.round - 1) % STARTS.length;
     for (const s of this.ships) {
       const [x, y] = STARTS[(s.seat + turn) % STARTS.length]!;
@@ -184,7 +186,7 @@ export class Possession extends Fight {
     }
     b.health = b.most = RULES[b.kind as 'chaser' | 'sniper'].health;
     b.solid = true;
-    b.act = 0;
+    b.act = b.still = 0;
     // Time for the others to see it wake up.
     b.cooldown = RULES.sniper.warn;
     soul.left = RULES.hold;
@@ -212,6 +214,10 @@ export class Possession extends Fight {
   }
 
   private drive(b: Body, cmd: number): void {
+    if (b.still > 0) {
+      b.still--;
+      return;
+    }
     const [mx, my] = direction(cmd);
     if (b.cooldown > 0) b.cooldown--;
     if (b.kind === 'chaser') {

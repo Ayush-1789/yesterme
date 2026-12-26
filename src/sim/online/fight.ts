@@ -1,9 +1,13 @@
 import { ARENA, BULLET, PLAYER } from '../../config/balance';
-import { FIGHTER, GEAR, GEARS, PHASES, type ExtraAttackId, type OnlineModeId } from '../../config/online';
+import { FIGHTER, GEAR, GEARS, PHASES, ULTS, type ExtraAttackId, type OnlineArenaId, type OnlineModeId } from '../../config/online';
+import type { ShipId } from '../../config/ships';
 import type { UpgradeId } from '../../config/upgrades';
 import { BTN, GONE, commandAim, slotOf } from '../command';
 import { AIM_STEPS, Rng, aimAlong, clamp, cosAim, dist2, root, sinAim, touching, turnAim } from '../math';
+import { createMind, type Mind } from './mind';
+import { bend, carry, createPlace, turnPlace, type Place } from './places';
 import { Past, copyPlain, hashPlain } from './plain';
+import { fallen, isHelper, stepHelper, unleash } from './ultimates';
 
 /** What a match is about. Everybody starts from the same one. */
 export interface Plan {
@@ -12,6 +16,12 @@ export interface Plan {
   /** One for each player: whose side they are on. In Be the boss, the boss is side 0. */
   sides: readonly number[];
   attacks: readonly ExtraAttackId[];
+  /** What each player flies. Only the ultimate and the looks differ online. */
+  ships: readonly ShipId[];
+  /** Null: the plain arena. */
+  arena: OnlineArenaId | null;
+  /** Which players are played by the computer: every phone works out the same moves for them. */
+  bots: readonly boolean[];
 }
 
 /**
@@ -62,9 +72,18 @@ export interface Ship {
   load: number;
   /** Ticks spent on something slow: raiding, or being revived. */
   work: number;
+  /** Carries the golden core. */
+  gold: boolean;
+  /** Towards its ultimate, in ticks. */
+  charge: number;
+  /** Ticks it cannot move, and ticks its rivals cannot see it. */
+  still: number;
+  cloak: number;
+  /** Has just come out of a wormhole. */
+  through: boolean;
 }
 
-export type BodyKind = 'chaser' | 'sniper' | 'mine' | 'laser' | 'crew' | 'minion' | 'guard' | 'cage' | 'past';
+export type BodyKind = 'chaser' | 'sniper' | 'mine' | 'laser' | 'crew' | 'minion' | 'guard' | 'cage' | 'past' | 'decoy' | 'double';
 
 /** Everything else that moves or can be shot. */
 export interface Body {
@@ -94,6 +113,7 @@ export interface Body {
   work: number;
   past: Past | null;
   shield: number;
+  still: number;
 }
 
 export interface Shot {
@@ -116,6 +136,10 @@ export interface Shot {
   ball: boolean;
   /** What a piercing bullet has been through: seats, and bodies as -1 - id. */
   hit: number[];
+  /** Ticks it hangs in the air. */
+  still: number;
+  /** How often the arena has sent it another way. */
+  bent: number;
 }
 
 /** Goes off once somebody is near, or after its fuse. */
@@ -150,12 +174,13 @@ export interface Beam {
 
 export interface FightEvent {
   type: 'shot' | 'dash' | 'hit' | 'down' | 'back' | 'bodyHit' | 'bodyDown' | 'blast' | 'blocked' | 'shield' | 'core' | 'bank'
-    | 'steal' | 'warn' | 'ring' | 'stun' | 'enter' | 'weak' | 'dark' | 'pick' | 'count' | 'go' | 'half' | 'won' | 'lost';
+    | 'steal' | 'warn' | 'ring' | 'stun' | 'enter' | 'weak' | 'dark' | 'pick' | 'count' | 'go' | 'half' | 'won' | 'lost'
+    | 'ult' | 'bounce' | 'gold';
   /** Whose it is, or -1. */
   seat: number;
   x: number;
   y: number;
-  /** How big an explosion is. */
+  /** How big an explosion or an ultimate is. */
   size: number;
 }
 
@@ -198,15 +223,22 @@ export abstract class Fight {
   winners: number[] = [];
   /** What happened in the last step. */
   events: FightEvent[] = [];
+  /** Where it is played, if not in the plain arena. */
+  scene: Place | null = null;
+  /** What the computer players have in mind. */
+  minds: (Mind | null)[];
   protected dice: number;
   protected nextId = 1;
 
   constructor(readonly plan: Plan) {
     this.dice = plan.seed >>> 0;
+    this.minds = plan.sides.map((_, seat) => (plan.bots[seat] ? createMind(plan.seed + seat * 7919) : null));
+    this.scene = createPlace(plan.arena);
     this.ships = plan.sides.map((side, seat) => ({
       seat, side, x: 0, y: 0, fromX: 0, fromY: 0, aim: 0, radius: PLAYER.radius, health: FIGHTER.health, most: FIGHTER.health,
       unhurt: 0, cooldown: 0, dashTicks: 0, dashCooldown: 0, dashX: 0, dashY: 0, pushX: 0, pushY: 0, safe: 0, in: true,
       gone: false, sore: 0, hurtBy: -1, hurtAgo: 0, picks: [], offers: [], shield: 0, blades: 0, load: 0, work: 0,
+      gold: false, charge: 0, still: 0, cloak: 0, through: false,
     }));
   }
 
@@ -273,16 +305,21 @@ export abstract class Fight {
   targets(seat: number): { x: number; y: number; vx: number; vy: number }[] {
     const own = this.ships[seat]!;
     return [
-      ...this.ships.filter((s) => s.in && s.side !== own.side),
+      ...this.ships.filter((s) => s.in && !s.cloak && s.side !== own.side),
       ...this.bodies.filter((b) => b.solid && b.side !== own.side && b.kind !== 'cage'),
     ].map((t) => ({ x: t.x, y: t.y, vx: t.x - t.fromX, vy: t.y - t.fromY }));
   }
 
-  protected say(type: FightEvent['type'], seat: number, x: number, y: number, size = 0): void {
+  /** Too big for bumpers, belts and wormholes, and only slowed down where others stop. */
+  isHuge(_ship: Ship): boolean {
+    return false;
+  }
+
+  say(type: FightEvent['type'], seat: number, x: number, y: number, size = 0): void {
     this.events.push({ type, seat, x, y, size });
   }
 
-  protected random(): number {
+  random(): number {
     const rng = new Rng(this.dice);
     const n = rng.next();
     this.dice = rng.state;
@@ -347,17 +384,24 @@ export abstract class Fight {
     Object.assign(ship, {
       x, y, fromX: x, fromY: y, health, in: !ship.gone, safe: FIGHTER.safe, cooldown: 0, dashCooldown: 0, dashTicks: 0,
       pushX: 0, pushY: 0, unhurt: 0, sore: 0, hurtBy: -1, hurtAgo: 0, load: 0, work: 0,
+      gold: false, still: 0, cloak: 0, through: false,
     });
   }
 
   /** Flies and shoots like a ship in the rest of the game. */
   protected steer(s: Ship, cmd: number, speed = 1): void {
+    if (s.still > 0) {
+      s.still--;
+      return;
+    }
     s.aim = commandAim(cmd);
     if (s.safe > 0) s.safe--;
     if (s.cooldown > 0) s.cooldown--;
     if (s.dashCooldown > 0) s.dashCooldown--;
     if (s.sore > 0) s.sore--;
     if (s.shield > 0 && --s.shield === 0) this.say('shield', s.seat, s.x, s.y);
+    if (s.cloak > 0) s.cloak--;
+    s.charge = Math.min(ULTS.charge, s.charge + 1);
     s.hurtAgo++;
     if (++s.unhurt > HEALS_FROM) s.health = Math.min(s.most, s.health + FIGHTER.heal);
     const [mx, my] = direction(cmd);
@@ -381,7 +425,9 @@ export abstract class Fight {
       s.y += my * PLAYER.speed * speed;
     }
     this.drift(s);
+    if (this.scene) carry(this, this.scene, s);
     this.cut(s);
+    if (cmd & BTN.ultimate && s.charge >= ULTS.charge) unleash(this, s);
     if (cmd & BTN.fire && s.cooldown === 0) this.shoot(s);
   }
 
@@ -406,7 +452,7 @@ export abstract class Fight {
   }
 
   /** One pull of the trigger, with everything the upgrades add. */
-  protected fire(from: Gun, speed: number, ball: boolean): void {
+  fire(from: Gun, speed: number, ball: boolean): void {
     const level = (id: UpgradeId) => gearLevel(from.picks, id);
     const [heavy, split, long, bounce, pierce, seek, tail] = [
       level('heavy'), level('split'), level('longshot'), level('ricochet'), level('piercer'), level('seeker'), level('tail'),
@@ -429,10 +475,10 @@ export abstract class Fight {
     if (tail > 1) for (const side of [-1, 1]) shot(from.aim + (side * AIM_STEPS) / 4, GEAR.tail.damage);
   }
 
-  protected launch(shot: Omit<Shot, 'id' | 'vx' | 'vy' | 'hit' | 'bounces' | 'turn' | 'pierces'> & Partial<Shot>): void {
+  launch(shot: Omit<Shot, 'id' | 'vx' | 'vy' | 'hit' | 'bounces' | 'turn' | 'pierces' | 'still' | 'bent'> & Partial<Shot>): void {
     const aim = Math.round(shot.aim) & (AIM_STEPS - 1);
     this.shots.push({
-      bounces: 0, turn: 0, pierces: false, ...shot,
+      bounces: 0, turn: 0, pierces: false, still: 0, bent: 0, ...shot,
       id: this.nextId++, aim, vx: cosAim(aim) * shot.speed, vy: sinAim(aim) * shot.speed, hit: [],
     });
   }
@@ -474,7 +520,7 @@ export abstract class Fight {
   }
 
   /** Whether it did anything. by: whose doing, or -1 for the arena. */
-  protected hurt(s: Ship, damage: number, by: number, x = s.x, y = s.y): boolean {
+  hurt(s: Ship, damage: number, by: number, x = s.x, y = s.y): boolean {
     if (!s.in || s.safe > 0 || this.phase !== 'play') return false;
     const shield = gearLevel(s.picks, 'shield');
     if (shield && s.shield === 0) {
@@ -482,9 +528,10 @@ export abstract class Fight {
       this.say('blocked', s.seat, x, y);
       return true;
     }
-    s.health -= damage;
+    s.health -= s.still > 0 && !this.isHuge(s) ? damage * ULTS.stop.share : damage;
     s.unhurt = 0;
     if (by >= 0) {
+      this.credit(by, damage * (this.isHuge(s) ? ULTS.boss : 1));
       s.hurtBy = by;
       s.hurtAgo = 0;
     }
@@ -498,12 +545,18 @@ export abstract class Fight {
     return true;
   }
 
+  /** Hitting something charges your ultimate. */
+  private credit(seat: number, damage: number): void {
+    const s = this.ships[seat]!;
+    s.charge = Math.min(ULTS.charge, s.charge + Math.round((ULTS.hit * damage) / FIGHTER.bullet));
+  }
+
   // Everything else
 
-  protected body(kind: BodyKind, more: Partial<Body> & { x: number; y: number }): Body {
+  body(kind: BodyKind, more: Partial<Body> & { x: number; y: number }): Body {
     const b: Body = {
       id: this.nextId++, kind, side: -1, seat: -1, fromX: more.x, fromY: more.y, aim: 0, radius: 14, health: 1, most: more.health ?? 1,
-      solid: true, wait: 0, act: 0, cooldown: 0, sore: 0, load: 0, work: 0, past: null, shield: 0, ...more,
+      solid: true, wait: 0, act: 0, cooldown: 0, sore: 0, load: 0, work: 0, past: null, shield: 0, still: 0, ...more,
     };
     this.bodies.push(b);
     return b;
@@ -516,8 +569,11 @@ export abstract class Fight {
       return;
     }
     b.health -= damage;
+    if (by >= 0) this.credit(by, damage * ULTS.body);
     this.say(b.health > 0 ? 'bodyHit' : 'bodyDown', b.seat, b.x, b.y);
-    if (b.health <= 0) this.broke(b, by);
+    if (b.health > 0) return;
+    if (isHelper(b)) fallen(this, b);
+    else this.broke(b, by);
   }
 
   /** A body is out of health. Usually it is simply gone. */
@@ -525,10 +581,11 @@ export abstract class Fight {
     this.bodies = this.bodies.filter((o) => o !== b);
   }
 
-  protected explode(x: number, y: number, radius: number, damage: number, side: number, seat: number): void {
+  /** huge: what it does to a boss. */
+  explode(x: number, y: number, radius: number, damage: number, side: number, seat: number, huge = damage): void {
     this.say('blast', seat, x, y, radius);
     for (const s of this.ships) if (s.side !== side && touching(x, y, radius, s.x, s.y, s.radius)
-      && this.hurt(s, damage, seat)) s.safe = Math.max(s.safe, FIGHTER.shaken);
+      && this.hurt(s, this.isHuge(s) ? huge : damage, seat)) s.safe = Math.max(s.safe, FIGHTER.shaken);
     for (const b of [...this.bodies]) {
       if (b.solid && b.side !== side && touching(x, y, radius, b.x, b.y, b.radius)) this.hurtBody(b, damage, seat);
     }
@@ -545,11 +602,23 @@ export abstract class Fight {
   }
 
   protected fly(): void {
-    for (const b of this.bodies) if (b.sore > 0) b.sore--;
-    this.shots = this.shots.filter((s) => this.move(s));
+    if (this.scene) turnPlace(this, this.scene);
+    for (const b of [...this.bodies]) {
+      if (b.sore > 0) b.sore--;
+      if (isHelper(b)) stepHelper(this, b);
+    }
+    const { shots } = this;
+    this.shots = [];
+    // Wormholes add new ones on the way.
+    const left = shots.filter((s) => this.move(s));
+    this.shots.unshift(...left);
   }
 
   private move(s: Shot): boolean {
+    if (s.still > 0) {
+      s.still--;
+      return true;
+    }
     if (s.turn) this.seek(s);
     s.x += s.vx;
     s.y += s.vy;
@@ -564,6 +633,7 @@ export abstract class Fight {
       s.y = clamp(s.y, 0, ARENA.h);
       s.aim = aimAlong(s.vx, s.vy);
     }
+    if (this.scene) bend(this, this.scene, s);
     for (const b of this.bodies) {
       if (!b.solid || b.side === s.side || s.hit.includes(-1 - b.id) || this.ignores(s, b)) continue;
       if (!touching(s.x, s.y, s.radius, b.x, b.y, b.radius)) continue;
@@ -589,7 +659,7 @@ export abstract class Fight {
       nearest = d;
       to = aimAlong(x - s.x, y - s.y);
     };
-    for (const o of this.ships) if (o.in && o.side !== s.side && !s.hit.includes(o.seat)) consider(o.x, o.y);
+    for (const o of this.ships) if (o.in && !o.cloak && o.side !== s.side && !s.hit.includes(o.seat)) consider(o.x, o.y);
     for (const b of this.bodies) if (b.solid && b.side !== s.side && b.kind !== 'cage' && !s.hit.includes(-1 - b.id)) consider(b.x, b.y);
     if (to === null) return;
     s.aim = turnAim(s.aim, to, s.turn);
@@ -619,6 +689,7 @@ export abstract class Fight {
   /** aimFor: turns a beam before it burns whoever is in it. */
   protected tickBeams(aimFor: (beam: Beam) => void): void {
     this.beams = this.beams.filter((b) => {
+      if (this.ships[b.seat]!.still > 0) return true;
       aimFor(b);
       if (b.warn > 0) {
         if (--b.warn === 0) this.say('stun', b.seat, b.x, b.y);
