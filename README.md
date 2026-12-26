@@ -22,6 +22,8 @@ finish you off.
   teleports you to where it was. Beat that one and you have won.
 - **Choose a difficulty.** Easy, Medium or Hard: how fast ghost bullets fly, how big the quotas
   are, how long you get for a boss, and how much you score.
+- **Go wild.** Now and then a power drop lands in the most dangerous spot. Fetch it and you are a giant, have a
+  flamethrower or fly at triple speed, for 8 seconds.
 - **Dodge closely.** Every three near misses in a row add 10% to all points, up to double. Losing a heart resets it.
 - **Earn credits.** The points you keep buy ships, looks and small boosts in the shop.
 - **Challenge a friend.** The link on the end screen gives them the same mode, difficulty and ship, the same cores
@@ -31,7 +33,7 @@ finish you off.
 - **Settle scores.** The ghost that has ended the most of your runs becomes your rival, and is marked in the arena.
 - **Show it off.** The end screen turns your run into a picture: your score, how it ended and every path you flew.
 
-## Four modes
+## Five modes
 
 | | Who you fight | How it ends |
 |---|---|---|
@@ -39,6 +41,7 @@ finish you off.
 | **Twist** | A new rule every round, and computer-controlled enemies. Your own ghosts are back in rounds 3, 6 and 9, and one of five special bosses waits in round 10 | Beat the round 10 boss |
 | **Obsession** | One of the 17 twists, picked by you, for the whole run | Beat the round 10 boss |
 | **Endless** | Enemies that keep getting tougher, and a boss after every four upgrades: a special one, then one made of you | When you die or bank |
+| **Boss Rush** | All five special bosses back to back, with an upgrade after each | Beat all five, as fast as you can |
 
 ## Five arenas
 
@@ -62,7 +65,7 @@ after every boss, and Obsession in rounds 4 and 7.
 - **The Warden** hides behind a shield with a single gap.
 
 The first time you meet an enemy in a mode, a box shows what it does. You keep a best score for each
-mode and difficulty, in Obsession for each twist and in Classic for each arena. The daily challenge is always Classic.
+mode and difficulty, in Boss Rush your fastest time, in Obsession for each twist and in Classic for each arena. The daily challenge is always Classic.
 
 In **Twist** you choose one of two rules before each round, and the harder one pays more. In
 rounds 5 and 10 you get two at once. There are 17, and none comes back in the same run:
@@ -78,14 +81,14 @@ Each enemy has its own shape and colour, and its bullets match:
 
 | Enemy | Looks like | What it does |
 |---|---|---|
-| Chaser | Red arrowhead | Runs straight at you |
-| Sniper | Purple diamond with a crosshair | Aims from far away, then fires one fast shot |
-| Splitter | Green double circle | Breaks into two small Chasers |
-| Thief | Orange hook | Steals cores. Kill it to get them back |
-| Shielder | Blue hexagon with a bright shield | Blocks shots from the front |
-| Lurker | Black with white eyes | Hides, then lunges when you get near |
+| Chaser | Red shark jaws | Runs straight at you |
+| Sniper | Purple figure in a crosshair | Aims from far away, then fires one fast shot |
+| Splitter | Green slime | Breaks into two small Chasers |
+| Thief | Orange bandit in a hat | Steals cores. Kill it to get them back |
+| Shielder | Blue helmet behind a bright shield | Blocks shots from the front, until its shield has cracked and broken |
+| Lurker | Black spider with white eyes | Hides, then lunges when you get near |
 | Mine | Blinking spiked ball | Explodes when you get near |
-| Hunter | White skull | Can't be killed. A mine stuns it |
+| Hunter | White reaper | Can't be killed. A mine stuns it |
 
 ## Ships and the shop
 
@@ -110,7 +113,8 @@ you a code that brings everything back or moves it to another device.
 - **Android and Chrome or Edge on a computer:** choose Install under **Screen**, on the title screen.
 - **iPhone and iPad:** in Safari, tap Share, then Add to Home Screen.
 
-It then opens full screen and works without a connection.
+It then opens full screen and works without a connection. In a phone's browser the game offers to go full screen
+when you open it.
 
 ## Controls
 
@@ -140,6 +144,11 @@ npm run build    # type-check and build into dist/
 npm run deploy   # test, build and publish to GitHub Pages
 ```
 
+## Credits
+
+The icons come from [game-icons.net](https://game-icons.net) under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+[CREDITS.md](CREDITS.md) names the artist of each one.
+
 ## How it works
 
 Written in TypeScript with [PixiJS](https://pixijs.com) for drawing and Vite for building.
@@ -152,7 +161,7 @@ can therefore be stored as a seed and a list of inputs, and replayed exactly.
 
 | Folder | What is in it |
 |---|---|
-| `src/config` | Every gameplay number, and the lists of modes, difficulties, ships, shop items, enemies, twists, upgrades and combos |
+| `src/config` | Every gameplay number, and the lists of modes, difficulties, ships, shop items, enemies, twists, power drops, upgrades and combos |
 | `src/sim` | The rules. Knows nothing about screens, sound or input |
 | `src/replay` | Recording and replaying runs |
 | `src/render`, `src/audio`, `src/ui`, `src/input` | Drawing, sound, menus and controls |

@@ -1,7 +1,8 @@
 import { ROUND, isBossRound, quotaFor } from './balance';
+import { TITAN_IDS } from './bosses';
 import { ENEMIES, ENEMY_IDS, type EnemyId } from './enemies';
 
-export type ModeId = 'classic' | 'twist' | 'obsession' | 'endless';
+export type ModeId = 'classic' | 'twist' | 'obsession' | 'endless' | 'rush';
 
 export interface Mode {
   id: ModeId;
@@ -57,6 +58,12 @@ export const MODES: Readonly<Record<ModeId, Mode>> = {
     },
     // Each boss is made of the stretches since the last one.
     keeps: ROUND.bossEvery - 1,
+  },
+  rush: {
+    id: 'rush', name: 'Boss Rush',
+    pitch: 'All five special bosses back to back, with an upgrade after each. The clock never stops.',
+    ends: 'Beat all five, as fast as you can',
+    final: TITAN_IDS.length, isBoss: () => true, quota: () => 0, timed: false, keeps: 0,
   },
 };
 

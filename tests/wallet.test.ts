@@ -60,6 +60,12 @@ describe('a backup code', () => {
     expect(back.bests).toEqual({ 'yesterme.best': 1234 });
   });
 
+  it('carries the fastest Boss Rush, and old codes without one still work', () => {
+    const timed = backupCode(rich(), {}, undefined, undefined, { hard: 9000 });
+    expect(readBackup(timed)!.times).toEqual({ hard: 9000 });
+    expect(readBackup(code)!.times).toEqual({});
+  });
+
   it('is refused if any of it is missing or changed', () => {
     for (const bad of ['', 'hello', code.slice(0, -1), code.slice(5), code.replace(/.{3}-/, 'abc-')]) expect(readBackup(bad), bad).toBeNull();
   });

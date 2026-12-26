@@ -55,6 +55,21 @@ export function mergeBests(bests: Record<string, unknown>): void {
     if (Number.isFinite(score) && score > (Number(read(key)) || 0)) write(key, String(Math.floor(score)));
   }
 }
+/** The fastest you ever beat Boss Rush, in ticks, or 0. */
+export const loadTime = (d: DifficultyId): number => Number(read(`time.rush.${d}`)) || 0;
+/** Keeps the faster one. */
+export function saveTime(d: DifficultyId, ticks: number): void {
+  const best = loadTime(d);
+  if (ticks > 0 && (!best || ticks < best)) write(`time.rush.${d}`, String(ticks));
+}
+export const loadAllTimes = (): Record<string, number> =>
+  Object.fromEntries(DIFFICULTY_IDS.map((d) => [d, loadTime(d)]).filter(([, ticks]) => ticks));
+export function mergeTimes(times: Record<string, unknown>): void {
+  for (const d of DIFFICULTY_IDS) {
+    const ticks = Math.floor(Number(times[d]));
+    if (Number.isFinite(ticks)) saveTime(d, ticks);
+  }
+}
 export const hasPlayed = (): boolean => MODE_IDS.some((m) => loadModeBest(m) > 0) || loadStreak().days > 0;
 
 /** The difficulty chosen last. */
@@ -117,6 +132,10 @@ export const saveFireKey = (key: FireKey | null): void => write('fireKey', JSON.
 
 export const loadLayout = (): Layout | null => parseLayout(read('layout'));
 export const saveLayout = (layout: Layout | null): void => write('layout', JSON.stringify(layout));
+
+/** Whether an iPhone has been told about the Home Screen. */
+export const loadFullscreenTip = (): boolean => read('fullscreenTip') === '1';
+export const saveFullscreenTip = (): void => write('fullscreenTip', '1');
 
 export const loadShake = (): boolean => read('shake') !== '0';
 export const saveShake = (on: boolean): void => write('shake', on ? '1' : '0');

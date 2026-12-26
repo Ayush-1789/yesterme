@@ -58,6 +58,25 @@ describe('modes', () => {
     expect(g.offers.length).toBeGreaterThan(0);
   });
 
+  it('Boss Rush brings all five special bosses, runs a clock and never your ghosts', () => {
+    const g = new Game(3, 'medium', 'rush');
+    const met: string[] = [];
+    for (;;) {
+      met.push(g.boss!.titan!.id);
+      expect(g.ghosts.some((o) => o.track)).toBe(false);
+      g.step(0);
+      const before = g.clock;
+      g.step(0);
+      expect(g.clock).toBe(before + 1);
+      finish(g);
+      if (g.status !== 'roundOver') break;
+      g.nextRound(g.offers[0] ?? null);
+      expect(g.clock).toBeGreaterThanOrEqual(before);
+    }
+    expect(new Set(met).size).toBe(5);
+    expect([g.round, g.status, g.won]).toEqual([5, 'banked', true]);
+  });
+
   it('only bring your own ghosts where they belong', () => {
     const own = (g: Game) => g.ghosts.filter((x) => x.role === 'ghost').length;
     expect(own(reach('classic', 4))).toBe(3);

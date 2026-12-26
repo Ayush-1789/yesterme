@@ -43,7 +43,7 @@ export const ENEMIES: Readonly<Record<EnemyId, Enemy>> = {
     hp: 10, radius: 18, speed: perSec(95), worth: 3, from: 4, most: 3,
   },
   shielder: {
-    id: 'shielder', name: 'Shielder', help: 'Blocks shots from the front. Get behind it.',
+    id: 'shielder', name: 'Shielder', help: 'Blocks shots from the front. Get behind it, or shoot its shield to pieces.',
     hp: 8, radius: 17, speed: perSec(105), worth: 3, from: 6, most: 3,
   },
   lurker: {
@@ -105,7 +105,10 @@ export const BRAIN = {
   splitter: { turn: 7, every: sec(2.2), range: 520 },
   thief: { turn: 26, grab: 24, loaded: 0.75 },
   /** Turns slowly, which is how you get behind it. Blocks within this many steps of its aim. */
-  shielder: { turn: 3, every: sec(2.4), blocks: 200, range: 560 },
+  shielder: { turn: 3, every: sec(2.4), blocks: 200, range: 560,
+    /** Damage its shield takes before it breaks: five plain shots. Then it reels for a moment. */
+    shield: 10, reels: sec(0.8),
+  },
   lurker: {
     sight: 185, warn: sec(0.5), lunge: sec(0.42), speed: perSec(640), rest: sec(1.3),
     /** How much faster it creeps towards the sound of your gun. */
