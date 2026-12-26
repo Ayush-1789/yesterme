@@ -95,12 +95,12 @@ export class Input {
 
   /**
    * Aim is measured from the player's position, given in arena pixels. assist may
-   * steady the aim of a thumb that shoots or throws.
+   * steady the aim of a thumb that is dragged. Without a drag, shots go exactly where the ship faces.
    */
   command(playerX: number, playerY: number, arenaW: number, assist: (aim: number) => number): number {
     if (this.touch.active) {
-      const { buttons, aim } = this.touch.read();
-      return packCommand(buttons, buttons & (BTN.fire | BTN.grab) ? assist(aim) : aim);
+      const { buttons, aim, aimed } = this.touch.read();
+      return packCommand(buttons, aimed ? assist(aim) : aim);
     }
     let buttons = this.tapped | (this.autoFire ? BTN.fire : 0);
     this.tapped = 0;

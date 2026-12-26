@@ -1,7 +1,7 @@
 import { ARENA, BULLET } from '../../config/balance';
 import { ULTS } from '../../config/online';
 import { BTN, packCommand, withSlot } from '../command';
-import { AIM_STEPS, Rng, aimAlong, clamp, cosAim, dist2, root, sinAim, touching } from '../math';
+import { Rng, aimAlong, clamp, cosAim, dist2, root, sinAim, touching } from '../math';
 import { Boss } from './boss';
 import type { Fight, Ship } from './fight';
 import { Heist } from './heist';
@@ -163,14 +163,11 @@ class Thought {
     const { own, mind, rng } = this;
     const foe = this.foe();
     if (!foe) return packCommand(0, mind.aim);
-    mind.aim = aimAlong(foe.x - own.x || 1, foe.y - own.y);
-    mind.buttons = foe.d > 200 ? this.to(foe) : 0;
-    if (f.act || f.recover > 0 || rng.next() < 0.6) return packCommand(mind.buttons, mind.aim);
+    mind.aim = aimAlong(foe.x - own.x || 1, foe.y - own.y) + Math.round(mind.off / 2);
+    mind.buttons = (foe.d > 200 ? this.to(foe) : 0) | (foe.d < 700 ? BTN.fire : 0);
+    if (f.act || f.recover > 0 || rng.next() < 0.8) return packCommand(mind.buttons, mind.aim);
     if (f.past === 'ready') return packCommand(mind.buttons | BTN.ultimate, mind.aim);
-    const choice = Math.floor(rng.next() * 6);
-    // The gap goes away from whoever is near.
-    if (choice === 0) return packCommand(mind.buttons | BTN.fire, mind.aim + AIM_STEPS / 2);
-    if (choice === 1) return packCommand(mind.buttons | BTN.dash, mind.aim);
-    return withSlot(packCommand(mind.buttons, mind.aim), 1 + (choice % 3));
+    const choice = Math.floor(rng.next() * (f.extras.length + 1));
+    return choice ? withSlot(packCommand(mind.buttons, mind.aim), choice) : packCommand(mind.buttons | BTN.dash, mind.aim);
   }
 }

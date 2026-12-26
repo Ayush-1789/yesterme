@@ -5,20 +5,22 @@ const CELL = 80;
 /** How finely the lines of the grid can bend. */
 const BEND = 40;
 const LINE = 0x24304f;
-const STARS = 90;
+const STARS = 55;
 const MOST_WAVES = 8;
 /** Pixels a wave travels in a second, and how wide its crest is. */
 const PACE = 620;
 const CREST = 85;
-/** What drifts behind the plain arena. Whatever is special about a round adds a colour of its own. */
+/**
+ * What drifts behind the arena, the same in every round. Blue and teal only: a red or orange
+ * glow for bosses and arenas would mix with the blue into pink and purple.
+ */
 const GLOWS = [
-  { color: 0x2b4dff, x: 0.22, y: 0.3, size: 5.2, alpha: 0.2 },
-  { color: 0x7a2bff, x: 0.8, y: 0.72, size: 5.6, alpha: 0.18 },
-  { color: null, x: 0.55, y: 0.4, size: 4.4, alpha: 0.13 },
+  { color: 0x1c6ed8, x: 0.22, y: 0.3, size: 5.2, alpha: 0.09 },
+  { color: 0x1fa3b8, x: 0.8, y: 0.72, size: 5.6, alpha: 0.055 },
 ] as const;
 
 /** How bright a crest must be to be lit this much. */
-const CREST_LIGHT = [{ from: 0.06, alpha: 0.12 }, { from: 0.2, alpha: 0.28 }, { from: 0.45, alpha: 0.5 }] as const;
+const CREST_LIGHT = [{ from: 0.06, alpha: 0.07 }, { from: 0.2, alpha: 0.16 }, { from: 0.45, alpha: 0.28 }] as const;
 
 interface Wave {
   x: number; y: number;
@@ -73,12 +75,12 @@ export class Backdrop {
 
   constructor(parent: Container, spark: Texture) {
     const glow = glowTexture();
-    this.glows = GLOWS.map(({ size, alpha }) => new Sprite({ texture: glow, anchor: 0.5, scale: size, alpha, blendMode: 'add' }));
+    this.glows = GLOWS.map(({ color, size, alpha }) => new Sprite({ texture: glow, anchor: 0.5, scale: size, tint: color, alpha, blendMode: 'add' }));
     this.stars = Array.from({ length: STARS }, (_, i) => {
       const depth = 0.25 + 0.75 * (i / STARS) ** 2;
       const sprite = new Sprite({ texture: spark, anchor: 0.5, scale: 0.05 + 0.1 * depth, blendMode: 'add' });
-      sprite.tint = i % 5 === 0 ? 0xffc9e4 : i % 3 === 0 ? 0xffffff : 0x9db8ff;
-      return { sprite, x: Math.random() * ARENA.w, y: Math.random() * ARENA.h, depth, alpha: 0.2 + 0.4 * depth };
+      sprite.tint = i % 3 === 0 ? 0xffffff : 0x9db8ff;
+      return { sprite, x: Math.random() * ARENA.w, y: Math.random() * ARENA.h, depth, alpha: 0.1 + 0.22 * depth };
     });
     parent.addChild(...this.glows, ...this.stars.map((s) => s.sprite), this.grid, ...this.crests);
   }
@@ -99,8 +101,8 @@ export class Backdrop {
     this.waves = [];
   }
 
-  /** color: what is special here, or null. at: what the stars shift against. */
-  draw(dt: number, color: number | null, at: { x: number; y: number }): void {
+  /** at: what the stars shift against. */
+  draw(dt: number, at: { x: number; y: number }): void {
     const still = this.calm.matches;
     if (!still) this.time += dt;
     const t = this.time;
@@ -113,8 +115,6 @@ export class Backdrop {
         ARENA.w * g.x + Math.sin(t / 11 + i * 2) * 130 + this.lean.x * 0.05,
         ARENA.h * g.y + Math.cos(t / 14 + i * 3) * 80 + this.lean.y * 0.05,
       );
-      s.tint = g.color ?? color ?? 0x1fa3b8;
-      if (g.color === null) s.alpha = color === null ? 0.1 : 0.24 + (still ? 0 : Math.sin(t * 1.3) * 0.03);
     });
     this.stars.forEach((s, i) => {
       const x = s.x - t * 9 * s.depth + this.lean.x * 0.09 * s.depth;
@@ -155,7 +155,7 @@ export class Backdrop {
     const [tall, wide] = bends ? [ARENA.h / BEND, ARENA.w / BEND] : [1, 1];
     for (let x = CELL; x < ARENA.w; x += CELL) line(tall, (i) => [x, (i * ARENA.h) / tall]);
     for (let y = CELL; y < ARENA.h; y += CELL) line(wide, (i) => [(i * ARENA.w) / wide, y]);
-    grid.stroke({ width: 1, color: LINE, alpha: 0.6 });
+    grid.stroke({ width: 1, color: LINE, alpha: 0.4 });
     crests.forEach((c, i) => lit[i] && c.stroke({ width: 2, color: 0x6f9bff, alpha: CREST_LIGHT[i]!.alpha }));
   }
 }

@@ -18,7 +18,7 @@ export interface Cast {
 }
 
 export const ATTACK_ICONS: Readonly<Record<AttackId, IconId>> = {
-  ring: 'spiky-explosion', charge: 'comet-spark', laser: 'laser-blast', hole: 'vortex', summon: 'missile-swarm',
+  cannon: 'cannon', ring: 'spiky-explosion', charge: 'comet-spark', laser: 'laser-blast', hole: 'vortex', summon: 'missile-swarm',
   mines: 'land-mine', dark: 'candle-light', cage: 'locked-fortress', past: 'two-shadows',
 };
 
@@ -91,6 +91,8 @@ const ARENA_HINTS: Readonly<Record<OnlineArenaId, string>> = {
 };
 /** How long the arena is explained at the start of a match. */
 const ARENA_HINT = 5 * TICK_RATE;
+/** And the boss's cannon. */
+const FIRST_HINT = 8 * TICK_RATE;
 
 /** What to do right now, for somebody who does not know the mode by heart. */
 function hint(f: Fight, cast: Cast, touch: boolean): string {
@@ -99,7 +101,7 @@ function hint(f: Fight, cast: Cast, touch: boolean): string {
   if (f.phase === 'play' && own.still > 0) return 'You are frozen!';
   if (f.phase === 'play' && own.cloak > 0) return 'Nobody can see you.';
   const started = f instanceof Boss ? BOSS.ticks - f.time : f.round === 1 ? f instanceof Heist ? HEIST.roundTicks - f.time : (f as Possession).clock : Infinity;
-  if (f.scene && f.phase === 'play' && started < ARENA_HINT) return ARENA_HINTS[f.scene.id];
+  if (f.scene && f.phase === 'play' && started < ARENA_HINT && !(f instanceof Boss && f.boss === cast.seat)) return ARENA_HINTS[f.scene.id];
   if (f instanceof Possession) {
     const soul = f.souls[cast.seat]!;
     if (first) return 'Be the last ship alive. If you die, you can still kill as a ghost and come back.';
@@ -128,9 +130,10 @@ function hint(f: Fight, cast: Cast, touch: boolean): string {
   }
   if (!(f instanceof Boss)) return '';
   if (cast.seat === f.boss) {
-    if (first) return 'Hold out until time runs out, or take them all down. After each attack your back is open for a moment.';
     if (f.phase !== 'play') return '';
     if (f.weak.all && f.weak.left > 0) return 'You are stunned!';
+    if (f.act?.id === 'laser') return 'Keep aiming to steer the laser.';
+    if (started < FIRST_HINT) return touch ? 'Hold Cannon and drag it to aim.' : 'Hold the mouse button to fire your cannon.';
     return f.past === 'ready' ? `Your past is ready: ${touch ? 'tap Ultimate' : 'press E'}!` : '';
   }
   if (first) return 'Bring the boss down in time. Hit the golden side: it opens for a moment after every attack.';
@@ -142,6 +145,10 @@ function hint(f: Fight, cast: Cast, touch: boolean): string {
   return down ? `Stay close to ${cast.names[down.seat]} to bring them back.` : '';
 }
 
+/** Before the fight, while the others choose an upgrade, the boss reads what its buttons do. */
+const isBriefing = (f: Fight, cast: Cast): boolean => f instanceof Boss && f.boss === cast.seat && f.time === BOSS.ticks
+  && (f.phase === 'pick' || (f.phase === 'ready' && f.left > PHASES.ready));
+
 /** Big text in the middle. */
 function news(f: Fight, cast: Cast): string {
   if (f.phase === 'ready' && f.left <= PHASES.ready) return String(seconds(f.left));
@@ -150,7 +157,7 @@ function news(f: Fight, cast: Cast): string {
     return winner < 0 ? 'Nobody wins this round' : `${wins(cast, winner)} round ${f.round}`;
   }
   if (f.phase === 'rest') return f.round >= HEIST.rounds ? 'Time!' : `Round ${f.round} is over`;
-  if (f.phase === 'pick' && !f.ships[cast.seat]!.offers.length) {
+  if (f.phase === 'pick' && !f.ships[cast.seat]!.offers.length && !isBriefing(f, cast)) {
     return f.ships.some((s) => s.offers.length) ? 'The others are still choosing…' : '';
   }
   return f.phase === 'over' ? verdict(f, cast).title : '';
@@ -165,8 +172,8 @@ export class Hud {
   begin(f: Fight, cast: Cast, use: (id: AttackId) => void): void {
     this.shown = '';
     const boss = f instanceof Boss && f.boss === cast.seat ? f : null;
-    const ids: AttackId[] = boss ? ['ring', 'charge', ...boss.extras, 'past'] : [];
-    const keys = ['Click', 'Space', '1', '2', '3', 'E'];
+    const ids: AttackId[] = boss ? ['cannon', 'charge', ...boss.extras, 'past'] : [];
+    const keys = ['Click', 'Space', ...(boss?.extras.map((_, i) => String(i + 1)) ?? []), 'E'];
     this.buttons = ids.map((id, i) => {
       const button = make('button', 'attack', icon(ATTACK_ICONS[id]), make('span', 'attack-name', ATTACKS[id].name), make('kbd', '', keys[i]!)) as HTMLButtonElement;
       button.type = 'button';
@@ -179,15 +186,17 @@ export class Hud {
       return { id, button };
     });
     el('attack-buttons').replaceChildren(...this.buttons.map((b) => b.button));
+    el('brief-list').replaceChildren(...ids.filter((id) => id !== 'past').map((id, i) => make('li', '', icon(ATTACK_ICONS[id]),
+      make('span', '', make('strong', '', ATTACKS[id].name), ` ${ATTACKS[id].help}`), make('kbd', '', keys[i]!))));
     el('attacks').hidden = !boss;
     el('power').hidden = !!boss;
     document.body.classList.toggle('is-boss', !!boss);
-    el('touch-fire-button').textContent = boss ? 'Ring' : 'Fire';
+    el('touch-fire-button').textContent = boss ? 'Cannon' : 'Fire';
     el('touch-dash').textContent = boss ? 'Charge' : 'Dash';
   }
 
   end(): void {
-    el('attacks').hidden = el('power').hidden = el('emote-row').hidden = true;
+    el('attacks').hidden = el('boss-brief').hidden = el('power').hidden = el('emote-row').hidden = true;
     document.body.classList.remove('is-boss');
     for (const id of ['score', 'hint', 'news', 'route']) el(id).textContent = '';
   }
@@ -211,10 +220,11 @@ export class Hud {
       el('power-fill').style.transform = `scaleX(${own.charge / ULTS.charge})`;
     }
     if (!this.buttons.length || !(f instanceof Boss)) return;
-    el('energy-fill').style.transform = `scaleX(${f.energy / BOSS.energy})`;
+    el('boss-brief').hidden = !!message || !isBriefing(f, cast);
     for (const { id, button } of this.buttons) {
       button.classList.toggle('ready', f.phase === 'play' && f.canStart(id));
       button.classList.toggle('now', f.act?.id === id);
+      button.style.setProperty('--full', String(Math.min(1, f.energy / Math.max(1, ATTACKS[id].cost))));
       if (id === 'past') button.hidden = f.past !== 'ready';
     }
   }

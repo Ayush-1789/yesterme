@@ -43,7 +43,7 @@ describe('ships online', () => {
       for (const s of f.shots) expect(Math.ceil(FIGHTER.health / s.damage)).toBeGreaterThanOrEqual(4);
     }
     for (const hit of [POSSESSION.chaser.hit, POSSESSION.sniper.hit, POSSESSION.mine.hit, POSSESSION.laser.hit]) expect(POSSESSION.health / hit).toBeGreaterThan(4);
-    for (const hit of [BOSS.charge.hit, BOSS.laser.hit, BOSS.mines.hit]) expect(BOSS.hunters / hit).toBeGreaterThan(4);
+    for (const hit of [BOSS.charge.hit, BOSS.laser.hit, BOSS.mines.hit]) expect(BOSS.hunters[2] / hit).toBeGreaterThan(4);
   });
 
   it('heal only after five seconds without a hit', () => {
@@ -223,10 +223,46 @@ describe('Be the boss', () => {
     };
     f.ships[2]!.y = f.ships[3]!.y = 60;
     const closed = hit(500, 0);
-    wait(f, 1, (seat) => (seat === 0 ? packCommand(BTN.fire, 0) : 0));
+    wait(f, 1, (seat) => (seat === 0 ? withSlot(0, 2) : 0));
     while (f.act) wait(f, 1);
     f.shots = [];
     expect(hit(500, 0)).toBeGreaterThan(closed * 5);
+  });
+
+  it('fires its cannon where it points, while it flies and without a weak spot', () => {
+    const f = fight();
+    const [boss, first] = [f.ships[0]!, f.ships[1]!];
+    Object.assign(boss, { x: 640, y: 360 });
+    f.hunters.forEach((s) => Object.assign(s, { x: 100, y: 60 }));
+    wait(f, BOSS.cannon.warn + 1, (seat) => (seat ? 0 : packCommand(BTN.fire | BTN.down, 256)));
+    expect(f.shots).toHaveLength(BOSS.cannon.shells);
+    expect(f.shots[1]!).toMatchObject({ aim: 256, side: 0 });
+    expect(f.weak.left).toBe(0);
+    expect(f.energy).toBe(BOSS.energy);
+    expect(boss.y).toBeGreaterThan(380);
+    f.shots = [];
+    Object.assign(first, { x: 640, y: 660, safe: 0 });
+    wait(f, 90, (seat) => (seat ? 0 : packCommand(BTN.fire, 256)));
+    expect(first.health).toBeLessThan(first.most);
+  });
+
+  it('lets you steer the laser, and aim a charge until just before it starts', () => {
+    const f = fight();
+    const boss = f.ships[0]!;
+    Object.assign(boss, { x: 640, y: 360 });
+    wait(f, 1, (seat) => (seat ? 0 : packCommand(BTN.dash, 0)));
+    wait(f, 10, (seat) => (seat ? 0 : packCommand(0, 300)));
+    expect(f.act).toMatchObject({ id: 'charge', aim: 300 });
+    while (f.act!.warn > BOSS.lock - 2) wait(f, 1, (seat) => (seat ? 0 : packCommand(0, 300)));
+    wait(f, 5, (seat) => (seat ? 0 : packCommand(0, 700)));
+    expect(f.act!.aim).toBe(300);
+    const g = go(new Boss(plan('boss', [0, 1], 1, { attacks: ['laser', 'hole'] })));
+    g.energy = BOSS.energy;
+    wait(g, 1, (seat) => (seat ? 0 : withSlot(packCommand(0, 512), 1)));
+    while (g.beams[0]!.warn > 0) wait(g, 1, (seat) => (seat ? 0 : packCommand(0, 512)));
+    wait(g, 20, (seat) => (seat ? 0 : packCommand(0, 600)));
+    expect(g.beams[0]!.aim).toBeGreaterThan(540);
+    expect(g.beams[0]!.aim).toBeLessThan(600);
   });
 
   it('is stunned after charging into a wall', () => {
@@ -449,7 +485,7 @@ describe('whole matches', () => {
 
 describe('the lobby', () => {
   const people = (n: number): Profile[] => Array.from({ length: n }, (_, i) => ({
-    page: 10 + i, name: `P${i}`, version: ONLINE_VERSION, busy: false, attacks: i ? ['laser', 'hole', 'cage'] : ['laser', 'hole', 'summon'], ship: 'dart', again: false,
+    page: 10 + i, name: `P${i}`, version: ONLINE_VERSION, busy: false, attacks: i ? ['laser', 'cage'] : ['laser', 'hole'], ship: 'dart', again: false,
   }));
   const setup = (mode: OnlineModeId, more: Partial<Setup> = {}): Setup => ({ mode, boss: 0, right: [], bots: 0, arena: null, ...more });
 
@@ -469,7 +505,7 @@ describe('the lobby', () => {
     expect(changeBots(setup('heist', { bots: 1 }), 1, false)!.bots).toBe(0);
     const s = setup('boss', { bots: 2, boss: -1, arena: 'bumpers' });
     const all = everyone(s, people(2));
-    expect(planFor(s, all, 9)).toMatchObject({ sides: [1, 1, 0, 1], bots: [false, false, true, true], arena: 'bumpers', attacks: { length: 3 } });
+    expect(planFor(s, all, 9)).toMatchObject({ sides: [1, 1, 0, 1], bots: [false, false, true, true], arena: 'bumpers', attacks: { length: 2 } });
     expect(problemWith(s, all)).toBeNull();
     expect(readSetup({ ...s, bots: 99, arena: 'nowhere' as never })).toMatchObject({ bots: 4, arena: null });
   });
@@ -485,6 +521,6 @@ describe('the lobby', () => {
     expect([...seen].sort()).toEqual(['0011', '0101', '0110']);
     s = nextSides(setup('boss'), four);
     expect(sidesOf(s, four)).toEqual([1, 0, 1, 1]);
-    expect(planFor(s, four, 1).attacks).toEqual(['laser', 'hole', 'cage']);
+    expect(planFor(s, four, 1).attacks).toEqual(['laser', 'cage']);
   });
 });

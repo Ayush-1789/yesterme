@@ -4,7 +4,7 @@ const sec = (s: number) => Math.round(s * TICK_RATE);
 const perSec = (v: number) => v / TICK_RATE;
 
 /** Bump whenever a change here or in sim/ would make old run logs replay differently. */
-export const RULES_VERSION = 14;
+export const RULES_VERSION = 15;
 
 export const ARENA = { w: 1280, h: 720 } as const;
 
@@ -15,9 +15,11 @@ export const ROUND = {
   final: 10,
   maxGhosts: 8, // after this the oldest ghost makes way
   /** Classic, rounds 1 to 9. Boss rounds have no quota, and modes.ts has the other modes. */
-  quotas: [10, 14, 18, 22, 0, 24, 26, 28, 30],
+  quotas: [13, 18, 22, 27, 0, 30, 33, 37, 40],
   /** Taken off every quota, on every difficulty, after its own scaling. */
   quotaCut: 2,
+  /** Added to every quota in Classic, on every difficulty, after its own scaling. */
+  classicExtra: 3,
 } as const;
 
 export const isBossRound = (round: number): boolean => round % ROUND.bossEvery === 0;
@@ -97,8 +99,14 @@ export const BOSS = {
     warn: sec(0.9), lock: sec(0.4), speed: perSec(950), wallMargin: 95, stun: sec(1.6),
     stunDamageScale: 2,
   },
-  /** Your ghosts fly off to replay a piece of their rounds, then come back. */
-  scatter: { travel: sec(0.75), hold: sec(4) },
+  /**
+   * Your ghosts fly off to places from their rounds, stay there shooting one at a time, then come
+   * back. The places are this far from you and from each other, if the recordings allow it.
+   */
+  scatter: {
+    travel: sec(1), hold: sec(4), wait: sec(0.75), shotGap: 44,
+    fromYou: 220, apart: 150, tries: 12, wallMargin: 50, sway: 22,
+  },
   /** From the final boss on, a broken heart turns into you, some seconds ago. */
   shadow: { delay: sec(3), rise: sec(1), hp: (round: number) => round * 16, extraTicks: sec(15) },
 } as const;
