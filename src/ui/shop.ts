@@ -5,7 +5,9 @@ import { SHIPS, SHIP_IDS, ULTIMATES, type ShipId, type ShipModel } from '../conf
 import { COMBOS } from '../config/upgrades';
 import { css } from '../render/looks';
 import { copyText, creditsChip, make, plural, svg } from './dom';
-import { loadAllBests, loadWallet, mergeBests, saveWallet } from './storage';
+import {
+  loadAllBests, loadRivals, loadStreak, loadWallet, mergeBests, saveRivals, saveStreak, saveWallet,
+} from './storage';
 import { backupCode, readBackup, takeLook, takeShip, type Wallet } from './wallet';
 
 const SHIP = 'M20 12 4 3l4 9-4 9Z';
@@ -123,7 +125,7 @@ export function shopScreen(changed: (bought: boolean) => void): HTMLElement {
     const code = make('textarea', 'backup-code') as HTMLTextAreaElement;
     code.readOnly = true;
     code.rows = 3;
-    code.value = backupCode(w, loadAllBests());
+    code.value = backupCode(w, loadAllBests(), loadStreak(), loadRivals());
     code.setAttribute('aria-label', 'Your backup code');
     const copy = make('button', 'action quiet', 'Copy code') as HTMLButtonElement;
     copy.type = 'button';
@@ -162,6 +164,9 @@ export function shopScreen(changed: (bought: boolean) => void): HTMLElement {
       }
       saveWallet(found.wallet);
       mergeBests(found.bests);
+      // Codes from before these existed have none in them.
+      if (found.streak.last > loadStreak().last) saveStreak(found.streak);
+      if (Object.keys(found.rivals).length) saveRivals(found.rivals);
       changed(true);
       tab = 'ships';
       draw();

@@ -1,14 +1,17 @@
+import { ARENAS, isArena } from '../config/arenas';
+import { TITANS, isTitan } from '../config/bosses';
 import { ENEMIES, type Threat } from '../config/enemies';
 import { css, ghostColor } from '../render/looks';
 import type { Game } from '../sim/game';
 import { make, svg } from './dom';
-import { enemyIcon } from './modeCards';
+import { arenaIcon, enemyIcon, titanIcon } from './modeCards';
 
-/** Everyone you are about to face. */
+/** Everyone you are about to face, and where. */
 export function threatsOf(game: Game): Threat[] {
   const crowd = Object.keys(game.crowd?.kinds ?? {}) as Threat[];
-  if (game.boss) crowd.unshift('boss');
+  if (game.boss) crowd.unshift(game.boss.titan?.id ?? 'boss');
   else if (game.ghosts.some((g) => g.role === 'ghost')) crowd.unshift('ghost');
+  if (game.arena) crowd.unshift(game.arena.id);
   return crowd;
 }
 
@@ -27,7 +30,16 @@ function describe(id: Threat): { name: string; help: string; icon: SVGSVGElement
       help: 'Your past selves circle a heart, and now they aim at you. Break them all, then the heart.',
     };
   }
+  if (isTitan(id)) return { name: TITANS[id].name, help: TITANS[id].help, icon: titanIcon(id) };
+  if (isArena(id)) return { name: ARENAS[id].name, help: `${ARENAS[id].help} Score ×${ARENAS[id].pay}.`, icon: arenaIcon(id) };
   return { name: ENEMIES[id].name, help: ENEMIES[id].help, icon: enemyIcon(id) };
+}
+
+/** What a screen with these on it is about. */
+export function meetTitle(ids: readonly Threat[]): string {
+  if (ids.some(isArena)) return ids.length > 1 ? 'New arena, new enemies' : 'New arena';
+  if (ids.some((id) => id === 'boss' || isTitan(id))) return 'New boss';
+  return ids.length > 1 ? 'New enemies' : 'New enemy';
 }
 
 /** A box for each enemy you have not met yet. */

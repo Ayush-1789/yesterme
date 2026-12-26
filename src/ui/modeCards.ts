@@ -1,7 +1,9 @@
+import { ARENAS, type ArenaId } from '../config/arenas';
+import { TITANS, type TitanId } from '../config/bosses';
 import { ENEMIES, type EnemyId } from '../config/enemies';
 import type { Crowd, Mode, ModeId } from '../config/modes';
 import { TWISTS, payOf, twistOf, type TwistId, type TwistPick } from '../config/twists';
-import { ENEMY_LOOKS, css } from '../render/looks';
+import { ARENA_ICONS, ENEMY_LOOKS, TITAN_ICONS, css } from '../render/looks';
 import type { Game } from '../sim/game';
 import { make, points, svg } from './dom';
 import type { Card } from './ui';
@@ -60,6 +62,22 @@ export function enemyIcon(id: EnemyId): SVGSVGElement {
   return picture;
 }
 
+export function titanIcon(id: TitanId): SVGSVGElement {
+  const picture = svg('-20 -20 40 40', TITAN_ICONS[id].path + TITAN_ICONS[id].detail, 'enemy titan');
+  picture.style.color = css(TITANS[id].color);
+  return picture;
+}
+
+export function arenaIcon(id: ArenaId): SVGSVGElement {
+  const picture = svg('0 0 24 24', ARENA_ICONS[id], 'enemy place');
+  picture.style.color = css(ARENAS[id].color);
+  return picture;
+}
+
+/** Icon and name of the boss that is coming. */
+export const titanChip = (id: TitanId): HTMLElement =>
+  make('span', 'enemies', make('span', 'enemy-chip big', titanIcon(id), TITANS[id].name));
+
 const kindsOf = (kinds: Crowd['kinds']): EnemyId[] => Object.keys(kinds) as EnemyId[];
 
 /** Icon and name of everyone who is coming. */
@@ -100,10 +118,10 @@ export function twistCard(pick: TwistPick, game: Game, action: () => void): Card
   const infos = pick.map(twistOf);
   const kinds: Crowd['kinds'] = Object.assign({}, ...infos.map((t) => t.enemies));
   const past = game.tracks.length;
-  const boss = game.mode.isBoss(game.round);
+  const titan = game.titanOf(game.round);
   const danger = Math.max(...infos.map((t) => t.danger));
-  const enemies = boss
-    ? make('span', 'enemies', make('span', 'enemy-chip yours', 'A boss made of your ghosts'),
+  const enemies = titan
+    ? make('span', 'enemies', ...(titan ? [make('span', 'enemy-chip', titanIcon(titan), TITANS[titan].name)] : []),
       ...(kinds.hunter ? [make('span', 'enemy-chip', enemyIcon('hunter'), ENEMIES.hunter.name)] : []))
     : infos[0]!.ghosts
       ? make('span', 'enemies', make('span', 'enemy-chip yours', shipIcon(),
@@ -126,6 +144,16 @@ export function twistChip(id: TwistId): HTMLElement {
   return chip;
 }
 
+export function arenaChip(id: ArenaId): HTMLElement {
+  const chip = make('span', 'chip place', svg('0 0 24 24', ARENA_ICONS[id]), make('span', 'twist-name', ARENAS[id].name));
+  chip.style.color = css(ARENAS[id].color);
+  chip.title = ARENAS[id].help;
+  return chip;
+}
+
+/** One line for the pause screen. */
+export const ruleLine = (name: string, help: string): HTMLElement => make('div', 'combo-line', make('strong', '', name), ` ${help}`);
+
 /** For the pause screen. */
 export const twistRules = (ids: readonly TwistId[]): HTMLElement[] =>
-  ids.map((id) => make('div', 'combo-line', make('strong', '', twistOf(id).name), ` ${twistOf(id).help}`));
+  ids.map((id) => ruleLine(twistOf(id).name, twistOf(id).help));

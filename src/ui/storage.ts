@@ -1,9 +1,11 @@
+import { ARENA_IDS, isArena, type ArenaId } from '../config/arenas';
 import { DIFFICULTY_IDS, isDifficulty, type DifficultyId } from '../config/difficulty';
 import { THREATS, type Threat } from '../config/enemies';
 import { MODE_IDS, isMode, type ModeId } from '../config/modes';
 import { TWISTS, isTwist, type TwistId } from '../config/twists';
 import type { FireKey } from '../input/input';
 import { parseLayout, type Layout } from '../input/layout';
+import { parseRivals, parseStreak, type Rivals, type Streak } from './history';
 import { parseWallet, type Wallet } from './wallet';
 
 /** Storage can be blocked, for example inside an embedded page. The game must still run. */
@@ -25,22 +27,25 @@ function write(key: string, value: string): void {
 }
 
 /** Classic on medium keeps the old name: every score from before there was a choice was played on it. */
-const bestKey = (d: DifficultyId, m: ModeId, twist: TwistId | null): string =>
-  ['best', ...(m === 'classic' ? [] : [m]), ...(twist ? [twist] : []), ...(d === 'medium' ? [] : [d])].join('.');
-/** Obsession keeps one for each twist. */
-export const loadBest = (d: DifficultyId, m: ModeId, twist: TwistId | null = null): number =>
-  Number(read(bestKey(d, m, twist))) || 0;
-export const saveBest = (d: DifficultyId, m: ModeId, twist: TwistId | null, score: number): void =>
-  write(bestKey(d, m, twist), String(score));
-const twistsOf = (m: ModeId): (TwistId | null)[] => (m === 'obsession' ? TWISTS.map((t) => t.id) : [null]);
+const bestKey = (d: DifficultyId, m: ModeId, kind: RunKind | null): string =>
+  ['best', ...(m === 'classic' ? [] : [m]), ...(kind ? [kind] : []), ...(d === 'medium' ? [] : [d])].join('.');
+/** What a run is about: the twist of an Obsession, or the arena Classic is played in. */
+export type RunKind = TwistId | ArenaId;
+/** Obsession keeps one for each twist, and Classic for each arena. */
+export const loadBest = (d: DifficultyId, m: ModeId, kind: RunKind | null = null): number =>
+  Number(read(bestKey(d, m, kind))) || 0;
+export const saveBest = (d: DifficultyId, m: ModeId, kind: RunKind | null, score: number): void =>
+  write(bestKey(d, m, kind), String(score));
+const kindsOf = (m: ModeId): (RunKind | null)[] =>
+  (m === 'obsession' ? TWISTS.map((t) => t.id) : m === 'classic' ? [null, ...ARENA_IDS] : [null]);
 /** On any difficulty. */
-export const loadTwistBest = (m: ModeId, twist: TwistId | null): number =>
-  Math.max(...DIFFICULTY_IDS.map((d) => loadBest(d, m, twist)));
-export const loadModeBest = (m: ModeId): number => Math.max(...twistsOf(m).map((t) => loadTwistBest(m, t)));
+export const loadKindBest = (m: ModeId, kind: RunKind | null): number =>
+  Math.max(...DIFFICULTY_IDS.map((d) => loadBest(d, m, kind)));
+export const loadModeBest = (m: ModeId): number => Math.max(...kindsOf(m).map((k) => loadKindBest(m, k)));
 
 /** Every best score by the name it is stored under, for the backup code. */
 const bestKeys = (): string[] =>
-  MODE_IDS.flatMap((m) => twistsOf(m).flatMap((t) => DIFFICULTY_IDS.map((d) => bestKey(d, m, t))));
+  MODE_IDS.flatMap((m) => kindsOf(m).flatMap((k) => DIFFICULTY_IDS.map((d) => bestKey(d, m, k))));
 export const loadAllBests = (): Record<string, number> =>
   Object.fromEntries(bestKeys().map((k) => [k, Number(read(k)) || 0]).filter(([, score]) => score));
 /** Never lowers one. */
@@ -50,7 +55,7 @@ export function mergeBests(bests: Record<string, unknown>): void {
     if (Number.isFinite(score) && score > (Number(read(key)) || 0)) write(key, String(Math.floor(score)));
   }
 }
-export const hasPlayed = (): boolean => MODE_IDS.some((m) => loadModeBest(m) > 0);
+export const hasPlayed = (): boolean => MODE_IDS.some((m) => loadModeBest(m) > 0) || loadStreak().days > 0;
 
 /** The difficulty chosen last. */
 export function loadDifficulty(): DifficultyId {
@@ -71,6 +76,13 @@ export function loadTwist(): TwistId {
   return isTwist(saved) ? saved : 'blackout';
 }
 export const saveTwist = (t: TwistId): void => write('twist', t);
+
+/** Where you last played Classic. */
+export function loadArena(): ArenaId | null {
+  const saved = read('arena');
+  return isArena(saved) ? saved : null;
+}
+export const saveArena = (a: ArenaId | null): void => write('arena', a ?? '');
 
 /** Whom you have played against in a mode. */
 export function loadMet(m: ModeId): Set<Threat> {
@@ -131,6 +143,18 @@ export function loadDaily(day: string): Daily {
   return { day, best: 0, tries: 0 };
 }
 export const saveDaily = (daily: Daily): void => write('daily', JSON.stringify(daily));
+
+function readJson(key: string): unknown {
+  try {
+    return JSON.parse(read(key) ?? 'null');
+  } catch {
+    return null;
+  }
+}
+export const loadStreak = (): Streak => parseStreak(readJson('streak'));
+export const saveStreak = (s: Streak): void => write('streak', JSON.stringify(s));
+export const loadRivals = (): Rivals => parseRivals(readJson('rivals'));
+export const saveRivals = (r: Rivals): void => write('rivals', JSON.stringify(r));
 
 export interface Settings {
   /** 0 to 1. */

@@ -1,6 +1,9 @@
 import './style.css';
 import { Audio } from './audio/audio';
-import { ARENA, PLAYER, ROUND, SCORE, SWAP, TICK_RATE, ULTIMATE } from './config/balance';
+import { ARENAS, isArena, type ArenaId } from './config/arenas';
+import { ARENA, ROUND, SCORE, SWAP, TICK_RATE, ULTIMATE } from './config/balance';
+import { TITANS } from './config/bosses';
+import { dailyRule, isDailyRule, type DailyRuleId } from './config/daily';
 import { DIFFICULTIES, DIFFICULTY_IDS, type DifficultyId } from './config/difficulty';
 import type { Threat } from './config/enemies';
 import { MODES, MODE_IDS, isMode, type ModeId } from './config/modes';
@@ -18,24 +21,28 @@ import {
 } from './replay/runLog';
 import { Game } from './sim/game';
 import { Practice } from './sim/practice';
-import { challengeCode, dailySeed, dayName, dayOf, parseChallenge } from './ui/challenge';
+import { challengeCode, dailySeed, dayName, dayOf, parseChallenge, ruleOn } from './ui/challenge';
 import { bindFullscreen, bindShake } from './ui/display';
+import { afterRun, playedOn, rivalOf, rivalText, streakOn } from './ui/history';
 import { Haptics } from './ui/haptics';
 import { bindFireKey } from './ui/keybind';
 import { LessonView } from './ui/lesson';
 import {
-  hasPlayed, loadBest, loadDaily, loadDifficulty, loadFireKey, loadMet, loadMode, loadModeBest,
-  loadTaught, loadTwist, loadTwistBest, loadWallet, saveBest, saveDaily, saveDifficulty, saveFireKey, saveMet,
-  saveMode, saveTaught, saveTwist, saveWallet,
+  hasPlayed, loadArena, loadBest, loadDaily, loadDifficulty, loadFireKey, loadKindBest, loadMet, loadMode,
+  loadModeBest, loadRivals, loadStreak, loadTaught, loadTwist, loadWallet, saveBest, saveDaily, saveDifficulty,
+  saveFireKey, saveMet, saveMode, saveRivals, saveStreak, saveTaught, saveTwist, saveWallet, type RunKind,
 } from './ui/storage';
-import { copyText, plural, points } from './ui/dom';
+import { copyText, make, plural, points } from './ui/dom';
 import { bindInstall } from './ui/install';
 import { loadoutPicker, type Packed } from './ui/loadout';
-import { meetCards, threatsOf } from './ui/meet';
-import { modeCard, twistCard, twistMenu, twistRules } from './ui/modeCards';
+import { meetCards, meetTitle, threatsOf } from './ui/meet';
+import { arenaIcon, modeCard, ruleLine, twistCard, twistMenu, twistRules } from './ui/modeCards';
 import { howItWorks, roundRecap } from './ui/recap';
+import {
+  canSharePicture, copyPicture, drawScore, picturePreview, savePicture, sharePicture,
+} from './ui/scorePicture';
 import { shopScreen } from './ui/shop';
-import { causeOfDeath, modeName, shareText, summary } from './ui/summary';
+import { causeOfDeath, modeName, shareText, summary, type RunResult } from './ui/summary';
 import { earn, findCombos, pay, reward } from './ui/wallet';
 import { bindArrange } from './ui/arrange';
 import { SettingsMenu } from './ui/settings';
@@ -59,6 +66,10 @@ interface Setup {
   booster: BoosterId | null;
   /** What an Obsession run is about. */
   twist: TwistId | null;
+  /** Where Classic is played. Null: the plain arena. */
+  arena: ArenaId | null;
+  /** What is special about a daily challenge. */
+  rule: DailyRuleId | null;
   /** A friend's score to beat. */
   target: number | null;
   /** The day whose challenge this is. */
@@ -126,8 +137,14 @@ async function start(): Promise<void> {
     renderer.reset(game!);
     audio.startRound(Math.min(8, game!.crowd?.size ?? game!.ghosts.length), !!game!.boss);
     setMode('countdown');
-    const twists = game!.twists.map((t) => twistOf(t.id));
-    if (twists.length) renderer.announce(twists.map((t) => t.hint).join('. '), 5);
+    // Boss fights have no arena. The daily rule is worth a line only once.
+    const hints = [
+      ...(game!.arena ? [ARENAS[game!.arena.id].hint] : []),
+      ...game!.twists.map((t) => twistOf(t.id).hint),
+      ...(game!.special && !game!.special.arena && game!.round === 1 ? [game!.special.help] : []),
+    ];
+    if (hints.length) renderer.announce(hints.join('. '), 5);
+    renderer.rival = rivalOf(loadRivals());
   };
 
   /** Names go once you have spent a round with an enemy. */
@@ -150,7 +167,7 @@ async function start(): Promise<void> {
     renderer.reset(g);
     const endless = !g.mode.timed && g.round === 1;
     ui.show({
-      title: endless ? 'Endless' : fresh.length > 1 ? 'New enemies' : 'New enemy',
+      title: endless ? 'Endless' : meetTitle(fresh),
       body: endless ? `There are no rounds and no clock. Every ${g.quota} cores or so bring an upgrade, and a kill counts as 3. Take too long and the enemies get tougher. You start against:` : '',
       content: meetCards(fresh),
       buttons: [
@@ -164,29 +181,33 @@ async function start(): Promise<void> {
   const query = new URLSearchParams(location.search);
   const challenge = parseChallenge(query.get('run'));
 
-  const randomRun = (
-    difficulty: DifficultyId, gameMode: ModeId, twist: TwistId | null = null, booster: BoosterId | null = null,
-  ): Setup => ({
-    difficulty, mode: gameMode, twist, booster, ship: loadWallet().ship,
+  const randomRun = (difficulty: DifficultyId, gameMode: ModeId, more: Partial<Setup> = {}): Setup => ({
+    difficulty, mode: gameMode, ship: loadWallet().ship, twist: null, booster: null, arena: null, rule: null,
     seed: Number(query.get('seed')) || crypto.getRandomValues(new Uint32Array(1))[0]!,
-    target: null, day: null,
+    target: null, day: null, ...more,
   });
   const dailyRun = (): Setup => {
     const day = dayOf(new Date());
     // One difficulty and one ship for everyone, so scores can be compared.
-    return { seed: dailySeed(day), difficulty: 'medium', mode: 'classic', ship: FIRST_SHIP, booster: null, twist: null, target: null, day };
+    return {
+      seed: dailySeed(day), difficulty: 'medium', mode: 'classic', ship: FIRST_SHIP, booster: null, twist: null,
+      arena: null, rule: ruleOn(day), target: null, day,
+    };
   };
   const challengeRun = (): Setup => {
     if (!challenge) return randomRun(loadDifficulty(), loadMode());
-    const { seed, difficulty, mode: gameMode, ship, twist, score } = challenge;
+    const { seed, difficulty, mode: gameMode, ship, twist, arena, rule, score } = challenge;
     // A friend's link to today's challenge counts as playing it.
     const today = dailyRun();
-    const isToday = seed === today.seed && difficulty === today.difficulty && gameMode === today.mode;
-    return { seed, difficulty, mode: gameMode, ship, twist, booster: null, target: score, day: isToday ? today.day : null };
+    const isToday = seed === today.seed && difficulty === today.difficulty && gameMode === today.mode && rule === today.rule;
+    return { seed, difficulty, mode: gameMode, ship, twist, arena, rule, booster: null, target: score, day: isToday ? today.day : null };
   };
   let setup: Setup = {
-    seed: 0, difficulty: 'medium', mode: 'classic', ship: FIRST_SHIP, booster: null, twist: null, target: null, day: null,
+    seed: 0, difficulty: 'medium', mode: 'classic', ship: FIRST_SHIP, booster: null, twist: null, arena: null, rule: null,
+    target: null, day: null,
   };
+  /** How often you broke each of your ghosts in this run, by its round. */
+  const broken = new Map<number, number>();
 
   const know = (gameMode: ModeId) => {
     met = loadMet(gameMode);
@@ -204,7 +225,8 @@ async function start(): Promise<void> {
     audio.unlock();
     stopRestart();
     setup = next;
-    if (import.meta.env.DEV && (Number(query.get('round')) > 1 || query.has('twist') || query.has('mode'))) {
+    broken.clear();
+    if (import.meta.env.DEV && ['round', 'twist', 'mode', 'arena', 'rule'].some((k) => query.has(k))) {
       void skipAhead(Number(query.get('round')) || 1);
       return;
     }
@@ -247,7 +269,7 @@ async function start(): Promise<void> {
     if (isFixed()) return newRun(setup);
     // Starting over in the first round does not use up what you paid for.
     const unused = game && game.round === 1 && (game.status === 'playing' || game.status === 'choosing');
-    newRun(randomRun(setup.difficulty, setup.mode, setup.twist, unused ? setup.booster : null));
+    newRun(randomRun(setup.difficulty, setup.mode, { twist: setup.twist, arena: setup.arena, booster: unused ? setup.booster : null }));
   };
 
   const chooseMode = () => {
@@ -272,7 +294,7 @@ async function start(): Promise<void> {
     ui.show({
       title: 'Obsession: pick your twist',
       body: '',
-      content: twistMenu(twist, (id) => loadTwistBest('obsession', id), (id) => (twist = id)),
+      content: twistMenu(twist, (id) => loadKindBest('obsession', id), (id) => (twist = id)),
       buttons: [
         {
           label: 'Play this twist',
@@ -287,17 +309,22 @@ async function start(): Promise<void> {
   };
 
   const chooseDifficulty = (
-    gameMode: ModeId, twist: TwistId | null = null, packed: Packed = { ship: loadWallet().ship, booster: null },
+    gameMode: ModeId, twist: TwistId | null = null, packed: Packed = { ship: loadWallet().ship, booster: null, ...(gameMode === 'classic' ? { arena: loadArena() } : {}) },
   ) => {
-    const back = () => chooseDifficulty(gameMode, twist, { ship: loadWallet().ship, booster: packed.booster });
+    const back = () => chooseDifficulty(gameMode, twist, { ...packed, ship: loadWallet().ship });
+    // Each arena has its own best scores.
+    const cards = () => DIFFICULTY_IDS.map((id) => {
+      const arena = packed.arena ?? null;
+      return difficultyCard(DIFFICULTIES[id], loadBest(id, gameMode, twist ?? arena), () => {
+        saveDifficulty(id);
+        newRun(randomRun(id, gameMode, { twist, arena, booster: charge(packed.booster) }));
+      });
+    });
     ui.show({
       title: `${twist ? twistOf(twist).name : MODES[gameMode].name}: choose a difficulty`,
       body: '',
-      content: loadoutPicker(packed, () => openShop(back)),
-      cards: DIFFICULTY_IDS.map((id) => difficultyCard(DIFFICULTIES[id], loadBest(id, gameMode, twist), () => {
-        saveDifficulty(id);
-        newRun(randomRun(id, gameMode, twist, charge(packed.booster)));
-      })),
+      content: loadoutPicker(packed, () => openShop(back), () => ui.setCards(cards())),
+      cards: cards(),
       focusCard: DIFFICULTY_IDS.indexOf(loadDifficulty()),
       buttons: [{ label: 'Back', quiet: true, action: twist ? chooseObsession : chooseMode }],
     });
@@ -315,6 +342,29 @@ async function start(): Promise<void> {
       buttons: [{ label: 'Back', quiet: true, action: back }],
     });
   };
+  /** What is special today, before you commit to it. */
+  const showDaily = () => {
+    const run = dailyRun();
+    const rule = dailyRule(run.rule!);
+    const played = loadDaily(run.day!);
+    const streak = loadStreak();
+    const days = streakOn(streak, run.day!);
+    const icon = rule.arena ? [arenaIcon(rule.arena)] : [];
+    ui.show({
+      title: 'Daily challenge',
+      body: `${dayName(run.day!)}. The same run for everyone: Classic on Medium in the ${SHIPS[FIRST_SHIP].name}, with one special rule.`,
+      content: make('div', 'daily-rule', make('span', 'card-label', 'Today'), ...icon,
+        make('strong', '', rule.name), make('p', '', rule.help),
+        make('p', 'daily-facts', played.tries ? `Your best today: ${points(played.best)} (${plural(played.tries, 'try').replace('trys', 'tries')}).` : 'Not played today yet.',
+          days ? ` Streak: ${plural(days, 'day')}${played.tries ? '' : ', play today to keep it'}.` : '',
+          streak.best > days ? ` Longest: ${plural(streak.best, 'day')}.` : '')),
+      buttons: [
+        { label: played.tries ? 'Play again' : 'Play today’s run', action: () => newRun(run) },
+        { label: 'Back', quiet: true, action: showTitle },
+      ],
+    });
+  };
+
   /** The run the link asked for, or one of your own. */
   const firstRun = () => (challenge ? newRun(challengeRun()) : chooseMode());
 
@@ -336,13 +386,17 @@ async function start(): Promise<void> {
   addEventListener('keyup', (e) => e.code === 'KeyR' && stopRestart());
   addEventListener('blur', stopRestart);
 
-  /** Dev only: ?round=5&mode=twist&twist=lava,frozen lets the test bot play the earlier rounds for you. */
+  /** Dev only: ?round=5&mode=twist&twist=lava,frozen or ?arena=embers or ?rule=double lets the test bot play the earlier rounds for you. */
   const skipAhead = async (target: number) => {
     const { playBot } = await import('../tests/bot');
     const forced = query.get('twist')?.split(',').filter((id) => TWISTS.some((t) => t.id === id)) as TwistId[] | undefined;
     const wanted = query.get('mode');
     const gameMode = isMode(wanted) ? wanted : forced ? 'twist' : setup.mode;
-    const loadout = { ship: setup.ship, booster: setup.booster, twist: gameMode === 'obsession' ? forced?.[0] ?? 'blackout' : null };
+    const [arena, rule] = [query.get('arena'), query.get('rule')];
+    const loadout = {
+      ship: setup.ship, booster: setup.booster, twist: gameMode === 'obsession' ? forced?.[0] ?? 'blackout' as const : null,
+      arena: isArena(arena) ? arena : setup.arena, rule: isDailyRule(rule) ? rule : setup.rule,
+    };
     know(gameMode);
     if (target === 1) {
       game = new Game(setup.seed, setup.difficulty, gameMode, loadout);
@@ -396,7 +450,7 @@ async function start(): Promise<void> {
     ui.show({
       title: 'Boss beaten',
       tone: 'good',
-      body: `You win back a heart, up to ${PLAYER.hearts}.`,
+      body: `You win back a heart, up to ${g.maxHearts}.`,
       prompt: 'Choose one ghost to erase forever',
       cards: g.tracks.map((t) =>
         ghostCard(t, ghostColor(t.round), () => {
@@ -447,8 +501,10 @@ async function start(): Promise<void> {
     const kept = points(Math.floor(g.score * SCORE.keptOnDeath));
     const ghosts = g.tracks.length - (erase === null ? 0 : 1);
     const { timed } = g.mode;
+    const titan = g.titanOf(next);
     const body = erase !== null ? `Ghost ${erase} is gone for good.`
-      : !timed ? (next === ROUND.bossEvery ? 'Next you face yourself: a boss made of the last minutes you played.' : '')
+      : !timed ? (titan ? `${TITANS[titan].name} is next. ${TITANS[titan].help}`
+        : g.mode.isBoss(next) && !g.tracks.length ? '' : g.mode.isBoss(next) ? 'Next you face yourself: a boss made of the last minutes you played.' : '')
       : g.round === 1 ? 'That round is now a ghost that repeats everything you did. Shoot it when you meet it.'
       : g.mode.id !== 'classic' ? ''
       : next === SWAP.round ? 'Your ghosts aim at you again. Break one and you teleport to where it was.'
@@ -480,26 +536,42 @@ async function start(): Promise<void> {
       console.info(`[replay] seed ${log.seed}: ${same ? 'exact match' : 'MISMATCH'}`);
     }
     const difficulty = g.difficulty.id;
-    const best = loadBest(difficulty, g.mode.id, g.obsession);
-    if (g.finalScore > best && !practice) saveBest(difficulty, g.mode.id, g.obsession, g.finalScore);
+    const kind: RunKind | null = g.obsession ?? g.picked;
+    // A day's special rule makes scores that no other run can be measured against.
+    const best = g.special ? null : loadBest(difficulty, g.mode.id, kind);
+    if (best !== null && g.finalScore > best && !practice) saveBest(difficulty, g.mode.id, kind, g.finalScore);
     const earned = practice ? 0 : creditsFor(g.finalScore);
     const { wallet, won: prizes } = reward(earn(loadWallet(), earned), practice ? {} : {
       hardWin: g.won && difficulty === 'hard',
       allCombos: loadWallet().combos.length === COMBOS.length,
     });
-    if (!practice) saveWallet(wallet);
-    let daily = null;
-    if (setup.day && !practice) {
-      const before = loadDaily(setup.day);
-      daily = { ...before, best: Math.max(before.best, g.finalScore), tries: before.tries + 1 };
-      saveDaily(daily);
-    }
-    audio.menu(g.status === 'dead' ? 'fall' : 'bank');
-
     const dead = g.status === 'dead';
+    let daily: RunResult['daily'] = null;
+    let rival: string | null = null;
+    if (!practice) {
+      saveWallet(wallet);
+      const killer = dead && g.lastHurt && g.lastHurt.owner > 0 ? g.lastHurt.owner : null;
+      const rivals = afterRun(loadRivals(), killer, broken);
+      saveRivals(rivals);
+      const known = rivalOf(rivals);
+      // Only when it had a part in this run.
+      if (known !== null && (killer === known || broken.has(known))) rival = rivalText(rivals);
+      if (setup.day) {
+        const before = loadDaily(setup.day);
+        const played = { ...before, best: Math.max(before.best, g.finalScore), tries: before.tries + 1 };
+        saveDaily(played);
+        const streak = playedOn(loadStreak(), setup.day);
+        saveStreak(streak);
+        const days = streakOn(streak, setup.day);
+        daily = { ...played, streak: days > 1 ? `Daily streak: ${plural(days, 'day')} in a row` : 'Day 1 of a new daily streak' };
+      }
+    }
+    broken.clear();
+    audio.menu(dead ? 'fall' : 'bank');
+
     const wonNow = g.won;
     const gotAway = !dead && !g.won && g.round === g.mode.final;
-    ui.show({
+    const showEnd = (afterPlay: boolean) => ui.show({
       tone: dead ? 'bad' : wonNow ? 'good' : 'gold',
       title: dead ? causeOfDeath(g) : wonNow ? 'You outlived yourself' : gotAway ? 'The boss got away' : 'Score banked',
       body: (dead
@@ -509,16 +581,37 @@ async function start(): Promise<void> {
         : g.mode.timed ? `You walked away after round ${g.round}.` : `You walked away after ${plural(g.depth, 'core')}.`)
         + (prizes.length ? `\nNew in your shop: ${prizes.map((id) => lookOf(id).name).join(' and ')}, for free.` : ''),
       content: summary({
-        game: g, best, practice, daily, target: practice ? null : setup.target,
+        game: g, best, practice, daily, rival, target: practice ? null : setup.target,
         credits: { earned, total: wallet.credits },
         ghostColor: (round) => `#${ghostColor(round).toString(16).padStart(6, '0')}`,
       }),
       buttons: [
         { label: isFixed() ? 'Try again' : 'Play again', action: again },
         { label: canChallenge(g) ? 'Challenge a friend' : 'Share your score', quiet: true, action: (button) => void share(g, button) },
+        { label: 'Score picture', quiet: true, action: () => showPicture(g, () => showEnd(false)) },
         { label: 'Menu', quiet: true, action: showTitle },
       ],
-      afterPlay: true,
+      afterPlay,
+    });
+    showEnd(true);
+  };
+
+  const showPicture = (g: Game, back: () => void) => {
+    const site = `${location.host}${location.pathname}`.replace(/\/$/, '');
+    const canvas = drawScore(g, setup.day && dayName(setup.day), site);
+    ui.show({
+      title: 'Your score picture',
+      body: '',
+      content: picturePreview(canvas),
+      buttons: [
+        ...(canSharePicture() ? [{ label: 'Share', action: () => void sharePicture(canvas) }] : []),
+        { label: 'Save picture', quiet: canSharePicture(), action: () => void savePicture(canvas) },
+        {
+          label: 'Copy picture', quiet: true,
+          action: (button) => void copyPicture(canvas).then((ok) => (button.textContent = ok ? 'Copied! Now paste it' : 'Could not copy. Save it instead')),
+        },
+        { label: 'Back', quiet: true, action: back },
+      ],
     });
   };
 
@@ -528,7 +621,10 @@ async function start(): Promise<void> {
   const share = async (g: Game, button: HTMLButtonElement) => {
     // A link only helps if it leads somewhere others can open.
     const shareable = import.meta.env.DEV || (location.protocol === 'https:' && window.top === window);
-    const code = challengeCode({ seed: log.seed, score: g.finalScore, round: g.round, difficulty: g.difficulty.id, mode: g.mode.id, ship: g.model.id, twist: g.obsession });
+    const code = challengeCode({
+      seed: log.seed, score: g.finalScore, round: g.round, difficulty: g.difficulty.id, mode: g.mode.id, ship: g.model.id, twist: g.obsession,
+      arena: g.special ? null : g.picked, rule: g.special?.id ?? null,
+    });
     const link = shareable && !practice && canChallenge(g) ? `${location.origin}${location.pathname}?run=${code}` : null;
     const text = shareText(g, link, setup.day && dayName(setup.day));
     if (touch.active && navigator.share) {
@@ -546,7 +642,7 @@ async function start(): Promise<void> {
   /** The tutorial is a game of its own: nothing in it is logged or scored. */
   const startTutorial = () => {
     audio.unlock();
-    if (import.meta.env.DEV && /round|seed/.test(location.search)) return newRun(randomRun(loadDifficulty(), loadMode()));
+    if (import.meta.env.DEV && /round|seed|arena|rule/.test(location.search)) return newRun(randomRun(loadDifficulty(), loadMode()));
     const p = new Practice(crypto.getRandomValues(new Uint32Array(1))[0]!);
     game = p;
     owed = 0;
@@ -586,12 +682,17 @@ async function start(): Promise<void> {
     ui.show({
       title: 'Paused',
       body: !game || game instanceof Practice ? ''
+        : game.boss?.titan ? `${TITANS[game.boss.titan.id].name}: ${TITANS[game.boss.titan.id].help}`
         : game.boss ? `${game.mode.timed ? `Round ${game.round}` : 'Boss fight'}: break your ghosts, then the heart they protect.`
         : game.laws.reversed ? `Round ${game.round} on ${game.difficulty.name}: your past self has ${game.progress} of ${game.quota} cores.`
         : game.mode.timed ? `Round ${game.round} on ${game.difficulty.name}: ${game.progress} of ${game.quota} cores so far.`
         : `${modeName(game)} on ${game.difficulty.name}: ${plural(game.depth, 'core')} so far, ${game.progress} of ${game.quota} to the next upgrade.`,
-      ...(game && (game.player.upgrades.length || game.twists.length)
-        ? { content: upgradeChips(game.player.upgrades, twistRules(game.twists.map((t) => t.id))) } : {}),
+      ...(game && (game.player.upgrades.length || game.twists.length || game.arena || game.special)
+        ? { content: upgradeChips(game.player.upgrades, [
+          ...(game.special && !game.special.arena ? [ruleLine(game.special.name, game.special.help)] : []),
+          ...(game.arena ? [ruleLine(ARENAS[game.arena.id].name, ARENAS[game.arena.id].help)] : []),
+          ...twistRules(game.twists.map((t) => t.id)),
+        ]) } : {}),
       buttons: [
         { label: 'Resume', action: resume },
         ...(game instanceof Practice
@@ -664,6 +765,9 @@ async function start(): Promise<void> {
         renderer.onEvents(game, game.events);
         audio.onEvents(game, game.events);
         haptics.onEvents(game, game.events);
+        for (const e of game.events) {
+          if (e.type === 'ghostKilled' && e.round > 0) broken.set(e.round, (broken.get(e.round) ?? 0) + 1);
+        }
         if (game.events.some((e) => e.type === 'playerHit' || e.type === 'quotaMissed')) {
           slowMotion.start();
           if (game.status !== 'playing') ending = SLOW_MOTION.ending;
@@ -709,10 +813,12 @@ async function start(): Promise<void> {
     lesson.hide();
     game = null;
     ui.hideHud();
-    const today = loadDaily(dayOf(new Date()));
+    const day = dayOf(new Date());
+    const today = loadDaily(day);
     const lines = ['Every round, you fight everyone you’ve ever been.'];
     if (challenge) {
-      lines.push(`You’ve been challenged: beat ${points(challenge.score)} points in ${MODES[challenge.mode].name}${challenge.twist ? ` (${twistOf(challenge.twist).name})` : ''} on ${DIFFICULTIES[challenge.difficulty].name}${
+      lines.push(`You’ve been challenged: beat ${points(challenge.score)} points in ${MODES[challenge.mode].name}${challenge.twist ? ` (${twistOf(challenge.twist).name})` : ''}${
+        challenge.arena ? ` (${ARENAS[challenge.arena].name})` : challenge.rule ? ` (${dailyRule(challenge.rule).name})` : ''} on ${DIFFICULTIES[challenge.difficulty].name}${
         MODES[challenge.mode].timed ? `, set in round ${challenge.round}` : ''}. You fly their ship, the ${SHIPS[challenge.ship].name}.`);
       if (!challenge.sameRules) lines.push('The game has changed since, so this run won’t match theirs exactly.');
     }
@@ -721,6 +827,12 @@ async function start(): Promise<void> {
       ...(today.tries ? [`Today’s challenge: ${points(today.best)}.`] : []),
     ];
     if (bests.length) lines.push(bests.join(' '));
+    const days = streakOn(loadStreak(), day);
+    const news = [
+      ...(days ? [`Daily streak: ${plural(days, 'day')}.${loadStreak().last === day ? '' : ' Play today to keep it.'}`] : []),
+      ...[rivalText(loadRivals())].filter((t) => t !== null),
+    ];
+    if (news.length) lines.push(news.join(' '));
 
     const accept = { label: 'Accept challenge', action: () => newRun(challengeRun()) };
     const experienced = hasPlayed() || loadTaught();
@@ -732,7 +844,7 @@ async function start(): Promise<void> {
         ? [
           ...(challenge ? [accept] : []),
           { label: challenge ? 'Random run' : 'Play', quiet: !!challenge, action: chooseMode },
-          { label: 'Daily challenge', quiet: true, action: () => newRun(dailyRun()) },
+          { label: 'Daily challenge', quiet: true, action: showDaily },
           { label: `Shop: ${plural(loadWallet().credits, 'credit')}`, quiet: true, action: () => openShop(showTitle) },
           { label: 'Tutorial', quiet: true, action: startTutorial },
         ]

@@ -96,7 +96,7 @@ export class Shrink extends Twist {
   override step(): void {
     const { game } = this;
     const { close, startAfter, maxX, maxY, knock } = TWIST.shrink;
-    if (game.tick >= startAfter) this.closed = Math.min(1, this.closed + game.rate / close);
+    if (game.tick >= startAfter) this.closed = Math.min(game.boss?.titan ? TWIST.shrink.titanMost : 1, this.closed + game.rate / close);
     const x = maxX * this.closed;
     const y = maxY * this.closed;
     game.field = { x0: x, y0: y, x1: ARENA.w - x, y1: ARENA.h - y };
@@ -125,7 +125,7 @@ export class Shrink extends Twist {
     this.closed = Math.max(0, this.closed - TWIST.shrink.pushBack);
   }
   override killed(g: Ghost): void {
-    if (g.role === 'self') this.smashed();
+    if (g.role === 'self' || g.role === 'titan') this.smashed();
   }
 
   /** Right beside a wall, so you have to go there before it does. */
@@ -202,7 +202,7 @@ export class Lasers extends Twist {
     this.smashedSoFar++;
   }
   override killed(g: Ghost): void {
-    if (g.role === 'self') this.smashedSoFar++;
+    if (g.role === 'self' || g.role === 'titan') this.smashedSoFar++;
   }
 
   override state(): number[] {
@@ -250,8 +250,10 @@ export class Lava extends Twist {
     if (game.player.invuln === 0 && game.bodies.some((b) => this.burns(b.x, b.y))) game.hurtPlayer('lava', 0);
   }
 
-  burns(x: number, y: number): boolean {
-    return this.tiles[this.tileAt(x, y)]! < 0;
+  /** soon: or about to, within so many ticks. */
+  burns(x: number, y: number, soon = 0): boolean {
+    const left = this.tiles[this.tileAt(x, y)]!;
+    return left < 0 || (left > 0 && left < soon);
   }
 
   /** On ground that is still safe, and not about to go. */
