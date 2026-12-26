@@ -138,7 +138,7 @@ export function stepAllies(game: Game): void {
       if (d < nearest) [nearest, goal] = [d, o];
     };
     for (const o of game.ghosts) if (game.canHurt(o)) consider(o);
-    if (!goal) for (const c of game.cores) if (c.team !== 1) consider(c);
+    if (!goal) for (const c of game.cores) if (c.team !== 1 && c.fake === undefined) consider(c);
     if (!goal) continue;
     const { x, y } = goal as { x: number; y: number };
     g.aim = aimAlong(x - g.x, y - g.y);

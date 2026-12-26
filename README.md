@@ -8,7 +8,7 @@ Free, on a computer or a phone. There is nothing to install, but you can put it 
 
 ![Round 9: six past selves, all shooting at once](docs/round-9.png)
 
-A round lasts 25 seconds. Everything you do in it is recorded, and in the next round that
+A round lasts 25 seconds, the first two of Classic a little less. Everything you do in it is recorded, and in the next round that
 recording comes back as a ghost that flies your path and fires your shots. So does the one
 after that. Play aggressively and you score more, but you also build the enemies that will
 finish you off.
@@ -20,7 +20,8 @@ finish you off.
 - **Choose a weapon.** Blaster, shotgun, charge beam or boomerang blade, all free, each with its own kick and sound. Your ghosts use the one you had.
 - **Catch and throw.** Hold Grab to catch bullets around you, let go to fling them back. Break a ghost with a caught
   bullet and it fights for you in the next round.
-- **Watch for surprises.** In Classic a meteor shower, a core rush or a bounty can start mid-round.
+- **Watch for surprises.** In Twist, most rounds bring one midway: a meteor shower, a core rush, a bounty, a gravity
+  flip, a thunderstorm, a rage in which everyone charges at you, or fake cores. Those are lime green, and nothing else is.
 - **Bank or risk.** Bank your score and leave, or play on. If you die, you keep a quarter.
 - **Beat the bosses.** In rounds 5 and 10 your ghosts fight as one. In round 10, breaking one
   teleports you to where it was. Beat that one and you have won.

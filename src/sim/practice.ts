@@ -84,6 +84,10 @@ export class Practice extends Game {
     return false;
   }
 
+  protected override get opens(): boolean {
+    return false;
+  }
+
   protected override get canGrab(): boolean {
     return false;
   }

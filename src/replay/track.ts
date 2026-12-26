@@ -47,6 +47,28 @@ export function extend(t: Track): Track {
   return longer;
 }
 
+/** The same dash, but the other way: it ends where it began. */
+export const dashBack = (flags: number): number =>
+  (flags & ~(TRACK_DASH_START | TRACK_DASH_END))
+  | (flags & TRACK_DASH_START ? TRACK_DASH_END : 0) | (flags & TRACK_DASH_END ? TRACK_DASH_START : 0);
+
+/**
+ * A round that ended early leaves a ghost for longer ones: it turns around and flies back the way
+ * it came, still shooting. Ultimates and throws happen only once.
+ */
+export function flyBack(t: Track, recorded: number): void {
+  for (let i = recorded; i < t.x.length && recorded > 0; i++) {
+    // There and back again, however short it was.
+    const lap = i % (2 * recorded);
+    const at = lap < recorded ? lap : 2 * recorded - 1 - lap;
+    const flags = t.flags[at]! & ~(TRACK_ULTIMATE | TRACK_THROW);
+    t.x[i] = t.x[at]!;
+    t.y[i] = t.y[at]!;
+    t.aim[i] = t.aim[at]!;
+    t.flags[i] = lap < recorded ? flags : dashBack(flags);
+  }
+}
+
 /** A piece of a longer recording. If that is not long enough, it ends standing still. */
 export function cut(
   t: Track, from: number, ticks: number, recorded: number, round: number, upgrades: readonly UpgradeId[],

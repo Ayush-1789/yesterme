@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ARENA, BULLET, GHOST, PLAYER, ROUND, SCORE, UPGRADE } from '../src/config/balance';
+import { ARENA, BULLET, GHOST, PLAYER, SCORE, UPGRADE } from '../src/config/balance';
 import { createRunLog, hashGame, replayRun } from '../src/replay/runLog';
 import { BTN, commandAim, packCommand } from '../src/sim/command';
 import { Game } from '../src/sim/game';
@@ -53,7 +53,7 @@ describe('ghosts', () => {
     const game = new Game(7);
     const path: [number, number, number][] = [];
     let shots = 0;
-    for (let t = 0; t < ROUND.ticks; t++) {
+    for (let t = 0; t < game.roundTicks; t++) {
       const move = [BTN.right, BTN.down, BTN.left, BTN.up][Math.floor(t / 40) % 4]!;
       game.step(packCommand(move | BTN.fire | (t % 150 === 0 ? BTN.dash : 0), t));
       path.push([game.player.x, game.player.y, game.player.aim]);
@@ -61,7 +61,6 @@ describe('ghosts', () => {
     }
     game.player.hearts = 99;
     advance(game);
-    game.surprises = null; // it may shoot too
     let ghostShots = 0;
     for (const expected of path) {
       game.step(packCommand(0, 0));
@@ -184,7 +183,7 @@ describe('score and choices', () => {
     for (let seed = 0; seed < 60; seed++) {
       const game = new Game(seed);
       game.player.hearts = 1;
-      game.tick = ROUND.ticks - 1;
+      game.tick = game.roundTicks - 1;
       game.progress = 99;
       game.step(0);
       expect(game.offers.length).toBe(UPGRADE.offers);

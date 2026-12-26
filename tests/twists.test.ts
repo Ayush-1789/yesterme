@@ -19,6 +19,7 @@ function arena(id: TwistId): Game {
   const g = new Game(5, 'medium', 'twist');
   g.twistOffers = [[id]];
   g.chooseTwist(0);
+  g.surprises = null;
   g.crowd = null;
   g.arrivals = [];
   g.ghosts = [];
@@ -43,6 +44,7 @@ function haunted(id: TwistId): Game {
   }
   g.twistOffers = [[id]];
   g.chooseTwist(0);
+  g.surprises = null;
   g.cores = [];
   g.player.invuln = 0;
   return g;

@@ -45,8 +45,10 @@ export function hazard(game: Game, x: number, y: number, t: number): number {
   }
   for (const m of game.surprises?.meteors ?? []) if (Math.abs(m.left - t) < 14 || t === 25) near(m.x, m.y, 100, 10);
   if (game.surprises?.kind === 'rush' && game.surprises.left - t < 20) {
-    for (const c of game.cores) if (c.extra) near(c.x, c.y, 90, 6);
+    for (const c of game.cores) if (c.extra && c.fake === undefined) near(c.x, c.y, 90, 6);
   }
+  // They go off at any shot, so it stays out of the middle of them.
+  for (const c of game.cores) if (c.fake !== undefined) near(c.x, c.y, c.fake < Infinity ? 150 : 90, c.fake < Infinity ? 8 : 3);
   const { marked } = game.surprises ?? {};
   if (marked?.alive && game.surprises!.left - t < 20) near(marked.x, marked.y, 130, 6);
   if (arena instanceof Clockwork) {
@@ -95,7 +97,7 @@ export function botCommand(game: Game): number {
   const loose = one?.loose && !one.loose.taken ? [one.loose] : null;
   const self = game.laws.reversed ? enemies.filter((g) => dist(g) < 600) : [];
   const targets = loose ?? (self.length ? self : null) ?? [
-    ...game.cores.filter((c) => c.team !== 1 && game.sees(c.x, c.y)),
+    ...game.cores.filter((c) => c.team !== 1 && c.fake === undefined && game.sees(c.x, c.y)),
     ...enemies.filter((g) => !g.shielded && !g.dashing && !blocksFront(g, aimAlong(g.x - p.x, g.y - p.y))),
   ];
   /** How close it wants to be. */

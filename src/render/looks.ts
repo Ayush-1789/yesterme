@@ -4,7 +4,7 @@ import { ENEMIES, OWNER, enemyOf, titanOfOwner, type EnemyId, type Threat } from
 import type { DropId } from '../config/drops';
 import type { ShipId, UltimateId } from '../config/ships';
 import type { BoosterId } from '../config/shop';
-import { SURPRISES } from '../config/surprises';
+import { FAKE_COLOR, SURPRISES } from '../config/surprises';
 import type { UpgradeId } from '../config/upgrades';
 import type { WeaponId } from '../config/weapons';
 import type { IconId } from './icons';
@@ -71,9 +71,9 @@ export const UPGRADE_ICONS: Readonly<Record<UpgradeId, IconId>> = {
   rapid: 'minigun', seeker: 'missile-swarm', tail: 'scorpion-tail', shield: 'checked-shield', heavy: 'cannon',
 };
 
-/** One for each round that can leave a ghost. No cyan or gold: those are you and the cores. */
+/** One for each round that can leave a ghost. No cyan, gold or lime: those are you, the cores and the fake cores. */
 const GHOST_COLORS = [
-  0xff5fa2, 0x6f8fff, 0xff8a3d, 0x62f08c, 0xd9a688, 0xa974ff, 0xff4f4f, 0xb4e643, 0xf56bff,
+  0xff5fa2, 0x6f8fff, 0xff8a3d, 0x62f08c, 0xd9a688, 0xa974ff, 0xff4f4f, 0xb4c2dd, 0xf56bff,
 ];
 export const SHADOW_COLOR = 0xf4f0ff;
 const ECHO_COLOR = 0xb7a6ff;
@@ -86,6 +86,7 @@ export const ghostColor = (round: number): number =>
 function enemyColor(owner: number): number | null {
   if (owner === OWNER.arena) return ARENAS.bumpers.color;
   if (owner === OWNER.surprise) return SURPRISES.rush.color;
+  if (owner === OWNER.fake) return FAKE_COLOR;
   const enemy = enemyOf(owner);
   return enemy ? ENEMY_LOOKS[enemy.id].color : titanOfOwner(owner)?.color ?? null;
 }

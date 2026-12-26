@@ -23,6 +23,7 @@ export function nameOf(owner: number): string {
   if (titan) return titan.name;
   if (owner === OWNER.arena) return 'A bumper';
   if (owner === OWNER.surprise) return 'A bursting core';
+  if (owner === OWNER.fake) return 'A fake core';
   if (owner > 0) return `Ghost ${owner}`;
   if (owner === OWNER.echo) return 'Your echo';
   if (owner === OWNER.mirror) return 'Your mirror';

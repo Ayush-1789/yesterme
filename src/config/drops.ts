@@ -18,7 +18,7 @@ export interface DropInfo {
 
 export const DROPS: Readonly<Record<DropId, DropInfo>> = {
   giant: {
-    id: 'giant', name: 'Giant', help: 'Giant! Nothing can hurt you: crush them', color: 0x9dff5a,
+    id: 'giant', name: 'Giant', help: 'Giant! Nothing can hurt you: crush them', color: 0x4dffa6,
     clashes: ['twins', 'noGuns'],
   },
   flame: {
