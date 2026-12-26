@@ -1,4 +1,4 @@
-import { Application, Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
+import { Application, Container, Graphics, Text } from 'pixi.js';
 import {
   ARENA, BOSS, BULLET, COMBO, CORE, PLAYER, GHOST, ULTIMATE, UPGRADE,
 } from '../config/balance';
@@ -9,6 +9,7 @@ import { lookOf } from '../config/shop';
 import { bladeAngle, type Beam, type Game, type GameEvent, type Ghost, type Ship } from '../sim/game';
 import { ENEMY_LOOKS, SHADOW_COLOR, ghostColor, labelOf } from './looks';
 import { ArenaView } from './arenaView';
+import { SpritePool } from './spritePool';
 import { SHIP_STYLES, createTextures, type ShipStyle, type Textures } from './textures';
 import { TitanView } from './titanView';
 import { TWIN_COLOR, TwistView } from './twistView';
@@ -31,33 +32,6 @@ const LEAP = 80;
 const MAX_PARTICLES = 500;
 /** Radius of the ring texture as drawn at particle size 1. */
 const RING_RADIUS = 56;
-
-/** Grows on demand and hides what a frame does not use. */
-class SpritePool {
-  private sprites: Sprite[] = [];
-  private used = 0;
-  constructor(
-    private readonly parent: Container, private readonly texture: Texture,
-    private readonly blendMode: 'add' | 'normal' = 'add',
-  ) {}
-  begin(): void {
-    this.used = 0;
-  }
-  next(): Sprite {
-    let s = this.sprites[this.used];
-    if (!s) {
-      s = new Sprite({ texture: this.texture, anchor: 0.5, blendMode: this.blendMode });
-      this.sprites.push(s);
-      this.parent.addChild(s);
-    }
-    this.used++;
-    s.visible = true;
-    return s;
-  }
-  end(): void {
-    for (let i = this.used; i < this.sprites.length; i++) this.sprites[i]!.visible = false;
-  }
-}
 
 interface Particle {
   x: number; y: number; vx: number; vy: number;
