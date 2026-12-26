@@ -27,6 +27,8 @@ import { changeBots, distinctNames, everyone, nextSides, planFor, problemWith, r
 import { serverAddress, wakeServer } from './server';
 import { FightView, colorsFor } from './view';
 
+/** Online, a command has 20 bits. Buttons beyond those are only for playing alone. */
+const ONLINE_BITS = (1 << 20) - 1;
 const TICK = 1 / TICK_RATE;
 /** A server that has to wake up takes about a minute. Say so once it is clear that this one does. */
 const WAKING_AFTER_MS = 4000;
@@ -449,10 +451,10 @@ export async function createOnline({ ui, input, touch, audio, leave: backToTitle
     if (!input.enabled) return packCommand(0, you.aim) | taps;
     const aim = () => nearestAim(f, seat);
     // Thumbs that do not aim: the gap in a ring goes to the side where nobody is.
-    const cmd = input.command(you.x, you.y, ARENA.w, () => {
+    const cmd = (ONLINE_BITS & input.command(you.x, you.y, ARENA.w, () => {
       const at = aim();
       return boss && at !== null ? (at + AIM_STEPS / 2) & (AIM_STEPS - 1) : at;
-    }) | taps;
+    })) | taps;
     if (!boss || !touch.active || !(cmd & (BTN.dash | withSlot(0, 3)))) return cmd;
     return (cmd & ~(1023 << 6)) | ((aim() ?? commandAim(cmd)) << 6);
   };

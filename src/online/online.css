@@ -186,3 +186,6 @@ body:not(.online) #online-hud, .online #arena canvas:not(.fight), body:not(.onli
 .touch #panel .lobby .emote { padding: 0 0.3em; font-size: 18px; }
 .touch #panel:has(.lobby) h1 { font-size: 18px; }
 .touch #panel:has(.lobby) .action { padding: 0.35em 1.1em; font-size: 14px; }
+
+/* Grabbing is only for playing alone. */
+#touch #touch-grab:is(.online *) { display: none; }
