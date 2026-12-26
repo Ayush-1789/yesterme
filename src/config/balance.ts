@@ -99,8 +99,14 @@ export const BOSS = {
     warn: sec(0.9), lock: sec(0.4), speed: perSec(950), wallMargin: 95, stun: sec(1.6),
     stunDamageScale: 2,
   },
-  /** Your ghosts fly off to replay a piece of their rounds, then come back. */
-  scatter: { travel: sec(0.75), hold: sec(4) },
+  /**
+   * Your ghosts fly off to places from their rounds, stay there shooting one at a time, then come
+   * back. The places are this far from you and from each other, if the recordings allow it.
+   */
+  scatter: {
+    travel: sec(1), hold: sec(4), wait: sec(0.75), shotGap: 44,
+    fromYou: 220, apart: 150, tries: 12, wallMargin: 50, sway: 22,
+  },
   /** From the final boss on, a broken heart turns into you, some seconds ago. */
   shadow: { delay: sec(3), rise: sec(1), hp: (round: number) => round * 16, extraTicks: sec(15) },
 } as const;
