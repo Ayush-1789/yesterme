@@ -5,7 +5,7 @@ import type { Track } from '../replay/track';
 import type { Game } from '../sim/game';
 import { twistOf } from '../config/twists';
 import { CREDITS } from '../config/shop';
-import { creditsChip, plural, points } from './dom';
+import { clockText, creditsChip, plural, points } from './dom';
 
 export const modeName = (game: Game): string =>
   (game.obsession ? `${game.mode.name}: ${twistOf(game.obsession).name}`
@@ -87,6 +87,7 @@ function drawing(game: Game, ghostColor: (round: number) => string): SVGSVGEleme
   const pick = (t: Track) => (killer === undefined ? '' : t.round === killer ? 'killer' : 'dim');
   const tracks = [...game.tracks].sort((a, b) => Number(a.round === killer) - Number(b.round === killer));
   svg.append(...tracks.map((t) => line(t, 0, ROUND.ticks, ghostColor(t.round), pick(t))));
+  if (game.mode.id === 'rush' && !dead) svg.append(line(game.path, 0, game.tick, '#7df9ff', 'you'));
   if (dead && game.tick > 1 && game.lastHurt?.how !== 'time') {
     const { x, y } = game.player;
     // Without a clock that can be minutes: the end is what counts.
@@ -104,6 +105,8 @@ export interface RunResult {
   /** Best score on this difficulty before this run. Null: a day's special rule, kept apart from the others. */
   best: number | null;
   practice: boolean;
+  /** The time to beat in Boss Rush, in ticks, or 0. */
+  fastest: number;
   /** Somebody's score to beat, on the same seed. */
   target: number | null;
   /** Your day so far, this run included, if this was the daily challenge. */
@@ -115,7 +118,7 @@ export interface RunResult {
   credits: { earned: number; total: number };
 }
 
-export function summary({ game, best, practice, target, daily, rival, ghostColor, credits }: RunResult): HTMLElement {
+export function summary({ game, best, fastest, practice, target, daily, rival, ghostColor, credits }: RunResult): HTMLElement {
   const root = document.createElement('div');
   root.className = 'summary';
   const add = (parent: HTMLElement, tag: string, className: string, text = '') => {
@@ -132,6 +135,7 @@ export function summary({ game, best, practice, target, daily, rival, ghostColor
   const lived = dead && game.lastHurt?.how !== 'time';
   add(picture, 'figcaption', '', lived
     ? (game.mode.id === 'classic' ? 'Your last flight, among the ghosts you made' : 'Your last flight')
+    : game.mode.id === 'rush' ? 'Your last fight'
     : !game.mode.timed
       ? 'How you flew before the last boss'
       : `Everyone you were: ${plural(game.tracks.length, 'ghost')}`);
@@ -148,6 +152,13 @@ export function summary({ game, best, practice, target, daily, rival, ghostColor
     : `${points(best - final)} short of your best`;
   if (verdict) add(side, 'div', best !== null && final > best && !practice ? 'summary-verdict new' : 'summary-verdict', verdict);
 
+  if (game.mode.id === 'rush' && game.won && !practice) {
+    const faster = !fastest || game.clock < fastest;
+    add(side, 'div', faster ? 'summary-verdict new' : 'summary-verdict',
+      !fastest ? `All five in ${clockText(game.clock)}!`
+        : faster ? `Fastest yet! Before: ${clockText(fastest)}`
+        : `Your fastest is ${clockText(fastest)}`);
+  }
   if (target !== null) {
     const ahead = final - target;
     add(side, 'div', ahead > 0 ? 'summary-verdict new' : 'summary-verdict',
@@ -173,7 +184,8 @@ export function summary({ game, best, practice, target, daily, rival, ghostColor
     add(row, 'dt', '', name);
     add(row, 'dd', '', value);
   };
-  fact('Cores smashed', points(stats.cores), 'gold');
+  if (game.mode.id === 'rush') fact('Clock', clockText(game.clock), 'gold');
+  else fact('Cores smashed', points(stats.cores), 'gold');
   fact(game.mode.id === 'classic' ? 'Ghosts killed' : 'Enemies killed', points(stats.ghosts), 'ghosts');
   fact('Near misses', `${points(stats.nearMisses)}, best streak ${stats.streak}`, 'you');
   fact('Bosses beaten', points(stats.bosses), 'hurt');
@@ -181,13 +193,15 @@ export function summary({ game, best, practice, target, daily, rival, ghostColor
   return root;
 }
 
-const SAME = { classic: 'cores', twist: 'twists to choose from', obsession: 'twist', endless: 'enemies' } as const;
+const SAME = { classic: 'cores', twist: 'twists to choose from', obsession: 'twist', endless: 'enemies', rush: 'bosses' } as const;
 
 /** Plain text for a chat message. The link, if there is one, starts the same run. */
 export function shareText(game: Game, link: string | null, day: string | null): string {
-  const where = game.mode.timed ? `round ${game.round}` : plural(game.depth, 'core');
+  const rush = game.mode.id === 'rush';
+  const where = game.mode.timed ? `round ${game.round}` : rush ? `${plural(game.stats.bosses, 'boss').replace('bosss', 'bosses')}` : plural(game.depth, 'core');
   const how = game.status === 'dead'
     ? `I fell ${game.mode.timed ? 'in' : 'after'} ${where}. ${causeOfDeath(game).replace(/\byou\b/gi, (w) => (w === 'You' ? 'I' : 'me')).replace(/^Your/, 'My')}.`
+    : game.won && rush ? `I beat all five bosses in ${clockText(game.clock)}.`
     : game.won ? `I outlived myself and banked it after round ${game.round}.`
     : `I banked it after ${where}.`;
   const lines = [

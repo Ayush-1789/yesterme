@@ -1,10 +1,11 @@
 import { ARENAS, isArena } from '../config/arenas';
 import { TITANS, isTitan } from '../config/bosses';
 import { ENEMIES, type Threat } from '../config/enemies';
-import { css, ghostColor } from '../render/looks';
+import type { ShipId } from '../config/ships';
+import { BOSS_ICON, ghostColor } from '../render/looks';
 import type { Game } from '../sim/game';
-import { make, svg } from './dom';
-import { arenaIcon, enemyIcon, titanIcon } from './modeCards';
+import { icon, make } from './dom';
+import { arenaIcon, enemyIcon, shipIcon, titanIcon } from './modeCards';
 
 /** Everyone you are about to face, and where. */
 export function threatsOf(game: Game): Threat[] {
@@ -15,18 +16,22 @@ export function threatsOf(game: Game): Threat[] {
   return crowd;
 }
 
-const SHIP = 'M17 0L-12 -12L-6 0L-12 12Z';
+const bossIcon = (): SVGSVGElement => {
+  const picture = icon(BOSS_ICON, 'enemy');
+  picture.style.color = '#ff6b78';
+  return picture;
+};
 
-function describe(id: Threat): { name: string; help: string; icon: SVGSVGElement; color?: string } {
+function describe(id: Threat, ship: ShipId): { name: string; help: string; icon: SVGSVGElement } {
   if (id === 'ghost') {
     return {
-      name: 'Your ghost', color: css(ghostColor(1)), icon: svg('-20 -20 40 40', SHIP, 'enemy'),
+      name: 'Your ghost', icon: shipIcon(ship, ghostColor(1)),
       help: 'Flies a round you played before, shots and all. Its number says which one.',
     };
   }
   if (id === 'boss') {
     return {
-      name: 'The boss', color: '#ff6b78', icon: svg('-20 -20 40 40', 'M18 0L9 6L6 16L0 9L-10 14L-9 4L-18 0L-9 -4L-10 -14L0 -9L6 -16L9 -6ZM4 0L0 4L-4 0L0 -4Z', 'enemy'),
+      name: 'The boss', icon: bossIcon(),
       help: 'Your past selves circle a heart, and now they aim at you. Break them all, then the heart.',
     };
   }
@@ -43,9 +48,8 @@ export function meetTitle(ids: readonly Threat[]): string {
 }
 
 /** A box for each enemy you have not met yet. */
-export const meetCards = (ids: readonly Threat[]): HTMLElement =>
+export const meetCards = (ids: readonly Threat[], ship: ShipId): HTMLElement =>
   make('ul', `meet n${ids.length}`, ...ids.map((id) => {
-    const { name, help, icon, color } = describe(id);
-    if (color) icon.style.color = color;
+    const { name, help, icon } = describe(id, ship);
     return make('li', '', icon, make('strong', '', name), make('span', '', help));
   }));

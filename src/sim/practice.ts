@@ -80,6 +80,10 @@ export class Practice extends Game {
     if (this.ghostTime >= PRACTICE.recordTicks) this.rewindGhost();
   }
 
+  protected override get hasDrops(): boolean {
+    return false;
+  }
+
   /** The clock never runs out here: it starts over. */
   protected override endRound(): void {
     this.tick = 0;

@@ -1,6 +1,9 @@
 import { Texture } from 'pixi.js';
 import { ENEMY_IDS, type EnemyId } from '../config/enemies';
-import { ENEMY_LOOKS } from './looks';
+import { SHIP_IDS, type ShipId } from '../config/ships';
+import { DROP_IDS, type DropId } from '../config/drops';
+import { ICONS, ICON_SIZE, type IconId } from './icons';
+import { DROP_ICONS, ENEMY_LOOKS, SHIP_LOOKS } from './looks';
 
 /**
  * Neon shapes are drawn once with their glow baked in. That costs nothing per
@@ -33,31 +36,70 @@ function neon(c: CanvasRenderingContext2D, path: Path2D, blur: number, fill: num
   c.stroke(path);
 }
 
-/** A Lurker is the one thing darker than the floor, so it comes in its own colours. */
-function lurker(c: CanvasRenderingContext2D): void {
-  const body = new Path2D(ENEMY_LOOKS.lurker.path);
-  c.fillStyle = '#010206';
-  c.fill(body);
-  c.lineWidth = 1.5;
-  c.strokeStyle = '#4a567c';
-  c.stroke(body);
-  c.shadowColor = c.fillStyle = '#fff';
-  c.shadowBlur = 6 * SCALE;
-  for (const x of [-6, 6]) {
-    c.beginPath();
-    c.ellipse(x, -3, 3.2, 4.4, 0, 0, Math.PI * 2);
-    c.fill();
-  }
+/** A picture of an icon, pointing right if it turns. fill: how solid it is inside its bright outline. */
+function icon(id: IconId, size: number, turns: number | null, look: { blur?: number; fill?: number; line?: number; dark?: boolean } = {}): Texture {
+  const { blur = 7, fill = 1, line = 0, dark = false } = look;
+  return bake(size + 30, (c) => {
+    const path = new Path2D(ICONS[id]);
+    const k = size / ICON_SIZE;
+    c.rotate(((turns ?? 0) * Math.PI) / 180);
+    c.scale(k, k);
+    c.translate(-ICON_SIZE / 2, -ICON_SIZE / 2);
+    c.lineJoin = 'round';
+    c.shadowColor = '#fff';
+    c.shadowBlur = blur * SCALE;
+    c.lineWidth = line / k;
+    c.strokeStyle = dark ? '#8c9ac4' : '#fff';
+    if (line) c.stroke(path);
+    c.fillStyle = dark ? '#010206' : '#fff';
+    c.globalAlpha = fill;
+    if (fill) c.fill(path);
+  });
 }
 
-const enemy = (id: EnemyId): Texture =>
-  bake(72, (c) => {
-    if (id === 'lurker') return lurker(c);
-    const { path, detail } = ENEMY_LOOKS[id];
-    neon(c, new Path2D(path), 9, id === 'hunter' ? 0.2 : 0.3);
-    c.lineWidth = 2;
-    c.stroke(new Path2D(detail));
+/** A Lurker is the one thing darker than the floor, so it comes in its own colours. */
+function lurker(): Texture {
+  const { icon: id, size } = ENEMY_LOOKS.lurker;
+  return bake(size + 30, (c) => {
+    c.save();
+    c.scale(size / ICON_SIZE, size / ICON_SIZE);
+    c.translate(-ICON_SIZE / 2, -ICON_SIZE / 2);
+    const path = new Path2D(ICONS[id]);
+    c.lineJoin = 'round';
+    c.lineWidth = 36;
+    c.strokeStyle = '#6f7dab';
+    c.stroke(path);
+    c.fillStyle = '#010206';
+    c.fill(path);
+    c.restore();
+    c.shadowColor = c.fillStyle = '#fff';
+    c.shadowBlur = 6 * SCALE;
+    for (const x of [-4.5, 4.5]) {
+      c.beginPath();
+      c.ellipse(x, 4, 2.6, 3.6, 0, 0, Math.PI * 2);
+      c.fill();
+    }
   });
+}
+
+const enemy = (id: EnemyId): Texture => {
+  const { icon: name, size, turns } = ENEMY_LOOKS[id];
+  return id === 'lurker' ? lurker() : icon(name, size, turns);
+};
+
+/** Ghost styles from the shop. The shape stays the same, so you still see what flies there and where it aims. */
+const STYLES = {
+  plain: {},
+  hollow: { fill: 0, line: 1.6, blur: 4 },
+  wisp: { fill: 0.45, line: 0.8, blur: 14 },
+} as const;
+export type ShipStyle = keyof typeof STYLES;
+export const SHIP_STYLES = Object.keys(STYLES) as ShipStyle[];
+
+const ship = (id: ShipId): Record<ShipStyle, Texture> => {
+  const { icon: name, size, turns } = SHIP_LOOKS[id];
+  return Object.fromEntries(SHIP_STYLES.map((s) => [s, icon(name, size, turns, STYLES[s])])) as Record<ShipStyle, Texture>;
+};
 
 export function createTextures() {
   return {
@@ -72,24 +114,8 @@ export function createTextures() {
       c.arc(0, 0, 5, 0, Math.PI * 2);
       c.fill();
     }),
-    ship: bake(72, (c) => {
-      neon(c, new Path2D('M17 0 L-12 -12 L-6 0 L-12 12 Z'), 9, 0.3);
-    }),
-    /** Ghost styles from the shop. The nose stays the same, so you still see where they aim. */
-    hollow: bake(72, (c) => {
-      neon(c, new Path2D('M17 0 L-12 -12 L-6 0 L-12 12 Z'), 5, 0);
-      c.lineWidth = 1.2;
-      c.stroke(new Path2D('M8 0 L-5 -5.5 L-2.5 0 L-5 5.5 Z'));
-    }),
-    wisp: bake(72, (c) => {
-      neon(c, new Path2D('M17 0C10 -9 0 -13 -7 -11L-19 -13L-12 -6L-21 0L-12 6L-19 13L-7 11C0 13 10 9 17 0Z'), 9, 0.22);
-      c.fillStyle = '#fff';
-      for (const y of [-4, 4]) {
-        c.beginPath();
-        c.arc(4, y, 1.9, 0, Math.PI * 2);
-        c.fill();
-      }
-    }),
+    ships: Object.fromEntries(SHIP_IDS.map((id) => [id, ship(id)])) as Record<ShipId, Record<ShipStyle, Texture>>,
+    drops: Object.fromEntries(DROP_IDS.map((id) => [id, icon(DROP_ICONS[id], 34, null)])) as Record<DropId, Texture>,
     core: bake(80, (c) => {
       neon(c, new Path2D('M0 -16 L16 0 L0 16 L-16 0 Z'), 12, 0.25);
       c.fillStyle = '#fff';
@@ -134,15 +160,7 @@ export function createTextures() {
     blade: bake(56, (c) => {
       neon(c, new Path2D('M0 -13 L5 -5 L13 0 L5 5 L0 13 L-5 5 L-13 0 L-5 -5 Z'), 7, 0.4);
     }),
-    mine: bake(56, (c) => {
-      const p = new Path2D();
-      p.arc(0, 0, 8, 0, Math.PI * 2);
-      for (const [x, y] of [[0, -1], [1, 0], [0, 1], [-1, 0]] as const) {
-        p.moveTo(x * 8, y * 8);
-        p.lineTo(x * 13, y * 13);
-      }
-      neon(c, p, 6, 0.3);
-    }),
+    mine: icon('teller-mine', 28, null),
     spark: bake(24, (c) => {
       const g = c.createRadialGradient(0, 0, 0, 0, 0, 11);
       g.addColorStop(0, 'rgba(255,255,255,1)');

@@ -143,7 +143,8 @@ body {
 .chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5em; max-width: 80cqw; font-size: max(12px, 1.35cqw); }
 .chips .chip { padding: 0.25em 0.7em; border-radius: 4px; background: var(--card); }
 .chips .chip-name { color: var(--text); }
-.chip svg, .card svg, .steps svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.icon { fill: currentColor; stroke: none; }
+svg.path { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .chip-level { font-weight: 700; }
 /* The first pick shapes the rest, so it is underlined wherever it shows up. */
 .chip.origin { border-bottom: 2px solid var(--kind); }
@@ -545,17 +546,17 @@ body:not(.touch) .thumbs { display: none !important; }
 
 /* Modes, twists and the enemies that come with them. */
 #cards.pair { grid-template-columns: repeat(auto-fit, minmax(0, 36cqw)); justify-content: center; width: 100%; }
-.card:not(:has(.card-kind))[class] > svg[viewBox='0 0 24 24']:not(.path) { align-self: flex-start; }
+.card:not(:has(.card-kind))[class] > svg.icon:not(.path) { align-self: flex-start; }
 .pictures { display: flex; gap: 0.6em; }
-.pictures svg, .card > svg[viewBox='0 0 24 24']:not(.path) { color: var(--kind, var(--path)); }
+.pictures svg, .card > svg.icon:not(.path) { color: var(--kind, var(--path)); }
 .twist-help { display: grid; gap: 0.6em; }
 .pay { justify-self: start; padding: 0.05em 0.6em; border-radius: 4px; background: rgb(255 209 102 / 0.14); color: var(--core); font-weight: 600; }
 .enemies { display: flex; flex-wrap: wrap; gap: 0.35em 1em; margin-top: 0.3em; color: var(--text); }
 .enemy-chip { display: inline-flex; align-items: center; gap: 0.4em; }
 .enemy-chip.yours { color: var(--ghost); }
-#panel svg.enemy { flex: none; width: 1.9em; height: 1.9em; fill: currentColor; fill-opacity: 0.25; stroke: currentColor; stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round; }
-#panel svg.enemy.lurker { fill: #000; fill-opacity: 1; stroke: #7f8db8; }
-svg.enemy .eyes { stroke: #fff; stroke-width: 5; }
+#panel svg.enemy { flex: none; width: 1.9em; height: 1.9em; }
+#panel svg.enemy.lurker { fill: #000; stroke: #7f8db8; stroke-width: 14; }
+svg.enemy .eyes { stroke: #fff; stroke-width: 64; stroke-linecap: round; }
 .tile .enemies { gap: 0 0.7em; margin: 0; font-size: 0.62em; font-weight: 500; }
 .enemy-list { display: grid; gap: 0.7em; margin: 0; padding: 0; list-style: none; text-align: left; font-size: max(13px, 1.6cqw); color: var(--soft); }
 .enemy-list li { display: flex; align-items: center; gap: 0.8em; }
@@ -577,7 +578,7 @@ svg.enemy .eyes { stroke: #fff; stroke-width: 5; }
 
 /* Credits: green, so they never look like points or cores. */
 .credits { display: inline-flex; align-items: center; gap: 0.4em; color: var(--good); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.credits svg { width: 1.1em; height: 1.1em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+.credits svg { width: 1.2em; height: 1.2em; }
 .summary-credits { margin-top: 0.4em; color: var(--soft); }
 #panel .summary-credits svg { width: 1.1em; background: none; border: 0; }
 .summary-credits path { stroke-width: 2; opacity: 1; }
@@ -600,7 +601,7 @@ svg.enemy .eyes { stroke: #fff; stroke-width: 5; }
 #panel .item:hover { border-color: var(--you); background: #142039; }
 #panel .item.on { border-color: var(--good); }
 #panel .item.asking { border-color: var(--core); }
-.item svg { width: 2.8em; height: 2.8em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; color: var(--you); }
+.item svg { width: 2.8em; height: 2.8em; color: var(--you); }
 .item-name { font-size: 1.35em; }
 .item-help { display: grid; gap: 0.4em; color: var(--soft); }
 .item-help strong { color: var(--text); }
@@ -633,7 +634,7 @@ svg.enemy .eyes { stroke: #fff; stroke-width: 5; }
 /* Someone you have not met yet. */
 .meet { display: flex; flex-wrap: wrap; justify-content: center; gap: 1.6cqw; margin: 0; padding: 0; list-style: none; font-size: max(13px, 1.5cqw); }
 .meet li { display: grid; justify-items: center; align-content: start; gap: 0.5em; width: 24cqw; padding: 1.6em 1.3em; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--soft); line-height: 1.4; }
-#panel .meet svg.enemy { width: 5em; height: 5em; stroke-width: 1.8; }
+#panel .meet svg.enemy { width: 5em; height: 5em; }
 .meet strong { color: var(--text); font-size: 1.35em; }
 
 /* All twists at once. */
@@ -642,7 +643,7 @@ svg.enemy .eyes { stroke: #fff; stroke-width: 5; }
 #panel .twist-tile { display: flex; align-items: center; gap: 0.7em; padding: 0.75em 0.8em; border: 1px solid var(--line); background: var(--card); color: var(--text); text-align: left; line-height: 1.2; }
 #panel .twist-tile:hover { border-color: var(--path); }
 #panel .twist-tile[aria-pressed='true'] { border-color: var(--path); background: #1d2744; }
-.twist-tile svg { flex: none; width: 1.8em; height: 1.8em; fill: none; stroke: var(--path); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.twist-tile svg { flex: none; width: 1.8em; height: 1.8em; color: var(--path); }
 .twist-detail { display: grid; align-content: start; gap: 0.5em; min-height: 8.6em; padding: 1em 1.3em; border-radius: 6px; background: var(--card); text-align: left; color: var(--soft); }
 .twist-title { display: flex; align-items: center; gap: 1em; }
 .twist-title strong { color: var(--text); font-size: 1.3em; }
@@ -670,9 +671,6 @@ svg.enemy .eyes { stroke: #fff; stroke-width: 5; }
 .touch .twist-detail { min-height: 86px; padding: 6px 10px; gap: 3px; }
 
 /* Bosses of their own kind, arenas, and today's rule. */
-#panel svg.titan { stroke-width: 1.5; }
-#panel .meet svg.titan { stroke-width: 1.1; }
-#panel svg.place { fill: none; stroke-width: 1.6; }
 .daily-rule { display: grid; justify-items: center; gap: 0.5em; min-width: 34cqw; max-width: 56cqw; padding: 1.4em 2em; border: 1px solid var(--core); border-radius: 6px; background: var(--card); font-size: max(13px, 1.5cqw); }
 .daily-rule strong { font-size: 1.7em; color: var(--core); }
 #panel .daily-rule p { font-size: 1em; }
@@ -704,3 +702,51 @@ svg.enemy .eyes { stroke: #fff; stroke-width: 5; }
 .touch :is(.summary-note, .summary-credits, .summary-verdict) { margin-top: 0.2em; }
 .touch .summary-facts { margin-top: 0.4em; }
 .touch .summary-facts div { padding: 0.15em 0; }
+
+.note .icon, .combo-line .icon { width: 1.3em; height: 1.3em; vertical-align: -0.25em; }
+
+/* The shop's ships, one at a time. */
+.stage { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) auto; gap: 1.4cqw; align-items: center; width: 100%; }
+#panel .stage-turn { padding: 0.3em 0.45em; border: 1px solid var(--line); background: var(--card); color: var(--you); font-size: 2.2em; line-height: 1; }
+#panel .stage-turn:hover { border-color: var(--you); }
+.stage-left, .stage-right { display: grid; justify-items: center; gap: 0.6em; }
+.stage-right { justify-items: stretch; text-align: left; }
+.stage canvas { display: block; width: auto; max-width: 100%; }
+.stage-ship { height: 46cqh; }
+.stage-demo { height: 34cqh; border: 1px solid var(--line); justify-self: center; }
+.stage-name { font-size: 1.9em; }
+.stage-dots { display: flex; gap: 0.6em; }
+.stage-dots span { width: 0.55em; height: 0.55em; border-radius: 50%; background: var(--line); }
+.stage-dots .on { background: var(--you); }
+.stage-ultimate { display: flex; align-items: center; gap: 0.5em; color: var(--soft); }
+.stage-ultimate strong { color: var(--text); }
+.stage-ultimate .icon { width: 1.8em; height: 1.8em; color: var(--you); }
+.stage-meter { display: grid; grid-template-columns: 4em minmax(0, 1fr) 4.5em; align-items: center; gap: 0.8em; color: var(--soft); }
+.stage-meter > :last-child { text-align: right; }
+.stage-bar { height: 0.45em; background: var(--line); }
+.stage-bar span { display: block; height: 100%; background: var(--you); }
+.touch .stage { gap: 10px; }
+.touch .stage-left, .touch .stage-right { gap: 4px; }
+.touch .stage-ship { height: 35cqh; }
+.touch .stage-demo { height: 29cqh; }
+.touch .stage-name { font-size: 1.3em; }
+
+#fullscreen-tip { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 20px; background: rgb(5 7 14 / 0.86); }
+#fullscreen-tip[hidden] { display: none; }
+#fullscreen-tip > div { display: grid; gap: 12px; justify-items: center; max-width: 340px; padding: 22px; border: 1px solid var(--you); background: var(--card); color: var(--text); font-size: 16px; line-height: 1.45; text-align: center; }
+#fullscreen-tip strong { font-size: 1.35em; }
+#fullscreen-tip p { margin: 0; color: var(--soft); }
+#fullscreen-tip button { min-height: 44px; padding: 0 1.4em; border: 0; background: none; color: var(--soft); font: inherit; cursor: pointer; }
+#fullscreen-tip #fullscreen-go { width: 100%; background: var(--you); color: #06121a; font-weight: 700; }
+#fullscreen-tip #fullscreen-go[hidden] { display: none; }
+
+/* The modes: one row. */
+#cards.crowded:not(:has(svg.path, .card-kind)) { grid-template-columns: repeat(5, minmax(0, 18cqw)); gap: 0.9cqw; }
+#panel .crowded:not(:has(svg.path, .card-kind)) .card { padding: 1.2cqw; font-size: max(11px, 1.25cqw); }
+
+#panel:has(.stage) { gap: 1.2cqw; padding: 1.4cqw; }
+#panel:has(.stage) h1 { font-size: max(22px, 3.6cqw); }
+.touch #panel:has(.stage) { gap: 5px; padding: 0.8cqw; }
+.touch #panel:has(.stage) .action { padding: 0.35em 1.2em; }
+.credit { margin: 0; color: var(--soft); font-size: 0.85em; }
+.credit a { color: inherit; }

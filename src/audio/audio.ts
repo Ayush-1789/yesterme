@@ -217,6 +217,20 @@ export class Audio {
         case 'blocked':
           this.blip(98, 0.03, 0.05, 'triangle');
           break;
+        case 'shieldWorn':
+          // Sounds more brittle the less of it is left.
+          this.blip(100 - Math.round(e.left * 20), 0.07, 0.13, 'square');
+          break;
+        case 'dropped':
+          [81, 86, 81].forEach((m, i) => this.blip(m, 0.12, 0.1, 'sine', i * 0.09));
+          break;
+        case 'powerUp':
+          [57, 64, 69, 76, 81].forEach((m, i) => this.blip(m, 0.3, 0.12, 'sawtooth', i * 0.05));
+          synth.hiss(out, { at, length: 0.5, gain: 0.35, type: 'bandpass', freq: 600, sweepTo: 6000 });
+          break;
+        case 'powerOver':
+          synth.note(out, { at, midi: 76, slideTo: 45, length: 0.35, gain: 0.14, wave: 'triangle' });
+          break;
         case 'shieldBroken':
           synth.note(out, { at, midi: 93, slideTo: 74, length: 0.25, gain: 0.16, wave: 'triangle' });
           synth.hiss(out, { at, length: 0.15, gain: 0.35, type: 'highpass', freq: 4000 });

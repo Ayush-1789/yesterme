@@ -3,7 +3,7 @@ import { TWIST, type TwistId } from '../config/twists';
 import type { ComboId } from '../config/upgrades';
 import type { Build } from './build';
 import { BTN } from './command';
-import { blocksFront } from './enemies';
+import { blocksFront, wearShield } from './enemies';
 import type { Bullet, Core, Ghost } from './game';
 import { AIM_STEPS, aimAlong, clamp, cosAim, dist2, sinAim, touching } from './math';
 import { Twist } from './twist';
@@ -172,6 +172,7 @@ export class HotCore extends Twist {
       if (blocksFront(g, this.aim)) {
         // Off the shield and back to you.
         game.events.push({ type: 'blocked', x: this.x, y: this.y });
+        wearShield(game, g, damage);
         this.phase = 'back';
         this.hits.push(g);
         continue;
@@ -222,6 +223,7 @@ export class NoGuns extends Twist {
         this.hits.push(g);
         if (blocksFront(g, way)) {
           game.events.push({ type: 'blocked', x: g.x, y: g.y });
+          wearShield(game, g, power);
           continue;
         }
         landed();

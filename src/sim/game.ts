@@ -4,11 +4,12 @@ import {
   type BossMove,
 } from '../config/balance';
 import { ARENAS, ARENA_IDS, type ArenaId } from '../config/arenas';
-import { TITAN, TITANS, TITAN_IDS, type TitanId } from '../config/bosses';
+import { RUSH, TITAN, TITANS, TITAN_IDS, type TitanId } from '../config/bosses';
 import { dailyRule, type DailyRule, type DailyRuleId } from '../config/daily';
 import { DIFFICULTIES, bossTicksOn, quotaOn, type Difficulty, type DifficultyId } from '../config/difficulty';
 import { BRAIN, CROWD } from '../config/enemies';
 import { MODES, endlessCrowd, type Crowd, type Mode, type ModeId } from '../config/modes';
+import { DROP, type DropId } from '../config/drops';
 import { SHIPS, type ShipId, type ShipModel, type UltimateId } from '../config/ships';
 import { WIDE_OFFERS, type BoosterId } from '../config/shop';
 import {
@@ -20,11 +21,12 @@ import {
   createTrack, cut, extend, type Track,
 } from '../replay/track';
 import { createArena } from './arenas';
+import { Drops } from './drops';
 import { createTitan, type Titan } from './bosses';
 import { buildOf, type Build } from './build';
 import { BTN, commandAim } from './command';
 import {
-  announceNew, beginCrowd, blocksFront, enemyKilled, stepEnemies, stunHunters, type Arrival, type Npc,
+  announceNew, beginCrowd, blocksFront, enemyKilled, stepEnemies, stunHunters, wearShield, type Arrival, type Npc,
 } from './enemies';
 import {
   AIM_STEPS, Rng, aimAlong, clamp, cosAim, dist2, sinAim, streamSeed, touching, turnAim,
@@ -289,6 +291,10 @@ export type GameEvent =
   | { type: 'swap'; x: number; y: number; fromX: number; fromY: number }
   /** For the shield, round 0 is you. */
   | { type: 'ghostKilled'; x: number; y: number; round: number; worth: number }
+  /** The front shield of a Shielder takes a hit. left: the share of it that still holds. */
+  | { type: 'shieldWorn'; x: number; y: number; round: number; left: number }
+  /** Something wild has landed, or is yours for a while. */
+  | { type: 'dropped' | 'powerUp'; kind: DropId; x: number; y: number }
   | { type: 'arrived' | 'ghostHit' | 'shieldBroken' | 'shieldBack'; x: number; y: number; round: number }
   | {
       type: 'dash' | 'bounce' | 'mineDropped' | 'mineTriggered' | 'coreHit' | 'coreSmashed'
@@ -305,7 +311,7 @@ export type GameEvent =
         /** You have your bullet or your hot core back. */
         | 'caught'
         /** What your ultimate did wears off. */
-        | 'ultimateOver';
+        | 'ultimateOver' | 'powerOver';
       x: number;
       y: number;
     }
@@ -337,7 +343,7 @@ const SPAWNS: ReadonlyArray<readonly [number, number]> = [
 ];
 
 /** Purposes for streamSeed. */
-const STREAM = { round: 1, offers: 2, twists: 3, crowd: 4, reroll: 5, arenas: 6, titans: 7 } as const;
+const STREAM = { round: 1, offers: 2, twists: 3, crowd: 4, reroll: 5, arenas: 6, titans: 7, drops: 8 } as const;
 
 const PLAIN = buildOf([]);
 
@@ -412,6 +418,10 @@ export class Game {
   /** Ticks left of an ultimate that lasts. Nothing charges the next one meanwhile. */
   ultimateLeft = 0;
   decoy: { x: number; y: number } | null = null;
+  /** Power drops: the one lying around and the one you have. */
+  readonly drops = new Drops(this);
+  /** Ticks of play so far, over all rounds. What counts in Boss Rush. */
+  clock = 0;
   /** Close dodges since you last lost a heart. */
   streak = 0;
   readonly model: ShipModel;
@@ -556,6 +566,7 @@ export class Game {
     if (!this.mode.isBoss(round)) return null;
     const all = this.shuffled(TITAN_IDS, STREAM.titans);
     if (this.mode.id === 'twist') return all[0]!;
+    if (this.mode.id === 'rush') return all[(round - 1) % all.length]!;
     const nth = round / ROUND.bossEvery - 1;
     return this.mode.id === 'endless' && nth % 2 === 0 ? all[(nth / 2) % all.length]! : null;
   }
@@ -735,6 +746,7 @@ export class Game {
   step(cmd: number): void {
     if (this.status !== 'playing') throw new Error(`Cannot step while ${this.status}`);
     this.events = [];
+    if (!this.boss?.defeated) this.clock++;
     if (this.ultimateLeft > 0 && --this.ultimateLeft === 0) endUltimate(this);
     if (this.slowCooldown > 0) this.slowCooldown--;
     this.rate = this.stopped ? 0 : this.slowTicks > 0 ? UPGRADE.bulletTime.rate : 1;
@@ -764,6 +776,7 @@ export class Game {
     this.stepBullets();
     this.stepBlades();
     if (!this.boss?.defeated) for (const t of this.rules) t.step();
+    if (this.hasDrops) this.drops.step(cmd);
     this.checkContact();
     if (this.player.hearts <= 0) {
       this.status = 'dead';
@@ -775,6 +788,11 @@ export class Game {
     const outrun = this.laws.reversed && this.progress >= this.quota;
     const goesOn = !this.mode.timed && !this.boss && this.progress >= this.quota;
     if (outroOver || outrun || goesOn || this.tick >= this.roundTicks) this.endRound();
+  }
+
+  /** Whether power drops turn up at all. */
+  protected get hasDrops(): boolean {
+    return true;
   }
 
   /** Without a clock, this is what keeps you from waiting around. */
@@ -861,6 +879,7 @@ export class Game {
       this.boss = null;
       this.ghosts = this.pastSelves().map((t) => this.createGhost('ghost', t, GHOST.radius, GHOST.hp));
     }
+    this.drops.begin(new Rng(streamSeed(this.seed, this.round, STREAM.drops)));
     for (const t of this.rules) t.begin();
 
     const { player: p } = this;
@@ -957,7 +976,8 @@ export class Game {
     this.ghosts = [];
     const titan = createTitan(kind, this);
     const late = 1 + Math.max(0, this.round - ROUND.final) * BOSS.lateHp;
-    titan.begin(Math.round(TITAN.hp(this.round) * TITANS[kind].hp * late));
+    const strength = this.mode.id === 'rush' ? RUSH.hp(this.round) : TITAN.hp(this.round);
+    titan.begin(Math.round(strength * TITANS[kind].hp * late));
     this.boss = { ...this.freshBoss(this.ghosts[0]!, []), titan };
   }
 
@@ -1006,7 +1026,10 @@ export class Game {
       this.status = 'dead';
       return;
     }
-    if (this.boss && met) this.player.hearts = Math.min(this.maxHearts, this.player.hearts + 1);
+    if (this.boss && met) {
+      const heals = this.mode.id === 'rush' ? RUSH.heals : 1;
+      this.player.hearts = Math.min(this.maxHearts, this.player.hearts + heals);
+    }
     if (this.round === this.mode.final) {
       // Nothing left to risk it for, so whoever gets here keeps the score.
       this.won = met;
@@ -1142,7 +1165,7 @@ export class Game {
       p.y += p.dashY * PLAYER.dashSpeed;
       p.invuln = Math.max(p.invuln, 1);
     } else {
-      const speed = PLAYER.speed * this.model.speed
+      const speed = PLAYER.speed * this.model.speed * (this.drops.has('speed') ? DROP.speed.speed : 1)
         * (p.haste > 0 ? UPGRADE.glass.hasteSpeed : 1) * (this.rate < 1 && !this.stopped ? build.slowSpeed : 1);
       p.x += mx * speed + p.pushX;
       p.y += my * speed + p.pushY;
@@ -1162,7 +1185,8 @@ export class Game {
     let storm = false;
     if (shoots) {
       const hot = Math.min(1, p.heat / UPGRADE.rapid.hotTicks);
-      p.fireCooldown += BULLET.cooldown / (1 + build.fireBonus + build.hotBonus * hot);
+      p.fireCooldown += BULLET.cooldown / (1 + build.fireBonus + build.hotBonus * hot)
+        / (this.drops.has('speed') ? DROP.speed.fire : 1);
       p.shots++;
       beam = build.combos.has('railgun') && p.shots % COMBO.railgun.every === 0;
       storm = build.combos.has('storm') && p.stormIn === 0;
@@ -1717,7 +1741,9 @@ export class Game {
     const damage = p.build.damage * p.build.fan * COMBO.railgun.damageScale
       * (p.rage > 0 ? COMBO.lastStand.damageScale : 1);
     for (const g of [...this.ghosts]) {
-      if (this.canHurt(g) && hits(g, g.radius) && !blocksFront(g, b.aim)) this.damageGhost(g, damage);
+      if (!this.canHurt(g) || !hits(g, g.radius)) continue;
+      if (blocksFront(g, b.aim)) wearShield(this, g, damage);
+      else this.damageGhost(g, damage);
     }
     for (const c of [...this.cores]) if (hits(c, CORE.radius) && smashes(twin, c)) this.damageCore(c, damage);
   }
@@ -1934,7 +1960,8 @@ export class Game {
       this.events.push({ type: 'blocked', x: b.x, y: b.y });
       return true;
     }
-    if (p.invuln > 0) {
+    // In overdrive you are gone before a bullet arrives.
+    if (p.invuln > 0 || (b.hostile && this.drops.has('speed'))) {
       b.nearMiss = b.nearMiss === 'closing' ? 'none' : b.nearMiss; // no risk, no reward
       return false;
     }
@@ -1993,6 +2020,7 @@ export class Game {
       if (!touching(b.x, b.y, b.radius, g.x, g.y, g.radius)) continue;
       if (g.shielded || blocksFront(g, b.aim)) {
         this.events.push({ type: 'blocked', x: b.x, y: b.y });
+        if (!g.shielded) wearShield(this, g, this.damageOf(b));
         return true;
       }
       this.damageGhost(g, this.damageOf(b));
@@ -2173,6 +2201,7 @@ export class Game {
     // What is left of it, and everyone it sent, goes too.
     for (const o of this.ghosts) o.alive = false;
     this.addScore(TITAN.score);
+    if (this.mode.id === 'rush') this.addScore(Math.max(0, RUSH.par - this.tick) * RUSH.perTick);
     boss.defeated = true;
     this.stats.bosses++;
     this.events.push({ type: 'bossKilled', x: g.x, y: g.y });

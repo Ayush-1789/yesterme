@@ -1,35 +1,20 @@
 import {
-  FEATS, LOOKS, LOOK_SLOTS, type LookId, type LookSlot, type ShopLook,
+  FEATS, LOOKS, LOOK_SLOTS, lookOf, type LookId, type LookSlot, type ShopLook,
 } from '../config/shop';
-import { SHIPS, SHIP_IDS, ULTIMATES, type ShipId, type ShipModel } from '../config/ships';
+import { SHIPS, SHIP_IDS, ULTIMATES, type ShipModel } from '../config/ships';
 import { COMBOS } from '../config/upgrades';
-import { css } from '../render/looks';
-import { copyText, creditsChip, make, plural, svg } from './dom';
+import type { IconId } from '../render/icons';
+import { SHIP_LOOKS, ULTIMATE_ICONS, css } from '../render/looks';
+import { copyText, creditsChip, icon, make, plural, points } from './dom';
+import { shipStage } from './showcase';
 import {
-  loadAllBests, loadRivals, loadStreak, loadWallet, mergeBests, saveRivals, saveStreak, saveWallet,
+  loadAllBests, loadAllTimes, loadRivals, loadStreak, loadWallet, mergeBests, mergeTimes, saveRivals, saveStreak, saveWallet,
 } from './storage';
 import { backupCode, readBackup, takeLook, takeShip, type Wallet } from './wallet';
 
-const SHIP = 'M20 12 4 3l4 9-4 9Z';
-/** Each ship's ultimate as a 24 by 24 line icon. */
-export const SHIP_ICONS: Record<ShipId, string> = {
-  dart: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6M12 2v4M12 18v4M2 12h4M18 12h4M5 5l2.5 2.5M16.5 16.5 19 19M19 5l-2.5 2.5M7.5 16.5 5 19',
-  drifter: 'M10 12 3 8l2 4-2 4ZM21 12l-7-4 2 4-2 4ZM12 3v3M12 10v4M12 18v3',
-  longshot: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M9.5 8.5v7M14.5 8.5v7',
-  phantom: 'M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4',
-};
-
-const LOOK_ICONS: Record<LookId, string> = {
-  jade: SHIP, sky: SHIP, mint: SHIP, lavender: SHIP,
-  comet: 'M22 12l-7-4 2 4-2 4ZM2 12h12M5 9h6M5 15h6',
-  stardust: 'M22 12l-7-4 2 4-2 4ZM4 6v4M2 8h4M9 14v4M7 16h4M10 6v2M9 7h2M3 15v2M2 16h2',
-  hollow: 'M20 12 4 3l4 9-4 9ZM13 12 8.5 9.5l1 2.5-1 2.5Z',
-  wisp: 'M20 12C15 6 10 4 8 5L2 4l4 4-4 4 4 4-4 4 6-1c2 1 7-1 12-7ZM14 10v.2M14 14v.2',
-  pulsar: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14M12 1.5a10.5 10.5 0 1 0 0 21 10.5 10.5 0 0 0 0-21',
-  crown: 'M3 18 2 7l6 4 4-7 4 7 6-4-1 11Z',
-  constellation: 'M4 6v.2M10 4v.2M18 6v.2M21 13v.2M16 19v.2M9 20v.2M3 14v.2M12 11v.2M4 6l6-2 8 2 3 7-5 6-7 1-6-6Z',
-  supernova: 'M12 1v22M1 12h22M5 5l14 14M19 5 5 19',
-  glitch: 'M3 5h10M9 9h12M2 13h8M12 13h7M6 17h14M4 21h7',
+const LOOK_ICONS: Record<Exclude<LookId, 'jade' | 'sky' | 'mint' | 'lavender'>, IconId> = {
+  comet: 'comet-spark', stardust: 'sparkles', hollow: 'holosphere', wisp: 'spectre', pulsar: 'star-satellites',
+  crown: 'crown', constellation: 'stars-stack', supernova: 'exploding-planet', glitch: 'tv',
 };
 
 const TABS = {
@@ -49,7 +34,7 @@ interface Item {
   name: string;
   help: (Node | string)[];
   owned: boolean;
-  /** Flying or wearing it now. */
+  /** Wearing it now. */
   on: boolean;
   /** What the bottom line says for one you have, and for one you wear. */
   use: [string, string];
@@ -68,22 +53,67 @@ export function shopScreen(changed: (bought: boolean) => void): HTMLElement {
   /** Costs credits, so it takes a second tap. */
   let asking: string | null = null;
 
-  const shipItem = (id: ShipId, w: Wallet): Item => {
+  /** One ship at a time. Yours comes first. */
+  let shown = SHIP_IDS.indexOf(loadWallet().ship);
+  const showcase = (w: Wallet): HTMLElement => {
+    const id = SHIP_IDS[shown]!;
     const m = SHIPS[id];
-    const { name, help } = ULTIMATES[m.ultimate];
-    const icon = svg('0 0 24 24', SHIP_ICONS[id]);
-    return {
-      icon, name: m.name, owned: w.ships.includes(id), on: w.ship === id, use: ['Fly this one', 'Your ship'],
-      help: [make('span', 'ship-facts', shipFacts(m)), make('span', '', make('strong', '', `${name}: `), help)],
-      price: m.price, take: (now) => takeShip(now, id),
+    const { colour } = w.wearing;
+    const stage = shipStage(id, css((colour && lookOf(colour).color) ?? 0x7df9ff));
+    const turn = (by: number, name: string, sign: string) => {
+      const b = make('button', 'stage-turn', sign) as HTMLButtonElement;
+      b.type = 'button';
+      b.setAttribute('aria-label', name);
+      b.addEventListener('click', () => {
+        shown = (shown + by + SHIP_IDS.length) % SHIP_IDS.length;
+        asking = null;
+        draw(sign);
+      });
+      return b;
     };
+    const meter = (name: string, times: number) => make('div', 'stage-meter', make('span', '', name),
+      make('span', 'stage-bar', Object.assign(make('span'), { style: `width: ${Math.round(((times - 0.7) / 0.6) * 100)}%` })), make('span', '', share(times)));
+    const owned = w.ships.includes(id);
+    const on = w.ship === id;
+    const short = m.price - w.credits;
+    const take = make('button', `action${on ? ' quiet' : asking === id ? ' gold' : ''}`,
+      on ? 'Your ship' : owned ? 'Fly this one' : short > 0 ? `${points(m.price)} credits, ${points(short)} to go`
+        : asking === id ? `Tap again to pay ${m.price}` : `Buy for ${m.price} credits`) as HTMLButtonElement;
+    take.type = 'button';
+    take.disabled = on || (!owned && short > 0);
+    take.addEventListener('click', () => {
+      if (!owned && asking !== id) asking = id;
+      else {
+        asking = null;
+        const next = takeShip(loadWallet(), id);
+        if (next) {
+          saveWallet(next);
+          changed(!owned);
+        }
+      }
+      draw('take');
+    });
+    take.dataset.focus = 'take';
+    const dots = make('div', 'stage-dots', ...SHIP_IDS.map((_, i) => make('span', i === shown ? 'on' : '')));
+    dots.setAttribute('aria-hidden', 'true');
+    const root = make('div', 'stage', turn(-1, 'Previous ship', '‹'),
+      make('div', 'stage-left', stage.ship, make('strong', 'stage-name', m.name), dots),
+      make('div', 'stage-right',
+        make('div', 'stage-ultimate', icon(ULTIMATE_ICONS[m.ultimate]), make('span', '', 'Ultimate: ', make('strong', '', ULTIMATES[m.ultimate].name))),
+        stage.demo, meter('Speed', m.speed), meter('Range', m.range), take),
+      turn(1, 'Next ship', '›'));
+    root.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') root.querySelectorAll<HTMLButtonElement>('.stage-turn')[e.key === 'ArrowLeft' ? 0 : 1]!.click();
+    });
+    return root;
   };
   const lookItem = (l: ShopLook, w: Wallet): Item => {
-    const icon = svg('0 0 24 24', LOOK_ICONS[l.id]);
-    if (l.color !== undefined) icon.style.color = css(l.color);
+    // Colours are shown on the ship you fly.
+    const picture = icon(l.color === undefined ? LOOK_ICONS[l.id as keyof typeof LOOK_ICONS] : SHIP_LOOKS[w.ship].icon);
+    if (l.color !== undefined) picture.style.color = css(l.color);
     const found = l.price === 'allCombos' ? ` (${w.combos.length} of ${COMBOS.length} so far)` : '';
     return {
-      icon, name: l.name, help: [l.help], owned: w.looks.includes(l.id), on: w.wearing[l.slot] === l.id,
+      icon: picture, name: l.name, help: [l.help], owned: w.looks.includes(l.id), on: w.wearing[l.slot] === l.id,
       use: ['Put on', 'On. Tap to take off'],
       price: typeof l.price === 'number' ? l.price : null,
       ...(typeof l.price === 'string' ? { feat: FEATS[l.price] + found } : {}),
@@ -125,7 +155,7 @@ export function shopScreen(changed: (bought: boolean) => void): HTMLElement {
     const code = make('textarea', 'backup-code') as HTMLTextAreaElement;
     code.readOnly = true;
     code.rows = 3;
-    code.value = backupCode(w, loadAllBests(), loadStreak(), loadRivals());
+    code.value = backupCode(w, loadAllBests(), loadStreak(), loadRivals(), loadAllTimes());
     code.setAttribute('aria-label', 'Your backup code');
     const copy = make('button', 'action quiet', 'Copy code') as HTMLButtonElement;
     copy.type = 'button';
@@ -164,6 +194,7 @@ export function shopScreen(changed: (bought: boolean) => void): HTMLElement {
       }
       saveWallet(found.wallet);
       mergeBests(found.bests);
+      mergeTimes(found.times);
       // Codes from before these existed have none in them.
       if (found.streak.last > loadStreak().last) saveStreak(found.streak);
       if (Object.keys(found.rivals).length) saveRivals(found.rivals);
@@ -193,19 +224,18 @@ export function shopScreen(changed: (bought: boolean) => void): HTMLElement {
     }));
     tabs.setAttribute('role', 'tablist');
     const slots: readonly LookSlot[] = tab === 'effects' ? EFFECTS : [tab as LookSlot];
-    const items = tab === 'ships' ? SHIP_IDS.map((id) => shipItem(id, w))
-      : LOOKS.filter((l) => slots.includes(l.slot)).map((l) => lookItem(l, w));
+    const items = LOOKS.filter((l) => slots.includes(l.slot)).map((l) => lookItem(l, w));
     const note = tab === 'ships' ? 'Your ghosts fly your ship too, with its speed and range. Everyone flies the Dart in the daily challenge.'
       : tab === 'effects' ? `${LOOK_SLOTS.effect} go around your ship. ${LOOK_SLOTS.death} play when you lose your last heart.`
       : tab === 'backup' ? '' : 'Looks are yours for good, work on any ship and never change how you play.';
     root.replaceChildren(
       make('div', 'shop-top', tabs, creditsChip(w.credits)),
-      tab === 'backup' ? backup(w) : make('div', `items n${items.length}`, ...items.map((i) => card(i, w))),
+      tab === 'backup' ? backup(w) : tab === 'ships' ? showcase(w) : make('div', `items n${items.length}`, ...items.map((i) => card(i, w))),
       make('p', 'shop-note', note),
     );
     if (focus) {
       [...root.querySelectorAll('button')]
-        .find((b) => (b.querySelector('.item-name') ?? b).textContent === focus)?.focus();
+        .find((b) => b.dataset.focus === focus || (b.querySelector('.item-name') ?? b).textContent === focus)?.focus();
     }
   }
   draw();

@@ -405,6 +405,30 @@ describe('enemies', () => {
     }
   });
 
+  it('Shielder loses its shield after a few hits from the front, bit by bit', () => {
+    const { g, e } = duel('shielder', 300, 360);
+    const said: string[] = [];
+    let hits = 0;
+    while (e.npc.shield > 0 && hits < 20) {
+      Object.assign(e, { x: 300, y: 360, aim: RIGHT });
+      g.bullets = [bullet({ x: 340, y: 360, vx: -8, aim: HALF, ticksLeft: 20 })];
+      const before = e.npc.shield;
+      for (let i = 0; i < 8 && e.npc.shield === before; i++) {
+        g.step(0);
+        said.push(...g.events.map((o) => o.type).filter((t) => t.startsWith('shield')));
+      }
+      hits++;
+    }
+    expect(hits).toBeGreaterThanOrEqual(4);
+    expect(hits).toBeLessThanOrEqual(7);
+    expect(e.hp).toBe(e.maxHp);
+    expect(said).toEqual([...Array(hits - 1).fill('shieldWorn'), 'shieldBroken']);
+    Object.assign(e, { x: 300, y: 360, aim: RIGHT });
+    g.bullets = [bullet({ x: 340, y: 360, vx: -8, aim: HALF, ticksLeft: 20 })];
+    run(g, 8);
+    expect(e.hp).toBeLessThan(e.maxHp);
+  });
+
   it('Lurker waits until you are near, rears up, then lunges where you were', () => {
     const { g, e } = duel('lurker', 640 - BRAIN.lurker.sight + 10, 360);
     run(g, 1);

@@ -2,12 +2,14 @@ import { Application, Container, Graphics, Sprite, Text, type Texture } from 'pi
 import {
   ARENA, BOSS, BULLET, COMBO, CORE, PLAYER, GHOST, ULTIMATE, UPGRADE,
 } from '../config/balance';
-import { ENEMIES, ENEMY_IDS, type EnemyId, type Threat } from '../config/enemies';
+import { ENEMIES, ENEMY_IDS, ownerOf, type EnemyId, type Threat } from '../config/enemies';
+import { DROP, DROPS, DROP_IDS, type DropId } from '../config/drops';
+import { SHIP_IDS, type ShipId } from '../config/ships';
 import { lookOf } from '../config/shop';
 import { bladeAngle, type Beam, type Game, type GameEvent, type Ghost, type Ship } from '../sim/game';
 import { ENEMY_LOOKS, SHADOW_COLOR, ghostColor, labelOf } from './looks';
 import { ArenaView } from './arenaView';
-import { createTextures, type Textures } from './textures';
+import { SHIP_STYLES, createTextures, type ShipStyle, type Textures } from './textures';
 import { TitanView } from './titanView';
 import { TWIN_COLOR, TwistView } from './twistView';
 import type { Wallet } from '../ui/wallet';
@@ -67,7 +69,12 @@ export class Renderer {
   private readonly app = new Application();
   private readonly world = new Container();
   private tex!: Textures;
-  private pools!: Record<'core' | 'orb' | 'streak' | 'ball' | 'spark' | 'ring' | 'ship' | 'blade' | 'mine' | 'heart' | 'hollow' | 'wisp', SpritePool>;
+  private pools!: Record<'core' | 'orb' | 'streak' | 'ball' | 'spark' | 'ring' | 'blade' | 'mine' | 'heart', SpritePool>;
+  private ships!: Record<ShipId, Record<ShipStyle, SpritePool>>;
+  private drops!: Record<DropId, SpritePool>;
+  private dropLabel: Text | null = null;
+  /** How big you are drawn, times normal: you do not turn into a giant all at once. */
+  private grown = 1;
   private enemies!: Record<EnemyId, SpritePool>;
   private twists!: TwistView;
   private place!: ArenaView;
@@ -133,15 +140,16 @@ export class Renderer {
       blade: new SpritePool(ships, this.tex.blade),
       core: new SpritePool(things, this.tex.core),
       orb: new SpritePool(things, this.tex.orb),
-      ship: new SpritePool(ships, this.tex.ship),
-      hollow: new SpritePool(ships, this.tex.hollow),
-      wisp: new SpritePool(ships, this.tex.wisp),
       streak: new SpritePool(shots, this.tex.streak),
       ball: new SpritePool(shots, this.tex.ball),
     };
     this.enemies = Object.fromEntries(ENEMY_IDS.map((id) => [
       id, new SpritePool(ships, this.tex.enemies[id], id === 'lurker' ? 'normal' : 'add'),
     ])) as Record<EnemyId, SpritePool>;
+    this.ships = Object.fromEntries(SHIP_IDS.map((id) => [id, Object.fromEntries(
+      SHIP_STYLES.map((style) => [style, new SpritePool(ships, this.tex.ships[id][style])]),
+    )])) as Record<ShipId, Record<ShipStyle, SpritePool>>;
+    this.drops = Object.fromEntries(DROP_IDS.map((id) => [id, new SpritePool(over, this.tex.drops[id])])) as Record<DropId, SpritePool>;
     text.addChild(this.bars);
     this.labelLayer = text;
 
@@ -179,6 +187,7 @@ export class Renderer {
     this.flashes = [];
     this.bannerLife = 0;
     this.static.left = 0;
+    this.grown = 1;
     this.shake = 0;
     this.capture(game);
   }
@@ -325,9 +334,25 @@ export class Renderer {
         case 'caught':
           this.ring(e.x, e.y, COLOR.player, 0.5);
           break;
+        case 'shieldWorn':
+          this.burst(e.x, e.y, 0xcfe2ff, 5, 4);
+          break;
+        case 'dropped':
+          this.ring(e.x, e.y, DROPS[e.kind].color, 2.4);
+          break;
+        case 'powerUp':
+          this.burst(e.x, e.y, DROPS[e.kind].color, 50, 13);
+          this.ring(e.x, e.y, DROPS[e.kind].color, 3);
+          this.announce(DROPS[e.kind].help, 2.6);
+          this.shake = Math.max(this.shake, 12);
+          break;
+        case 'powerOver':
+          this.ring(e.x, e.y, COLOR.player, 1.2);
+          break;
         case 'shieldBroken': {
           const color = e.round === 0 ? COLOR.player : ghostColor(e.round);
-          this.burst(e.x, e.y, color, 18, 6);
+          const plate = e.round === ownerOf('shielder');
+          this.burst(e.x, e.y, plate ? 0xcfe2ff : color, plate ? 34 : 18, plate ? 9 : 6);
           this.ring(e.x, e.y, color, 1);
           this.shake = Math.max(this.shake, 5);
           break;
@@ -349,6 +374,7 @@ export class Renderer {
       }
     }
     this.wake(game);
+    this.powerTrail(game);
     if (game.player.dashTicks > 0) this.trail(game.player.x, game.player.y, COLOR.player);
   }
 
@@ -431,7 +457,10 @@ export class Renderer {
       const far = Math.abs(from.x - g.x) + Math.abs(from.y - g.y) > LEAP;
       return far ? { x: g.x, y: g.y } : { x: mix(from.x, g.x), y: mix(from.y, g.y) };
     };
-    const pools = [...Object.values(this.pools), ...Object.values(this.enemies)];
+    const pools = [
+      ...Object.values(this.pools), ...Object.values(this.enemies), ...Object.values(this.drops),
+      ...Object.values(this.ships).flatMap((styles) => Object.values(styles)),
+    ];
     pools.forEach((p) => p.begin());
     const time = game.tick + alpha;
 
@@ -453,6 +482,7 @@ export class Renderer {
     if (this.warnings.parent !== alerts) alerts.addChild(this.warnings, ...(this.banner ? [this.banner] : []));
     this.drawBossWarnings(game);
     this.drawBeams(game, dt);
+    this.drawDrop(game.drops.lying, time);
 
     // Blade angles match where the last step tested them, blended like positions are.
     const ghostBlades = Math.max(0, game.ghostTime - game.rate * (2 - alpha));
@@ -486,8 +516,9 @@ export class Renderer {
         this.drawEnemy(g, x, y, time, seen);
         return;
       }
-      const s = this.pools[(g.role === 'ghost' || g.role === 'self') && this.wearing.ghosts === 'hollow' ? 'hollow'
-        : (g.role === 'ghost' || g.role === 'self') && this.wearing.ghosts === 'wisp' ? 'wisp' : 'ship'].next();
+      const { ghosts: worn } = this.wearing;
+      const style = (g.role === 'ghost' || g.role === 'self') && (worn === 'hollow' || worn === 'wisp') ? worn : 'plain';
+      const s = this.ships[g.track?.ship ?? game.model.id][style].next();
       s.position.set(x, y);
       s.rotation = (g.aim / 1024) * Math.PI * 2;
       s.scale.set(0.5);
@@ -516,12 +547,15 @@ export class Renderer {
     if (game.status !== 'dead') {
       const x = mix(this.prev.x, p.x);
       const y = mix(this.prev.y, p.y);
-      const s = this.pools.ship.next();
+      const { power } = game.drops;
+      const size = power?.kind === 'giant' ? DROP.giant.radius / PLAYER.radius : 1;
+      this.grown += (size - this.grown) * Math.min(1, realDt * 9);
+      const s = this.ships[game.model.id].plain.next();
       s.position.set(x, y);
       s.rotation = (p.aim / 1024) * Math.PI * 2;
-      s.scale.set(0.55);
+      s.scale.set(0.55 * this.grown);
       s.tint = COLOR.player;
-      const blinking = game.tick > 0 && p.invuln > 0 && p.dashTicks === 0 && !game.stopped && game.tick % 10 < 5;
+      const blinking = game.tick > 0 && p.invuln > 0 && p.dashTicks === 0 && !game.stopped && size === 1 && game.tick % 10 < 5;
       s.alpha = blinking ? 0.35 : 1;
       if (game.charge >= ULTIMATE.charge) {
         const ready = this.pools.ring.next();
@@ -539,6 +573,7 @@ export class Renderer {
         here.tint = COLOR.player;
       }
       this.drawEffect(x, y, time);
+      if (power) this.drawPower(power, x, y, time, p.heat > 0 ? p.aim : null);
       if (p.guard) this.drawGuard(x, y, COLOR.player);
       if (p.rage > 0) this.drawRage(x, y, time, COLOR.core);
       this.drawBlades(p, x, y, ownBlades, COLOR.player);
@@ -547,7 +582,7 @@ export class Renderer {
       if (twin) {
         const from = this.prev.twin ?? twin;
         const other = { x: mix(from.x, twin.x), y: mix(from.y, twin.y) };
-        const t = this.pools.ship.next();
+        const t = this.ships[game.model.id].plain.next();
         t.position.set(other.x, other.y);
         t.rotation = (twin.aim / 1024) * Math.PI * 2;
         t.scale.set(0.55);
@@ -586,6 +621,58 @@ export class Renderer {
     this.app.render();
   }
 
+  /** Something wild to pick up, how long it will lie there, and what it is. */
+  private drawDrop(drop: Game['drops']['lying'], time: number): void {
+    if (this.dropLabel) this.dropLabel.visible = drop !== null;
+    if (!drop) return;
+    const { x, y, kind, left } = drop;
+    const { color, name } = DROPS[kind];
+    this.dropLabel ??= this.makeText('', 16);
+    this.dropLabel.visible = true;
+    if (this.dropLabel.text !== name) this.dropLabel.text = name;
+    this.dropLabel.tint = color;
+    this.dropLabel.position.set(x, y - 42);
+    const wave = (time % 50) / 50;
+    this.warnings.circle(x, y, 26).fill({ color, alpha: 0.14 }).circle(x, y, 26 + wave * 40).stroke({ width: 2, color, alpha: 0.7 * (1 - wave) })
+      .moveTo(x, y - 27).arc(x, y, 27, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * left) / DROP.life).stroke({ width: 3, color, alpha: 0.95 });
+    if (left < DROP.blinks && time % 12 < 5) return;
+    const s = this.drops[kind].next();
+    s.position.set(x, y);
+    s.scale.set(0.5 + Math.sin(time / 8) * 0.04);
+    s.tint = color;
+  }
+
+  /** What you picked up, and how much is left of it. firing: where to, if you are shooting. */
+  private drawPower({ kind, left }: { kind: DropId; left: number }, x: number, y: number, time: number, firing: number | null): void {
+    const { color } = DROPS[kind];
+    const r = 30 * (kind === 'giant' ? this.grown * 0.62 : 1) + 4;
+    // It blinks before it is over.
+    if (left > DROP.blinks || time % 14 < 8) {
+      this.bars.moveTo(x, y - r).arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * left) / DROP.lasts)
+        .stroke({ width: 4, color, alpha: 0.95 });
+    }
+    if (kind !== 'flame' || firing === null) return;
+    const a = (firing / 1024) * Math.PI * 2;
+    const half = (DROP.flame.half / 1024) * Math.PI * 2;
+    this.warnings.moveTo(x, y).arc(x, y, DROP.flame.reach, a - half, a + half).lineTo(x, y).fill({ color, alpha: 0.13 });
+  }
+
+  /** What a power leaves behind on its way. */
+  private powerTrail(game: Game): void {
+    const { player: p, drops: { power } } = game;
+    if (power?.kind === 'speed') this.add({ x: p.x, y: p.y, vx: 0, vy: 0, life: 20, size: 1.5, color: COLOR.player, ring: false });
+    if (power?.kind !== 'flame' || p.heat === 0) return;
+    const { half } = DROP.flame;
+    for (let i = 0; i < 6; i++) {
+      const a = ((p.aim + (Math.random() - 0.5) * 2 * half) / 1024) * Math.PI * 2;
+      const v = 11 + Math.random() * 11;
+      this.add({
+        x: p.x + Math.cos(a) * 18, y: p.y + Math.sin(a) * 18, vx: Math.cos(a) * v, vy: Math.sin(a) * v,
+        life: 16 + Math.random() * 10, size: 1.3 + Math.random() * 1.6, color: [0xff4a1c, 0xff8a2f, 0xffd166][i % 3]!, ring: false,
+      });
+    }
+  }
+
   private drawEnemy(g: Ghost, x: number, y: number, time: number, seen: boolean): void {
     const { kind, small, phase, carrying, tough } = g.npc!;
     const look = ENEMY_LOOKS[kind];
@@ -593,7 +680,7 @@ export class Renderer {
     const size = g.radius / ENEMIES[small ? 'chaser' : kind].radius;
     s.position.set(x, y);
     s.scale.set(size / 2);
-    s.rotation = look.turns ? (g.aim / 1024) * Math.PI * 2 : 0;
+    s.rotation = look.turns !== null ? (g.aim / 1024) * Math.PI * 2 : 0;
     s.tint = kind === 'lurker' ? 0xffffff : g.ally > 0 ? COLOR.player : look.color;
     s.alpha = 1;
     if (kind === 'lurker') {
@@ -601,6 +688,7 @@ export class Renderer {
       s.alpha = phase === 'roam' ? 0.7 : 1;
       if (phase === 'aim') s.scale.set(0.5 + Math.abs(Math.sin(time / 3)) * 0.12);
     }
+    if (kind === 'shielder' && phase === 'stunned') s.rotation = Math.sin(time / 3) * 0.35;
     if (kind === 'hunter') {
       s.scale.set(0.58 + Math.sin(time / 6) * 0.03);
       if (phase === 'stunned') {
@@ -641,7 +729,7 @@ export class Renderer {
   /** The fake you, and how long it lasts. */
   private drawDecoy(game: Game, { x, y }: { x: number; y: number }, time: number): void {
     const left = game.ultimateLeft / ULTIMATE.decoy.ticks;
-    const s = this.pools.ship.next();
+    const s = this.ships[game.model.id].plain.next();
     s.position.set(x, y);
     s.rotation = time / 9;
     s.scale.set(0.55 + Math.sin(time / 4) * 0.05);

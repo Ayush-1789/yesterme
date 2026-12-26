@@ -5,19 +5,23 @@ interface InstallPrompt extends Event {
   prompt(): Promise<unknown>;
 }
 
-/** Full screen from the Screen page looks the same to the browser, but has an element. */
-const installed = (): boolean =>
-  (matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches)
+/** iPhones and iPads. iPads say they are Macs. */
+export const isApple = (): boolean => /iPhone|iPad|iPod/.test(navigator.userAgent)
+  || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+/** Opened from its own icon. Full screen from a button looks the same to the browser, but has an element. */
+export const isInstalled = (): boolean =>
+  (navigator as Navigator & { standalone?: boolean }).standalone === true
+  || (matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches)
   && !document.fullscreenElement;
 
 /** Lets you put the game on your home screen, and lets it open without a connection. */
 export function bindInstall(): void {
   const button = el<HTMLButtonElement>('install');
   const note = el('install-note');
-  // iPhones and iPads never offer it by themselves. iPads say they are Macs.
-  const apple = /iPhone|iPad|iPod/.test(navigator.userAgent)
-    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const done = installed() || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  // These never offer it by themselves.
+  const apple = isApple();
+  const done = isInstalled();
   let offer: InstallPrompt | null = null;
 
   const sync = () => {

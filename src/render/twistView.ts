@@ -18,6 +18,10 @@ const radians = (aim: number): number => (aim / 1024) * Math.PI * 2;
 /** The darkness is soft anyway, so it is drawn small and stretched. */
 const DARK_SCALE = 4;
 
+/** Where a shield cracks, one after the other: from -1 to 1 along it, and how far each crack leans. */
+const CRACKS = [[0.12, 0.07], [-0.45, 0.06], [0.6, -0.08], [-0.15, -0.07], [0.35, 0.05], [-0.75, 0.07], [0.85, 0.05]] as const;
+const LOST_PIECES = [2, 6, 4];
+
 /** Everything a twist adds to the arena, apart from ships and bullets. */
 export class TwistView {
   /** On the floor. */
@@ -26,6 +30,9 @@ export class TwistView {
   readonly over = new Graphics();
   readonly dark: Sprite;
   private readonly shade: CanvasRenderingContext2D;
+
+  /** How worn each shield was when it was last hit, and when that was. */
+  private readonly worn = new WeakMap<Ghost, { worn: number; at: number }>();
 
   constructor(floor: Container, dark: Container, over: Container) {
     const canvas = document.createElement('canvas');
@@ -91,10 +98,7 @@ export class TwistView {
           .stroke({ width: locked ? 4 : 1.5, color: locked ? 0xffffff : color, alpha: locked ? 0.9 : 0.65 });
       }
       if (kind === 'shielder' && game.sees(x, y)) {
-        const half = radians(BRAIN.shielder.blocks);
-        const r = g.radius + 9;
-        over.moveTo(x + Math.cos(a - half) * r, y + Math.sin(a - half) * r).arc(x, y, r, a - half, a + half)
-          .stroke({ width: 5, color: 0xcfe2ff, alpha: 0.95 });
+        this.shield(g, x, y, a, time);
       }
       if (kind === 'lurker' && phase === 'aim') {
         // The eyes are all the warning you get in the dark.
@@ -112,6 +116,35 @@ export class TwistView {
       const { color } = ENEMY_LOOKS[a.kind];
       over.circle(a.x, a.y, 44 - 24 * k).stroke({ width: 2, color, alpha: 0.35 + 0.6 * k });
     }
+  }
+
+  /** The plate a Shielder hides behind. Every hit cracks it further, and then pieces fall out. */
+  private shield(g: Ghost, x: number, y: number, a: number, time: number): void {
+    const { shield, maxShield } = g.npc!;
+    if (shield <= 0) return;
+    const { over } = this;
+    const worn = 1 - shield / maxShield;
+    const last = this.worn.get(g);
+    if (!last || last.worn !== worn) this.worn.set(g, { worn, at: worn > 0 ? time : -99 });
+    const hit = time - this.worn.get(g)!.at < 6;
+    const half = radians(BRAIN.shielder.blocks);
+    const r = g.radius + 13 + (hit ? 2 : 0);
+    const pieces = 8;
+    const piece = (half * 2) / pieces;
+    const color = hit ? 0xffffff : worn > 0.55 ? 0xffc9a8 : 0xcfe2ff;
+    const gone = LOST_PIECES.slice(0, worn >= 0.75 ? 3 : worn >= 0.55 ? 1 : 0);
+    for (let i = 0; i < pieces; i++) {
+      if (gone.includes(i)) continue;
+      const from = a - half + i * piece;
+      over.moveTo(x + Math.cos(from) * r, y + Math.sin(from) * r).arc(x, y, r, from, from + piece + 0.01);
+    }
+    over.stroke({ width: 9, color, alpha: 0.95 });
+    for (const [at, lean] of CRACKS.slice(0, Math.ceil(worn * CRACKS.length))) {
+      const spot = (off: number, out: number): [number, number] =>
+        [x + Math.cos(a + (at + off) * half) * (r + out), y + Math.sin(a + (at + off) * half) * (r + out)];
+      over.moveTo(...spot(-lean, -7)).lineTo(...spot(lean, -2)).lineTo(...spot(-lean * 0.6, 2)).lineTo(...spot(lean * 1.2, 7));
+    }
+    if (worn > 0) over.stroke({ width: 2.2, color: 0x0a0f20 });
   }
 
   private lava(t: Lava, time: number): void {

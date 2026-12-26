@@ -17,6 +17,9 @@ export interface Npc {
   left: number;
   /** Shots a Sniper has left in this burst. */
   burst: number;
+  /** What the front shield of a Shielder can still take, and what it could at first. */
+  shield: number;
+  maxShield: number;
   /** What a Thief is making off with. */
   carrying: 'core' | 'bullet' | null;
 }
@@ -39,8 +42,9 @@ export function addEnemy(game: Game, kind: EnemyId, x: number, y: number, small 
   const hp = Math.round((small ? BRAIN.small.hp : e.hp) * (1 + tougher.hp * tough));
   const g = game.createGhost('npc', null, small ? BRAIN.small.radius : e.radius, hp);
   const speed = (small ? BRAIN.small.speed : e.speed) * (1 + tougher.speed * Math.min(tough, tougher.fastest)) * game.difficulty.enemyPace;
+  const shield = kind === 'shielder' ? Math.round(BRAIN.shielder.shield * (1 + tougher.hp * tough)) : 0;
   const npc: Npc = {
-    kind, small, tough, speed, phase: 'roam', carrying: null,
+    kind, small, tough, speed, phase: 'roam', carrying: null, shield, maxShield: shield,
     // Not all at once: that would be one big volley.
     left: 40 + Math.floor(game.rng.next() * 60), burst: 0,
   };
@@ -261,6 +265,11 @@ const BRAINS: Record<EnemyId, (game: Game, g: Flown) => void> = {
 
   shielder(game, g) {
     const { turn, every, range } = BRAIN.shielder;
+    if (g.npc.phase === 'stunned') {
+      if (g.npc.left > 0) return;
+      g.npc.phase = 'roam';
+      g.npc.left = every / 2;
+    }
     chase(game, g, turn);
     if (g.npc.left > 0) return;
     g.npc.left = every;
@@ -325,7 +334,21 @@ export function stunHunters(game: Game, x: number, y: number, radius: number): v
 export function blocksFront(g: Ghost, aim: number): boolean {
   const from = aim + AIM_STEPS / 2; // the side it comes from
   if (g.gap !== null) return Math.abs(aimOff(g.gap, from)) > TITAN.warden.gap / 2;
-  return g.npc?.kind === 'shielder' && Math.abs(aimOff(g.aim, from)) <= BRAIN.shielder.blocks;
+  return g.npc !== null && g.npc.shield > 0 && Math.abs(aimOff(g.aim, from)) <= BRAIN.shielder.blocks;
+}
+
+/** A shot has landed on that shield. Enough of them and it is gone for good. */
+export function wearShield(game: Game, g: Ghost, damage: number): void {
+  const { npc, x, y, round } = g;
+  if (!npc || npc.shield <= 0) return; // the Warden's never breaks
+  npc.shield = Math.max(0, npc.shield - damage);
+  if (npc.shield > 0) {
+    game.events.push({ type: 'shieldWorn', x, y, round, left: npc.shield / npc.maxShield });
+    return;
+  }
+  npc.phase = 'stunned';
+  npc.left = BRAIN.shielder.reels;
+  game.events.push({ type: 'shieldBroken', x, y, round });
 }
 
 /** What killing it is worth, and what it leaves behind. */

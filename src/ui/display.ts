@@ -1,3 +1,4 @@
+import { goFullscreen } from './fullscreen';
 import { loadShake, saveShake } from './storage';
 
 const el = (id: string): HTMLElement => document.getElementById(id)!;
@@ -27,13 +28,7 @@ export function bindFullscreen(onLeave: () => void): void {
       void document.exitFullscreen();
       return;
     }
-    document.documentElement.requestFullscreen()
-      .then(() => {
-        // Android can also turn the screen for you. Elsewhere this does not exist.
-        const turn = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
-        if (document.body.classList.contains('touch')) return turn.lock?.('landscape');
-      })
-      .catch(() => {});
+    void goFullscreen();
   });
   document.addEventListener('fullscreenchange', () => {
     button.textContent = document.fullscreenElement ? 'Turn off' : 'Turn on';

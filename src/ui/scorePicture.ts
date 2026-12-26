@@ -2,7 +2,7 @@ import { ARENA, ROUND } from '../config/balance';
 import { ghostColor, css } from '../render/looks';
 import type { Track } from '../replay/track';
 import type { Game } from '../sim/game';
-import { make, plural, points } from './dom';
+import { clockText, make, plural, points } from './dom';
 import { causeOfDeath, modeName } from './summary';
 
 const W = 1200;
@@ -104,7 +104,7 @@ export function drawScore(game: Game, day: string | null, site: string): HTMLCan
   write(how.replace(/\byou\b/g, 'me').replace(/^You\b/, 'I').replace(/^Your\b/, 'My'), x, 268, 28, tone, 600);
   const facts: [string, string][] = [
     game.mode.timed ? ['Round reached', points(game.round)] : ['Bosses beaten', points(game.stats.bosses)],
-    ['Cores smashed', points(game.stats.cores)],
+    game.mode.id === 'rush' ? ['Clock', clockText(game.clock)] : ['Cores smashed', points(game.stats.cores)],
     [game.mode.id === 'classic' ? 'Ghosts killed' : 'Enemies killed', points(game.stats.ghosts)],
     ['Best near-miss streak', points(game.stats.streak)],
   ];

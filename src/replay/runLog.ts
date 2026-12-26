@@ -109,7 +109,7 @@ export function hashGame(game: Game): number {
     p.x, p.y, p.aim, p.hearts, p.fireCooldown, p.dashTicks, p.dashCooldown, p.invuln, p.guard ? 1 : 0,
     p.guardIn, p.recharges, p.rage, p.bladesOut, p.chained, p.pushX, p.pushY, p.sway, p.shots, p.heat,
     p.stormIn, p.haste, game.hunted, game.nextArrival, game.arrivals.length, game.twin?.x ?? -1,
-    game.streak, game.ultimateLeft, game.decoy?.x ?? -1, game.decoy?.y ?? -1, game.depth, game.crowd?.size ?? 0,
+    game.streak, game.ultimateLeft, game.decoy?.x ?? -1, game.decoy?.y ?? -1, game.depth, game.crowd?.size ?? 0, game.clock, ...game.drops.state(),
     game.laws.hostilePace, ...Object.values(game.field), ...game.rules.flatMap((t) => t.state()),
   ].forEach(add);
   addText(game.twistOffers.join());
@@ -126,7 +126,7 @@ export function hashGame(game: Game): number {
     [
       g.round, g.x, g.y, g.aim, g.hp, g.bladeReady, g.guard ? 1 : 0, g.guardIn, g.recharges, g.rage,
       g.bladesOut, g.chained, g.beamReady, g.offX, g.offY, g.pushX, g.pushY, g.npc?.left ?? 0,
-      g.npc?.phase.length ?? 0, g.npc?.carrying?.length ?? 0, g.ally,
+      g.npc?.phase.length ?? 0, g.npc?.carrying?.length ?? 0, g.npc?.shield ?? 0, g.ally,
     ].forEach(add);
   }
   for (const b of game.bullets) {

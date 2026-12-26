@@ -1,3 +1,6 @@
+import { TICK_RATE } from '../config/balance';
+import { ICONS, ICON_SIZE, type IconId } from '../render/icons';
+
 /** Small helpers shared by the screens. */
 export const el = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -20,12 +23,21 @@ export function svg(viewBox: string, d: string, className = ''): SVGSVGElement {
   return picture;
 }
 
+/** One of the filled icons, in the colour of the text around it. */
+export const icon = (id: IconId, className = ''): SVGSVGElement => svg(`0 0 ${ICON_SIZE} ${ICON_SIZE}`, ICONS[id], `icon ${className}`.trim());
+
 export const points = (n: number): string => n.toLocaleString('en-US');
+/** Ticks as 3:21.4. */
+export function clockText(ticks: number, tenths = true): string {
+  const all = Math.floor((ticks / TICK_RATE) * 10);
+  const seconds = String(Math.floor(all / 10) % 60).padStart(2, '0');
+  return `${Math.floor(all / 600)}:${seconds}${tenths ? `.${all % 10}` : ''}`;
+}
 export const plural = (n: number, one: string): string => `${points(n)} ${one}${n === 1 ? '' : 's'}`;
 
 /** An amount of credits with its sign, so it never looks like points. */
 export const creditsChip = (credits: number): HTMLElement =>
-  make('span', 'credits', svg('0 0 24 24', 'M12 2.5 21.5 12 12 21.5 2.5 12ZM12 8l4 4-4 4-4-4Z'), plural(credits, 'credit'));
+  make('span', 'credits', icon('two-coins'), plural(credits, 'credit'));
 
 export async function copyText(text: string): Promise<boolean> {
   try {
