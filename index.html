@@ -65,6 +65,7 @@
         <div id="buttons"></div>
         <p id="panel-note"></p>
         <nav id="menu-links" aria-label="Settings" hidden>
+          <button id="go-fullscreen" type="button" hidden>⛶ Full screen</button>
           <button id="open-controls" type="button">Controls</button>
           <button id="open-sound" type="button">Sound</button>
           <button id="open-screen" type="button">Screen</button>
@@ -104,7 +105,7 @@
           </div>
           <div class="setting thumbs">
             <span>Button layout</span>
-            <button id="arrange-open" type="button">Move and resize</button>
+            <button id="arrange-open" type="button">Customize</button>
           </div>
           <div class="setting thumbs" id="vibration-row">
             <span id="vibration-label">Vibration</span>
@@ -156,11 +157,17 @@
       <button id="touch-pause" type="button" aria-label="Pause"></button>
     </div>
     <div id="arrange" role="dialog" aria-label="Button layout">
-      <p>Drag a button to move it. Tap one to choose it, then change its size.</p>
+      <p>Drag a button to move it, or tap it to change it.</p>
+      <strong id="arrange-name" role="status"></strong>
       <div>
         <button id="arrange-smaller" type="button" aria-label="Smaller">−</button>
-        <strong id="arrange-name" role="status"></strong>
+        <span id="arrange-size" role="status"></span>
         <button id="arrange-bigger" type="button" aria-label="Bigger">+</button>
+      </div>
+      <div>
+        <button id="arrange-fainter" type="button" aria-label="More see-through">−</button>
+        <span id="arrange-opacity" role="status"></span>
+        <button id="arrange-darker" type="button" aria-label="More solid">+</button>
       </div>
       <div>
         <button id="arrange-reset" type="button">Reset all</button>

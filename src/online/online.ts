@@ -1,6 +1,6 @@
 import './online.css';
 import type { Audio } from '../audio/audio';
-import { ARENA, BULLET, TICK_RATE } from '../config/balance';
+import { BULLET, TICK_RATE } from '../config/balance';
 import { BOSS, NET, ONLINE_VERSION, ULTS, isOnlineMode, type AttackId, type ExtraAttackId } from '../config/online';
 import type { Input } from '../input/input';
 import { nudge } from '../input/aimAssist';
@@ -12,9 +12,11 @@ import { decode, encode } from '../net/packet';
 import type { Profile, Setup, Talk } from '../net/talk';
 import { BTN, packCommand, withSlot } from '../sim/command';
 import { Boss } from '../sim/online/boss';
+import { Heist } from '../sim/online/heist';
 import type { Fight, FightEvent, Plan } from '../sim/online/fight';
 import { ultimateOf } from '../sim/online/ultimates';
 import type { GameEvent } from '../sim/game';
+import { Cover } from '../ui/cover';
 import { copyText, el, make } from '../ui/dom';
 import { goFullscreen } from '../ui/fullscreen';
 import { MOST_NAME, loadAttacks, loadFireKey, loadName, loadWallet, saveAttacks, saveName, saveWallet, tidyName } from '../ui/storage';
@@ -82,6 +84,8 @@ export interface Stage {
   input: Input;
   touch: TouchControls;
   audio: Audio;
+  /** Shows another address without leaving the page. */
+  setUrl: (url: string) => void;
   /** Back to the title screen. */
   leave: () => void;
 }
@@ -104,7 +108,7 @@ export const invitedTo = (): string | null => {
 };
 
 /** Playing with friends, on the same page and with the same controls as the rest of the game. */
-export async function createOnline({ ui, input, touch, audio, leave: backToTitle }: Stage): Promise<Online> {
+export async function createOnline({ ui, input, touch, audio, setUrl, leave: backToTitle }: Stage): Promise<Online> {
   wakeServer();
   const view = new FightView();
   await view.init(el('arena'));
@@ -212,7 +216,7 @@ export async function createOnline({ ui, input, touch, audio, leave: backToTitle
         // Without waiting for everybody, or for the first time.
         ...(host && all.length > 1 && !(last && alone) ? [{ label: last ? 'Start now' : 'Start', quiet: !!last, disabled: !!problem || !!connecting, action: startMatch }] : []),
         ...(friends.length < 4 ? share : []),
-        { label: 'Leave', quiet: true, action: leave },
+        { label: 'Leave', quiet: true, back: true, action: leave },
       ],
       {
         ...(last?.tone && { tone: last.tone }),
@@ -303,14 +307,14 @@ export async function createOnline({ ui, input, touch, audio, leave: backToTitle
     const saved = savedRoom();
     const mine: Saved = saved?.code === code ? saved : { code, id: crypto.randomUUID(), seat: null };
     saveRoom(mine);
-    history.replaceState(null, '', `?room=${code}`);
+    setUrl(`?room=${code}`);
     connectingSince = performance.now();
     link = new Link(serverAddress(), code, mine.id, mine.seat, {
       onState: (state) => {
         connectingSince = state === 'offline' ? connectingSince || performance.now() : 0;
         if (state === 'full') {
           playing = null;
-          showPanel('This room is full', 'Four players are in it already. You can start one of your own.', [{ label: 'New room', action: leave }]);
+          showPanel('This room is full', 'Four players are in it already. You can start one of your own.', [{ label: 'New room', back: true, action: leave }]);
         } else if (state === 'online') saveRoom({ ...mine, seat: link!.seat });
         if (screen === 'lobby') showLobby();
       },
@@ -345,7 +349,7 @@ export async function createOnline({ ui, input, touch, audio, leave: backToTitle
     faces.clear();
     saveRoom(null);
     hud.end();
-    history.replaceState(null, '', location.pathname);
+    setUrl(location.pathname);
     screen = 'closed';
     document.body.classList.remove('online');
     setPlaying(false);
@@ -405,7 +409,7 @@ export async function createOnline({ ui, input, touch, audio, leave: backToTitle
     const { onlyServer } = link;
     screen = 'menu';
     showPanel('Menu', 'The match goes on while you are here.', [
-      { label: 'Back to the match', action: hidePanel },
+      { label: 'Back to the match', back: true, action: hidePanel },
       {
         label: onlyServer ? 'Allow direct connection' : 'Go through the server', quiet: true,
         action: () => {
@@ -436,7 +440,7 @@ export async function createOnline({ ui, input, touch, audio, leave: backToTitle
     tapped = 0;
     if (!input.enabled) return packCommand(0, you.aim) | taps;
     const assist = (aim: number) => nudge(aim, you, f.targets(seat), range, (d) => d / speed);
-    return (ONLINE_BITS & input.command(you.x, you.y, ARENA.w, assist)) | taps;
+    return (ONLINE_BITS & input.command(you.x, you.y, view.camera, assist)) | taps;
   };
 
   const hear = (f: Fight, events: readonly FightEvent[], seat: number) => {
@@ -541,6 +545,7 @@ export async function createOnline({ ui, input, touch, audio, leave: backToTitle
     }
   };
 
+  const cover = new Cover(() => [...el('score').children, el('route'), el('power'), el('menu-open'), el('emote-open')] as HTMLElement[]);
   let pingShownAt = 0;
   const frame = (now: number, dt: number) => {
     if (screen === 'lobby' && link?.state === 'offline') setText('panel-body', status());
@@ -555,6 +560,8 @@ export async function createOnline({ ui, input, touch, audio, leave: backToTitle
     const you = f.ships[cast.seat]!;
     if (f instanceof Boss && f.boss === cast.seat) touch.show(f.past === 'ready' ? 1 : 0, f.canStart('charge'));
     else touch.show(you.charge / ULTS.charge, you.dashCooldown === 0 && !you.gold);
+    touch.uncover(() => [...f.ships.filter((s) => s.in), ...(f instanceof Heist ? f.cores : [])], view.camera);
+    cover.update(() => [you], view.camera);
     if (now - pingShownAt > 500) {
       pingShownAt = now;
       const { ping } = match;
@@ -596,7 +603,7 @@ export async function createOnline({ ui, input, touch, audio, leave: backToTitle
         : 'Up to four players in one arena, each on their own phone or computer. Make a room and send the link. The computer can fill empty places.',
       [
         { label: invited ? 'Join' : 'Make a room', action: go },
-        { label: 'Back', quiet: true, action: leave },
+        { label: 'Back', quiet: true, back: true, action: leave },
       ],
       { content: make('div', 'name-row', label, field), note: 'Your friends see this name above your ship.' },
     );

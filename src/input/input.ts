@@ -1,5 +1,6 @@
 import { AIM_STEPS } from '../sim/math';
 import { BTN, packCommand } from '../sim/command';
+import type { Camera } from '../render/camera';
 import type { TouchControls } from './touch';
 
 const KEYS: Record<string, number> = {
@@ -38,7 +39,7 @@ export class Input {
   private mouseX = 0;
   private mouseY = 0;
 
-  constructor(private readonly surface: HTMLElement, private readonly touch: TouchControls) {
+  constructor(surface: HTMLElement, private readonly touch: TouchControls) {
     addEventListener('keydown', (e) => {
       const button = this.buttonFor(e.code);
       if (!this.enabled || button === undefined) return;
@@ -97,7 +98,7 @@ export class Input {
    * Aim is measured from the player's position, given in arena pixels. assist may
    * steady the aim of a thumb that is dragged. Without a drag, shots go exactly where the ship faces.
    */
-  command(playerX: number, playerY: number, arenaW: number, assist: (aim: number) => number): number {
+  command(playerX: number, playerY: number, camera: Camera, assist: (aim: number) => number): number {
     if (this.touch.active) {
       const { buttons, aim, aimed } = this.touch.read();
       return packCommand(buttons, aimed ? assist(aim) : aim);
@@ -109,11 +110,8 @@ export class Input {
       const b = code === 'Mouse0' ? BTN.fire : (this.buttonFor(code) ?? 0);
       if (b !== BTN.dash && b !== BTN.ultimate) buttons |= b;
     }
-    const rect = this.surface.getBoundingClientRect();
-    const scale = arenaW / rect.width;
-    const dx = (this.mouseX - rect.left) * scale - playerX;
-    const dy = (this.mouseY - rect.top) * scale - playerY;
-    const aim = Math.round((Math.atan2(dy, dx) / (Math.PI * 2)) * AIM_STEPS);
+    const mouse = camera.toArena(this.mouseX, this.mouseY);
+    const aim = Math.round((Math.atan2(mouse.y - playerY, mouse.x - playerX) / (Math.PI * 2)) * AIM_STEPS);
     return packCommand(buttons, aim);
   }
 

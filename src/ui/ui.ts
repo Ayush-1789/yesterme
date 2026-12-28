@@ -166,7 +166,11 @@ export interface Panel {
   buttons: {
     label: string; action: (button: HTMLButtonElement) => void; quiet?: boolean; gold?: boolean;
     disabled?: boolean;
+    /** What the browser's back button does here. */
+    back?: boolean;
   }[];
+  /** How many steps the browser's back button is from the title. Left out: 1. */
+  depth?: number;
   /** Small print under the buttons. */
   note?: string;
   /** The title screen: the arena shows through behind it. */
@@ -195,6 +199,10 @@ export class Ui {
   private cards: HTMLButtonElement[] = [];
   /** Whether the title screen is up. */
   home = false;
+  private depth = 0;
+  private backButton: HTMLButtonElement | null = null;
+  /** After another screen has come up, or none. */
+  onChange = (): void => {};
 
   constructor() {
     // Even an ignored click would focus a card, and the next Space would then pick it.
@@ -244,6 +252,8 @@ export class Ui {
   }
 
   show(p: Panel): void {
+    // The lobby comes up again with every change, and must not jump then.
+    const fresh = this.panel.hidden || el('panel-title').textContent !== p.title;
     // The name is the game: your past self, then you.
     el('panel-title').replaceChildren(
       ...(p.title === 'Yesterme' ? [make('span', 'past', 'Yester'), 'me'] : [p.title]),
@@ -263,20 +273,36 @@ export class Ui {
 
     el('panel-content').replaceChildren(...(p.content ? [p.content] : []));
 
-    const buttons = p.buttons.map(({ label, action, quiet, gold, disabled }) => {
+    this.depth = p.home ? 0 : p.depth ?? 1;
+    this.backButton = null;
+    const buttons = p.buttons.map(({ label, action, quiet, gold, disabled, back }) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = gold ? 'action gold' : quiet ? 'action quiet' : 'action';
       b.textContent = label;
       b.disabled = !!disabled;
       b.addEventListener('click', this.once(() => action(b)));
+      if (back) this.backButton = b;
       return b;
     });
     el('buttons').replaceChildren(...buttons);
 
     this.panel.hidden = false;
-    if (p.afterPlay) this.panel.focus();
-    else (p.focusCard === undefined ? buttons[0] : this.cards[p.focusCard])?.focus();
+    // Without scrolling: on a small phone that would hide the title.
+    if (fresh) this.panel.scrollTop = 0;
+    const first = p.afterPlay ? this.panel : p.focusCard === undefined ? buttons[0] : this.cards[p.focusCard];
+    first?.focus({ preventScroll: true });
+    this.onChange();
+  }
+
+  /** How deep the panel on screen is, or null while there is none. */
+  get panelDepth(): number | null {
+    return this.panel.hidden ? null : this.depth;
+  }
+
+  /** The same as the button on screen that goes back, if there is one. */
+  back(): void {
+    this.backButton?.click();
   }
 
   /** Nothing happens before the panel is ready, or after it has gone. */
@@ -326,6 +352,7 @@ export class Ui {
     this.panel.hidden = true;
     this.home = false;
     (document.activeElement as HTMLElement | null)?.blur();
+    this.onChange();
   }
 
   /** Red edges, while time is slow after losing a heart. */
@@ -348,7 +375,10 @@ export class Ui {
     const key = `${arena}|${twists.join()}|${ids.join()}`;
     if (this.shown.get('upgrades') === key) return;
     this.shown.set('upgrades', key);
-    el('hud-upgrades').replaceChildren(...(arena ? [arenaChip(arena)] : []), ...twists.map(twistChip), ...chipsFor(ids), ...combosOf(ids).map(comboChip));
+    const combos = combosOf(ids);
+    // One row is all there is. The pause screen has every name.
+    el('hud-upgrades').classList.toggle('many', new Set(ids).size + combos.length + twists.length > 6);
+    el('hud-upgrades').replaceChildren(...(arena ? [arenaChip(arena)] : []), ...twists.map(twistChip), ...chipsFor(ids), ...combos.map(comboChip));
   }
 
   /** The tutorial has no HUD, only this one reminder of why you keep shooting. */

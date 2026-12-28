@@ -68,6 +68,10 @@ export class Backdrop {
   private readonly grid = new Graphics();
   /** The lit parts of the grid, from faint to bright. */
   private readonly crests = CREST_LIGHT.map(() => new Graphics());
+  /** With a cut-off view you need to see where the arena really ends. */
+  private readonly wall = new Graphics().rect(0, 0, ARENA.w, ARENA.h).stroke({ width: 4, color: 0xffffff, alignment: 1 });
+  /** Red walls: a boss is in here with you. */
+  danger = false;
   private waves: Wave[] = [];
   private rippled = true;
   private time = Math.random() * 1000;
@@ -82,7 +86,7 @@ export class Backdrop {
       sprite.tint = i % 3 === 0 ? 0xffffff : 0x9db8ff;
       return { sprite, x: Math.random() * ARENA.w, y: Math.random() * ARENA.h, depth, alpha: 0.1 + 0.22 * depth };
     });
-    parent.addChild(...this.glows, ...this.stars.map((s) => s.sprite), this.grid, ...this.crests);
+    parent.addChild(...this.glows, ...this.stars.map((s) => s.sprite), this.grid, ...this.crests, this.wall);
   }
 
   /** Sends a ripple through the grid. push: 6 is a nudge, 40 the end of a boss. */
@@ -103,6 +107,7 @@ export class Backdrop {
 
   /** at: what the stars shift against. */
   draw(dt: number, at: { x: number; y: number }): void {
+    this.wall.tint = this.danger ? 0xa8485a : 0x34446f;
     const still = this.calm.matches;
     if (!still) this.time += dt;
     const t = this.time;

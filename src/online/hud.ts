@@ -26,8 +26,26 @@ const nameOf = (cast: Cast, seat: number): string => (seat === cast.seat ? 'You'
 const wins = (cast: Cast, seat: number): string => (seat === cast.seat ? 'You win' : `${nameOf(cast, seat)} wins`);
 const seconds = (ticks: number): number => Math.ceil(ticks / TICK_RATE);
 
+interface Verdict {
+  title: string;
+  won: boolean;
+  body: string;
+}
+
 /** How the match ended, and whether that is good news. */
-export function verdict(f: Fight, cast: Cast): { title: string; won: boolean; body: string } {
+export function verdict(f: Fight, cast: Cast): Verdict {
+  const played = byRules(f, cast);
+  const { side } = f.ships[cast.seat]!;
+  const gone = f.ships.flatMap((s, seat) => (s.gone && seat !== cast.seat ? [seat] : []));
+  if (!gone.length) return played;
+  const left = `${gone.map((seat) => cast.names[seat]).join(' and ')} left the match`;
+  // Without anybody to play against, it ended right there.
+  return f.ships.every((s) => s.gone || s.side === side)
+    ? { title: left, won: played.won, body: `So it ended early, and you win.${f instanceof Heist ? ` It was ${played.body}` : ''}` }
+    : { ...played, body: [played.body, `${left}.`].filter(Boolean).join(' ') };
+}
+
+function byRules(f: Fight, cast: Cast): Verdict {
   const own = f.ships[cast.seat]!.side;
   const won = f.winners.includes(own);
   if (f instanceof Heist) {

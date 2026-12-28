@@ -21,6 +21,7 @@ export function bindShake(renderer: { shakes: boolean }): void {
 /** onLeave runs when full screen ends, since the Esc press that ends it never reaches the game. */
 export function bindFullscreen(onLeave: () => void): void {
   const button = el('fullscreen');
+  const shortcut = el('go-fullscreen');
   // iPhones, and pages embedded without permission, cannot do this at all.
   el('fullscreen-row').hidden = !document.fullscreenEnabled;
   button.addEventListener('click', () => {
@@ -30,7 +31,11 @@ export function bindFullscreen(onLeave: () => void): void {
     }
     void goFullscreen();
   });
+  // On computers it is on the title too. Phones are asked as soon as the game opens.
+  shortcut.hidden = !document.fullscreenEnabled;
+  shortcut.addEventListener('click', () => void goFullscreen());
   document.addEventListener('fullscreenchange', () => {
+    shortcut.hidden = !document.fullscreenEnabled || !!document.fullscreenElement;
     button.textContent = document.fullscreenElement ? 'Turn off' : 'Turn on';
     if (!document.fullscreenElement) onLeave();
   });

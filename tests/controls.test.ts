@@ -4,7 +4,7 @@ import { DIFFICULTY_IDS } from '../src/config/difficulty';
 import { MODE_IDS } from '../src/config/modes';
 import { ASSIST, aimAssist } from '../src/input/aimAssist';
 import { AimThumb } from '../src/input/aimThumb';
-import { CONTROLS, SIZE, parseLayout } from '../src/input/layout';
+import { CONTROLS, OPACITY, SIZE, parseLayout, usualOpacity } from '../src/input/layout';
 import { aimOf, directionOf } from '../src/input/touch';
 import { BTN, commandAim, packCommand } from '../src/sim/command';
 import { Game } from '../src/sim/game';
@@ -126,16 +126,16 @@ describe('losing a heart', () => {
 });
 
 describe('a saved button layout', () => {
-  const good = Object.fromEntries(CONTROLS.map((id, i) => [id, { x: i / 10, y: 0.5, size: 1.2 }]));
+  const good = Object.fromEntries(CONTROLS.map((id, i) => [id, { x: i / 10, y: 0.5, size: 1.2, opacity: 0.5 }]));
 
   it('comes back as it was', () => {
     expect(parseLayout(JSON.stringify(good))).toEqual(good);
   });
 
   it('is pulled back on screen and to a usable size', () => {
-    const wild = { ...good, fire: { x: 7, y: -2, size: 99 }, dash: { x: 0, y: 1, size: 0 } };
+    const wild = { ...good, fire: { x: 7, y: -2, size: 99, opacity: 9 }, dash: { x: 0, y: 1, size: 0, opacity: 0 } };
     expect(parseLayout(JSON.stringify(wild))).toMatchObject({
-      fire: { x: 1, y: 0, size: SIZE.max }, dash: { size: SIZE.min },
+      fire: { x: 1, y: 0, size: SIZE.max, opacity: OPACITY.max }, dash: { size: SIZE.min, opacity: OPACITY.min },
     });
   });
 
@@ -145,6 +145,10 @@ describe('a saved button layout', () => {
     // Saved before there was a button to grab with.
     const { grab: __, ...older } = good;
     expect(parseLayout(JSON.stringify(older))).toMatchObject(older);
+    // And before you could choose how see-through they are.
+    const { fire, ...rest } = good;
+    const { opacity: ___, ...plain } = fire!;
+    expect(parseLayout(JSON.stringify({ ...rest, fire: plain }))?.fire).toEqual({ ...plain, opacity: usualOpacity('fire') });
     for (const text of [null, '', 'null', '{', '[]', '7', JSON.stringify(missing), JSON.stringify(broken)]) {
       expect(parseLayout(text), String(text)).toBeNull();
     }

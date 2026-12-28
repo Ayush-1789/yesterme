@@ -1,4 +1,4 @@
-import { CONTROLS, SIZE, tidy, type Control, type Layout } from '../input/layout';
+import { CONTROLS, OPACITY, SIZE, tidy, usualOpacity, type Control, type Layout } from '../input/layout';
 import type { TouchControls } from '../input/touch';
 import { el } from './dom';
 import { loadLayout, saveLayout } from './storage';
@@ -7,7 +7,7 @@ const NAMES: Record<Control, string> = {
   stick: 'Move stick', fire: 'Fire', dash: 'Dash', ult: 'Ultimate', grab: 'Grab', pause: 'Pause',
 };
 
-/** Lets the player drag the touch controls around and resize them. Saves as it goes. */
+/** Lets the player drag the touch controls around, resize them and choose how see-through they are. Saves as it goes. */
 export function bindArrange(touch: TouchControls): void {
   let layout: Layout | null = loadLayout();
   let chosen: Control = 'fire';
@@ -23,13 +23,18 @@ export function bindArrange(touch: TouchControls): void {
   /** The standard layout as numbers, read off the screen. The first change starts from it. */
   const measured = (): Layout => Object.fromEntries(CONTROLS.map((id) => {
     const c = centre(id);
-    return [id, tidy({ x: c.x / innerWidth, y: c.y / innerHeight, size: 1 })];
+    return [id, tidy({ x: c.x / innerWidth, y: c.y / innerHeight, size: 1, opacity: usualOpacity(id) })];
   })) as Layout;
 
   const show = () => {
     for (const id of CONTROLS) touch.elements[id].classList.toggle('chosen', id === chosen);
     const size = layout?.[chosen].size ?? 1;
-    el('arrange-name').textContent = `${NAMES[chosen]}: ${Math.round(size * 100)}%`;
+    const opacity = layout?.[chosen].opacity ?? usualOpacity(chosen);
+    el('arrange-name').textContent = NAMES[chosen];
+    el('arrange-size').textContent = `Size ${Math.round(size * 100)}%`;
+    el('arrange-opacity').textContent = `Opacity ${Math.round(opacity * 100)}%`;
+    el<HTMLButtonElement>('arrange-fainter').disabled = opacity <= OPACITY.min;
+    el<HTMLButtonElement>('arrange-darker').disabled = opacity >= OPACITY.max;
     el<HTMLButtonElement>('arrange-smaller').disabled = size <= SIZE.min;
     el<HTMLButtonElement>('arrange-bigger').disabled = size >= SIZE.max;
     el<HTMLButtonElement>('arrange-reset').disabled = !layout;
@@ -41,12 +46,17 @@ export function bindArrange(touch: TouchControls): void {
     touch.setLayout(layout);
     show();
   };
-  const change = (part: { x?: number; y?: number; size?: number }) => {
+  const change = (part: { x?: number; y?: number; size?: number; opacity?: number }) => {
     const from = layout ?? measured();
     apply({ ...from, [chosen]: tidy({ ...from[chosen], ...part }) });
   };
   const resize = (by: number) => {
     change({ size: (layout?.[chosen].size ?? 1) + by });
+    saveLayout(layout);
+  };
+
+  const shade = (by: number) => {
+    change({ opacity: (layout?.[chosen].opacity ?? usualOpacity(chosen)) + by });
     saveLayout(layout);
   };
 
@@ -92,6 +102,8 @@ export function bindArrange(touch: TouchControls): void {
   el('arrange').addEventListener('touchend', (e) => e.preventDefault());
   press('arrange-smaller', () => resize(-SIZE.step));
   press('arrange-bigger', () => resize(SIZE.step));
+  press('arrange-fainter', () => shade(-OPACITY.step));
+  press('arrange-darker', () => shade(OPACITY.step));
   press('arrange-reset', () => {
     apply(null);
     saveLayout(null);

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ARENA, PLAYER } from '../src/config/balance';
 import { BOSS, FIGHTER, GEAR, GEARS, HEIST, ONLINE_ARENAS, ONLINE_VERSION, PHASES, PLACES, POSSESSION, ULTS, type OnlineModeId } from '../src/config/online';
 import type { Profile, Setup } from '../src/net/talk';
+import { verdict } from '../src/online/hud';
 import { botsIn, changeBots, everyone, nextSides, planFor, problemWith, readSetup, sidesOf } from '../src/online/room';
 import { BTN, GONE, packCommand, withSlot } from '../src/sim/command';
 import { advance, createFight } from '../src/sim/online';
@@ -522,5 +523,25 @@ describe('the lobby', () => {
     s = nextSides(setup('boss'), four);
     expect(sidesOf(s, four)).toEqual([1, 0, 1, 1]);
     expect(planFor(s, four, 1).attacks).toEqual(['laser', 'cage']);
+  });
+});
+
+describe('a friend who leaves', () => {
+  const cast = { seat: 0, names: ['Ann', 'Ben', 'Cas', 'Dee'], colors: [0, 0, 0, 0] };
+  const without = (f: Fight, gone: number[]) => {
+    for (let i = 0; i < 60 * 600 && f.phase !== 'over'; i++) advance(f, f.ships.map((s) => (gone.includes(s.seat) ? GONE : 0)));
+    return verdict(f, cast);
+  };
+
+  it('is named when that ends the match', () => {
+    const end = without(new Heist(plan('heist', [0, 1])), [1]);
+    expect(end).toMatchObject({ title: 'Ben left the match', won: true });
+    expect(end.body).toContain('ended early');
+  });
+
+  it('is only mentioned when the match goes on', () => {
+    const end = without(new Heist(plan('heist', [0, 1, 0, 1])), [1]);
+    expect(end.title).not.toContain('Ben');
+    expect(end.body).toContain('Ben left the match.');
   });
 });

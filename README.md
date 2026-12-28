@@ -154,7 +154,7 @@ when you open it.
 | Restart the run | Hold R | Pause, then Restart |
 
 Under **Controls**, on the title and pause screens, you can pick a keyboard key for shooting or,
-on a phone, move and resize the buttons.
+on a phone, move and resize the buttons and choose how see-through they are.
 
 ![The touch controls](docs/phone.png)
 

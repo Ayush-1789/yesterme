@@ -6,6 +6,8 @@ type Tab = (typeof TABS)[number];
 /** The pages behind the small buttons on the title and pause screens. */
 export class SettingsMenu {
   private opener: HTMLElement | null = null;
+  /** After it has opened or closed. */
+  onChange = (): void => {};
 
   constructor() {
     for (const tab of TABS) {
@@ -39,6 +41,7 @@ export class SettingsMenu {
       el(`tab-${t}`).tabIndex = on ? 0 : -1;
     }
     el(`tab-${tab}`).focus();
+    this.onChange();
   }
 
   close(): void {
@@ -46,5 +49,6 @@ export class SettingsMenu {
     el('settings').hidden = true;
     el('panel').inert = false;
     this.opener?.focus();
+    this.onChange();
   }
 }

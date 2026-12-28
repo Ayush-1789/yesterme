@@ -8,6 +8,8 @@ export async function goFullscreen(): Promise<void> {
     await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
     const turn = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
     if (document.body.classList.contains('touch')) await turn.lock?.('landscape');
+    // Otherwise Esc would end full screen every time you pause. Holding it still does. Chrome and Edge only.
+    else await (navigator as Navigator & { keyboard?: { lock?: (keys: string[]) => Promise<void> } }).keyboard?.lock?.(['Escape']);
   } catch {
     // Refused: the game goes on as it is.
   }
@@ -58,7 +60,7 @@ export class FullscreenTip {
     el(can ? 'fullscreen-go' : 'fullscreen-no').focus();
   }
 
-  private close(): void {
+  close(): void {
     if (!this.isOpen) return;
     this.box.hidden = true;
     el('frame').inert = false;

@@ -1,7 +1,9 @@
 import { AIM_STEPS } from '../sim/math';
 import { BTN } from '../sim/command';
 import { AimThumb } from './aimThumb';
-import { CONTROLS, type Control, type Layout } from './layout';
+import type { Camera, Point } from '../render/camera';
+import { Cover } from '../ui/cover';
+import { CONTROLS, usualOpacity, type Control, type Layout } from './layout';
 
 const el = (id: string): HTMLElement => document.getElementById(id)!;
 
@@ -59,6 +61,9 @@ export class TouchControls {
   private readonly grabThumb = new AimThumb(0);
   private lastAim = 0;
   private shown = '';
+  private readonly cover = new Cover(() => Object.values(this.elements), true);
+  /** After the player has begun or finished moving the buttons around. */
+  onArranging = (): void => {};
 
   constructor(onPause: () => void) {
     this.setActive(matchMedia('(pointer: coarse)').matches);
@@ -104,6 +109,7 @@ export class TouchControls {
     this.arranging = on;
     document.body.classList.toggle('arranging', on);
     this.clear();
+    this.onArranging();
   }
 
   /** Null puts everything back where style.css has it. */
@@ -115,6 +121,7 @@ export class TouchControls {
       e.style.setProperty('--x', `${(p?.x ?? 0) * 100}%`);
       e.style.setProperty('--y', `${(p?.y ?? 0) * 100}%`);
       e.style.setProperty('--size', String(p?.size ?? 1));
+      e.style.setProperty('--solid', String(p?.opacity ?? usualOpacity(id)));
     }
     this.stickReach = REACH * (layout?.stick.size ?? 1);
     // The thumb that steers gets the half of the screen the stick is on.
@@ -164,6 +171,11 @@ export class TouchControls {
     grab.classList.toggle('waiting', !grabReady);
     grab.classList.toggle('holding', holding);
     grab.textContent = holding ? 'Throw' : 'Grab';
+  }
+
+  /** Fades every control that something in the arena is hiding behind. things: in arena pixels. */
+  uncover(things: () => readonly Point[], camera: Camera): void {
+    if (this.active) this.cover.update(things, camera);
   }
 
   private aimWith(thumb: AimThumb, before: Thumb | null, now: Thumb | null): void {

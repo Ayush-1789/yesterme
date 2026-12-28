@@ -13,6 +13,11 @@
   --dash: #8fd6c0;
   --defence: #b9a8f5;
   --card: #10172a;
+  /* What everything in #frame is sized in: a hundredth of its width, or of the 16:9 screen that fits in it. */
+  --u: min(1cqw, 1.7778cqh);
+  /* Clear of rounded corners and the camera. */
+  --left: max(calc(2 * var(--u)), env(safe-area-inset-left));
+  --right: max(calc(2 * var(--u)), env(safe-area-inset-right));
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -26,7 +31,7 @@ body {
   color: var(--text);
   font-family: Bahnschrift, 'DIN Alternate', system-ui, sans-serif;
 }
-/* The same stars as in the arena, all around it. On a phone they fill the strips under your thumbs. */
+/* The same stars as in the arena, for screens of a shape it cannot fill. */
 body::before {
   content: '';
   position: fixed;
@@ -51,17 +56,11 @@ body::after {
 @keyframes drift { to { transform: translate(-157px, 149px); } }
 @media (prefers-reduced-motion: reduce) { body::before { animation: none; } }
 #frame {
-  /* Everything inside scales with the arena through container units. */
+  /* The arena fills the screen. render/camera.ts cuts off what does not fit, and never more than a third. */
   container-type: size;
   position: relative;
-  /* The HUD sits in a strip above the arena, where no bullet can cover it. The strip is
-     5.2% of the width, or 40px on small screens, and the two together fit the window. */
-  --w: min(100vw - 24px, (100dvh - 24px) / 0.6145, (100dvh - 64px) * 16 / 9);
-  --strip: max(40px, var(--w) * 0.052);
-  margin-top: var(--strip);
-  width: var(--w);
-  aspect-ratio: 16 / 9;
-  outline: 2px solid var(--line);
+  width: min(100vw, 100dvh * 2.6);
+  height: min(100dvh, 100vw * 0.75);
   user-select: none;
 }
 #arena { position: absolute; inset: 0; touch-action: none; }
@@ -70,31 +69,33 @@ body::after {
 
 #hud {
   position: absolute;
-  inset: auto 0 100%;
-  height: var(--strip);
-  align-content: center;
+  inset: 0 0 auto;
   display: grid;
   grid-template-columns: 1fr 1fr auto 1fr 1fr;
   align-items: baseline;
-  padding: 0 0.5cqw 0.6cqw;
-  font-size: max(13px, 1.7cqw);
+  padding: calc(0.8 * var(--u)) var(--right) 0 var(--left);
+  text-shadow: 0 0 5px #000, 0 0 3px #000;
+  font-size: max(13px, calc(1.7 * var(--u)));
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
 #hud-hearts { color: var(--hurt); letter-spacing: 0.15em; }
-#hud-round { color: var(--soft); text-align: right; padding-right: 2cqw; }
+#hud-round { color: var(--soft); text-align: right; padding-right: calc(2 * var(--u)); }
 #hud-time { font-size: 2.4em; line-height: 1; min-width: 1.4em; text-align: center; }
 #hud-time.low { color: var(--hurt); }
-#hud-score { padding-left: 2cqw; }
+#hud-round { justify-self: end; }
+:is(#hud-hearts, #hud-score) { justify-self: start; }
+#hud-score { padding-left: calc(2 * var(--u)); }
+/* It lies over the arena, so it lets your ship show through. */
+:is(#hud, #hud-foot) > * { transition: opacity 0.15s; opacity: 0.88; }
+:is(#hud, #hud-foot) > .behind { opacity: 0.3; }
 #hud-mult { margin-left: 0.5em; padding: 0.05em 0.4em; border-radius: 4px; background: rgb(255 209 102 / 0.14); color: var(--core); font-size: 0.85em; }
-#hud-goal { justify-self: end; text-align: right; color: var(--core); }
+#hud-goal { justify-self: end; padding: 0.25em 0.6em 0.4em; border-radius: 4px; background: rgb(9 12 24 / 0.5); text-align: right; color: var(--core); }
 #goal-bar { display: block; height: 0.28em; min-width: 7.5em; margin-top: 0.3em; border-radius: 2px; background: var(--line); overflow: hidden; }
 #goal-fill { display: block; height: 100%; background: currentColor; transform-origin: left; transform: scaleX(0); transition: transform 0.15s; }
 #hud-goal.met { color: var(--good); }
 .lost { color: var(--line); }
 /* A boss round feels different at a glance. */
-#frame { transition: outline-color 0.4s; }
-#frame.boss { outline-color: rgb(255 107 120 / 0.65); }
 #frame.boss #hud-round { color: var(--hurt); }
 /* Menus say everything that matters themselves. */
 #frame:has(#panel:not([hidden])) :is(#hud, #hud-foot, #lesson) { visibility: hidden; }
@@ -105,7 +106,7 @@ body::after {
   display: grid;
   place-items: center;
   padding-bottom: 22cqh;
-  font-size: 12cqw;
+  font-size: calc(12 * var(--u));
   opacity: 0.4;
   pointer-events: none;
 }
@@ -115,7 +116,7 @@ body::after {
   inset: auto 0 12%;
   z-index: 1;
   text-align: center;
-  font-size: max(15px, 1.8cqw);
+  font-size: max(15px, calc(1.8 * var(--u)));
   color: var(--core);
   pointer-events: none;
 }
@@ -125,7 +126,7 @@ body::after {
   position: absolute;
   inset: 0;
   opacity: 0;
-  box-shadow: inset 0 0 12cqw rgb(125 249 255 / 0.45);
+  box-shadow: inset 0 0 calc(12 * var(--u)) rgb(125 249 255 / 0.45);
   transition: opacity 0.2s;
   pointer-events: none;
 }
@@ -136,7 +137,7 @@ body::after {
   position: absolute;
   inset: 0;
   opacity: 0;
-  box-shadow: inset 0 0 11cqw rgb(255 77 94 / 0.42);
+  box-shadow: inset 0 0 calc(11 * var(--u)) rgb(255 77 94 / 0.42);
   transition: opacity 0.45s;
   pointer-events: none;
 }
@@ -151,20 +152,22 @@ body::after {
   position: absolute;
   inset: auto 0 0;
   display: flex;
-  align-items: center;
-  gap: 2cqw;
-  padding: 1.2cqw 2cqw;
-  font-size: max(12px, 1.3cqw);
+  align-items: end;
+  gap: calc(2 * var(--u));
+  padding: calc(1 * var(--u)) var(--right) calc(1 * var(--u)) var(--left);
+  text-shadow: 0 0 5px #000, 0 0 3px #000;
+  font-size: max(12px, calc(1.3 * var(--u)));
   color: var(--soft);
   white-space: pre;
   pointer-events: none;
 }
 
+#hud-upgrades.many .chip:not(.twist) .chip-name { display: none; }
 #hud-upgrades { flex: 1; display: flex; flex-wrap: wrap; gap: 0.3em 1.1em; white-space: normal; }
 .chip { display: inline-flex; align-items: center; gap: 0.4em; color: var(--kind); }
 .chip svg { width: 1.25em; height: 1.25em; }
 .chip-name { color: var(--soft); }
-.chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5em; max-width: 80cqw; font-size: max(12px, 1.35cqw); }
+.chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5em; max-width: calc(80 * var(--u)); font-size: max(12px, calc(1.35 * var(--u))); }
 .chips .chip { padding: 0.25em 0.7em; border-radius: 4px; background: var(--card); }
 .chips .chip-name { color: var(--text); }
 .icon { fill: currentColor; stroke: none; }
@@ -174,14 +177,14 @@ svg.path { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: 
 .chip.origin { border-bottom: 2px solid var(--kind); }
 .chip.combo { color: var(--core); }
 .chip.combo .chip-name { color: var(--core); }
-.loadout { display: grid; justify-items: center; gap: 0.5em; font-size: max(12px, 1.35cqw); }
+.loadout { display: grid; justify-items: center; gap: 0.5em; font-size: max(12px, calc(1.35 * var(--u))); }
 .combo-line { color: var(--text); }
 .combo-line strong { color: var(--core); }
 .weapon { --kind: var(--you); }
 .dash { --kind: var(--dash); }
 .defence { --kind: var(--defence); }
 #hud-ult { display: flex; align-items: center; gap: 0.7em; }
-#ult-bar { width: 9cqw; height: 0.6em; background: var(--line); overflow: hidden; }
+#ult-bar { width: calc(9 * var(--u)); height: 0.6em; background: var(--line); overflow: hidden; }
 #ult-fill { display: block; height: 100%; background: var(--you); transform-origin: left; transform: scaleX(0); }
 #hud-ult.ready { color: var(--core); }
 #hud-ult.ready #ult-fill { background: var(--core); }
@@ -194,25 +197,27 @@ svg.path { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: 
   align-items: center;
   /* "safe" keeps the top reachable if a small window makes the panel scroll. */
   justify-content: safe center;
-  gap: max(10px, 2cqw);
-  padding: 2.5cqw;
+  gap: max(10px, calc(2 * var(--u)));
+  padding: calc(2.5 * var(--u));
   overflow: auto;
   text-align: center;
   background: rgb(5 8 16 / 0.93);
   outline: none;
 }
-#panel h1 { margin: 0; font-size: max(24px, 5cqw); line-height: 1.05; color: var(--you); text-wrap: balance; }
+#panel h1 { margin: 0; font-size: max(24px, calc(5 * var(--u))); line-height: 1.05; color: var(--you); text-wrap: balance; }
 #panel h1.good { color: var(--good); }
 #panel h1.bad { color: var(--hurt); }
 #panel h1.gold { color: var(--core); }
 #panel .past { color: var(--ghost); }
-#panel #panel-prompt { font-size: max(15px, 1.8cqw); color: var(--text); font-weight: 600; }
-#panel #panel-note { font-size: max(12px, 1.35cqw); color: var(--soft); }
-#panel p { margin: 0; max-width: 68ch; font-size: max(14px, 1.6cqw); line-height: 1.5; white-space: pre-line; text-wrap: pretty; }
+#panel #panel-prompt { font-size: max(15px, calc(1.8 * var(--u))); color: var(--text); font-weight: 600; }
+#panel #panel-note { font-size: max(12px, calc(1.35 * var(--u))); color: var(--soft); }
+#panel p { margin: 0; max-width: 68ch; font-size: max(14px, calc(1.6 * var(--u))); line-height: 1.5; white-space: pre-line; text-wrap: pretty; }
 #panel p:empty { display: none; }
 
-#menu-links, #settings-tabs { display: flex; gap: 0.6em; font-size: max(13px, 1.4cqw); }
+#menu-links, #settings-tabs { display: flex; gap: 0.6em; font-size: max(13px, calc(1.4 * var(--u))); }
 #menu-links button, #settings-tabs button { padding: 0.45em 1.1em; border: 1px solid transparent; background: none; color: var(--soft); }
+#menu-links #go-fullscreen { border-color: #40507a; color: var(--text); text-decoration: none; }
+#panel:not(.home) #go-fullscreen, .touch #go-fullscreen { display: none; }
 #menu-links button { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 0.35em; }
 #menu-links button:hover, #settings-tabs button:hover { color: var(--text); text-decoration-color: currentColor; }
 #settings {
@@ -222,11 +227,11 @@ svg.path { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: 
   flex-direction: column;
   align-items: center;
   justify-content: safe center;
-  gap: max(12px, 2.4cqw);
-  padding: 2cqw;
+  gap: max(12px, calc(2.4 * var(--u)));
+  padding: calc(2 * var(--u));
   overflow: auto;
   background: #05080f;
-  font-size: max(14px, 1.5cqw);
+  font-size: max(14px, calc(1.5 * var(--u)));
 }
 #settings-tabs { padding: 0.3em; border-radius: 6px; background: var(--card); }
 #settings-tabs [aria-selected='true'] { border-color: var(--line); background: #1d2744; color: var(--text); }
@@ -250,9 +255,9 @@ svg.path { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: 
 :is(#panel, #settings, #arrange) button { font: inherit; border-radius: 4px; cursor: pointer; }
 :is(#panel, #settings) button:focus-visible, #volume:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
 
-#cards { display: grid; grid-template-columns: repeat(3, minmax(0, 23cqw)); gap: 1.6cqw; }
+#cards { display: grid; grid-template-columns: repeat(3, minmax(0, calc(23 * var(--u)))); gap: calc(1.6 * var(--u)); }
 /* How the last round went and what is next. */
-.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 17cqw)); gap: 1cqw; font-size: max(11px, 1.25cqw); }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, calc(17 * var(--u)))); gap: calc(1 * var(--u)); font-size: max(11px, calc(1.25 * var(--u))); }
 .tile { display: grid; gap: 0.15em; padding: 0.8em 0.9em; border-radius: 4px; background: var(--card); text-align: left; }
 .tile-label, .tile-note { color: var(--soft); }
 .tile strong { font-size: 1.6em; line-height: 1.15; font-variant-numeric: tabular-nums; color: var(--tone, var(--text)); }
@@ -261,7 +266,7 @@ svg.path { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: 
 .gold { --tone: var(--core); }
 .ghosts { --tone: var(--ghost); }
 .you { --tone: var(--you); }
-.steps { display: grid; grid-template-columns: repeat(3, minmax(0, 25cqw)); gap: 2cqw; margin: 0; padding: 0; list-style: none; font-size: max(12px, 1.3cqw); line-height: 1.4; color: var(--soft); text-align: left; }
+.steps { display: grid; grid-template-columns: repeat(3, minmax(0, calc(25 * var(--u)))); gap: calc(2 * var(--u)); margin: 0; padding: 0; list-style: none; font-size: max(12px, calc(1.3 * var(--u))); line-height: 1.4; color: var(--soft); text-align: left; }
 .steps li { display: flex; gap: 0.9em; }
 .steps svg { flex: none; width: 2.4em; height: 2.4em; color: var(--tone); }
 .steps strong { display: block; color: var(--text); font-size: 1.15em; }
@@ -271,11 +276,11 @@ svg.path { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: 
   flex-direction: column;
   align-items: flex-start;
   gap: 0.5em;
-  padding: 1.6cqw;
+  padding: calc(1.6 * var(--u));
   border: 1px solid var(--line);
   background: var(--card);
   color: var(--text);
-  font-size: max(12px, 1.4cqw);
+  font-size: max(12px, calc(1.4 * var(--u)));
   line-height: 1.35;
   text-align: left;
 }
@@ -294,38 +299,39 @@ svg.path { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: 
 .card-kind { grid-column: 2; }
 .card-help { grid-column: 1 / -1; margin-top: 0.8em; }
 .card > .card-ghost { grid-column: 1 / -1; align-self: end; }
-#panel:has(.tiles) { gap: max(7px, 1.3cqw); padding: 1.5cqw; }
-#panel:has(.tiles) h1 { font-size: max(22px, 4.2cqw); }
-#panel:has(.tiles) #panel-body { max-width: 90cqw; }
+#panel:has(.tiles) { gap: max(7px, calc(1.3 * var(--u))); padding: calc(1.5 * var(--u)); }
+#panel:has(.tiles) h1 { font-size: max(22px, calc(4.2 * var(--u))); }
+#panel:has(.tiles) #panel-body { max-width: calc(90 * var(--u)); }
 /* Upgrade cards say a lot, so they are wide and everything around them is tight. */
-#cards:has(.card-kind) { grid-template-columns: repeat(3, minmax(0, 29cqw)); gap: 1.2cqw; }
-#panel .card:has(.card-kind) { padding: 1.1cqw 1.4cqw; }
-#panel:has(.card-kind) { gap: max(6px, 1cqw); padding: 1cqw; }
-#panel:has(.card-kind) h1 { font-size: max(20px, 3.4cqw); }
+#cards:has(.card-kind) { grid-template-columns: repeat(3, minmax(0, calc(29 * var(--u)))); gap: calc(1.2 * var(--u)); }
+#panel .card:has(.card-kind) { padding: calc(1.1 * var(--u)) calc(1.4 * var(--u)); }
+#panel:has(.card-kind) { gap: max(6px, calc(1 * var(--u))); padding: calc(1 * var(--u)); }
+#panel:has(.card-kind) h1 { font-size: max(20px, calc(3.4 * var(--u))); }
 #panel:has(.card-kind) .tile { padding-block: 0.4em; }
 .card:has(.card-kind) .card-help { margin-top: 0.5em; }
 .card svg.path { width: 100%; background: #070a14; stroke: var(--path); stroke-width: 9; }
-#cards.many { grid-template-columns: repeat(4, minmax(0, 19cqw)); gap: 1.2cqw; }
-#panel .many .card { padding: 1cqw; font-size: max(11px, 1.15cqw); gap: 0.3em; }
+#cards.many { grid-template-columns: repeat(4, minmax(0, calc(19 * var(--u)))); gap: calc(1.2 * var(--u)); }
+#panel .many .card { padding: calc(1 * var(--u)); font-size: max(12px, calc(1.15 * var(--u))); gap: 0.3em; }
 /* Two rows of ghosts must still leave room for the buttons. */
-#panel:has(.crowded) { gap: 1.2cqw; padding: 1.5cqw; }
-#panel:has(.crowded) h1 { font-size: max(22px, 4cqw); }
-#panel .crowded .card { padding: 0.8cqw; font-size: max(10px, 1.05cqw); }
-.crowded .card svg.path { height: 6.5cqw; }
+#panel:has(.crowded) { gap: calc(1.2 * var(--u)); padding: calc(1.5 * var(--u)); }
+#panel:has(.crowded) h1 { font-size: max(22px, calc(4 * var(--u))); }
+#panel .crowded .card { padding: calc(0.8 * var(--u)); font-size: max(10px, calc(1.05 * var(--u))); }
+.crowded .card svg.path { height: calc(6.5 * var(--u)); }
 .card[class] > svg.ships:not(.path) { width: auto; height: 1.8em; align-self: flex-start; color: var(--path); }
 .card-fact { display: block; margin-top: 0.5em; color: var(--soft); }
 .card-help { margin-bottom: 0.4em; }
 .card-ghost { align-self: stretch; margin-top: auto; padding-top: 0.6em; border-top: 1px solid var(--line); color: var(--ghost); }
 .card-ghost.none { color: var(--good); }
 .card-label { display: block; color: var(--soft); font-size: 0.9em; }
-.card-key { position: absolute; top: 1.4cqw; right: 1.6cqw; color: var(--soft); }
+.card-key { position: absolute; top: calc(1.4 * var(--u)); right: calc(1.6 * var(--u)); color: var(--soft); }
 
-#buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 1.2cqw; }
-:is(#panel, #settings) .action { padding: 0.6em 1.5em; border: 1px solid var(--you); background: var(--you); color: #04121a; font-size: max(15px, 1.7cqw); }
+#buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: calc(1.2 * var(--u)); }
+:is(#panel, #settings) .action { padding: 0.6em 1.5em; border: 1px solid var(--you); background: var(--you); color: #04121a; font-size: max(15px, calc(1.7 * var(--u))); }
 :is(#panel, #settings) .action:hover { background: #fff; border-color: #fff; }
 #panel .action.quiet { background: none; border-color: #40507a; color: var(--text); }
 #panel .action.quiet:hover { background: var(--card); border-color: var(--text); }
 #panel .action.gold { background: none; border-color: var(--core); color: var(--core); }
+#panel .action.gold.asking { background: var(--core); color: #1a1202; }
 #panel .action.gold:hover { background: var(--core); color: #1a1202; }
 
 /* Choices fade in while they ignore input, so it is clear when they become live. */
@@ -338,9 +344,9 @@ svg.path { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: 
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: start;
-  padding: 1.6cqw 2cqw;
+  padding: calc(1.6 * var(--u)) calc(2 * var(--u));
   color: var(--soft);
-  font-size: max(13px, 1.5cqw);
+  font-size: max(13px, calc(1.5 * var(--u)));
   pointer-events: none;
 }
 #lesson-text { grid-column: 2; display: grid; justify-items: center; gap: 0.5em; text-align: center; }
@@ -354,7 +360,7 @@ kbd {
 }
 
 #panel-content:empty { display: none; }
-.summary { display: grid; grid-template-columns: 44cqw 27cqw; gap: 2.6cqw; text-align: left; font-size: max(12px, 1.35cqw); }
+.summary { display: grid; grid-template-columns: calc(44 * var(--u)) calc(27 * var(--u)); gap: calc(2.6 * var(--u)); text-align: left; font-size: max(12px, calc(1.35 * var(--u))); }
 .summary-picture { margin: 0; display: grid; gap: 0.6em; align-content: start; color: var(--soft); }
 .summary svg { width: 100%; background: #070a14; border: 1px solid var(--line); }
 .summary path { fill: none; stroke-width: 5; stroke-linejoin: round; stroke-linecap: round; opacity: 0.75; }
@@ -376,25 +382,20 @@ kbd {
 #fire-key-note { font-size: 0.9em; }
 #settings #fire-key.listening { border-color: var(--core); color: var(--core); }
 
-/* Touch screens. The controls sit over the whole page, not just the arena, so on a wide
-   phone they use the empty strips at the sides. */
+/* Touch screens. The controls lie over the arena. */
 #touch, #rotate { display: none; }
 .touch { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
-.touch #frame { width: min(100vw, 100dvh * 16 / 9); margin-top: 0; }
-/* Phones have no height to spare, so there the HUD lies over the top of the arena and lets it show through. */
-.touch #hud { inset: 0 0 auto; height: auto; padding: 0.8cqw 2cqw; text-shadow: 0 0 5px #000, 0 0 3px #000; opacity: 0.88; }
-.touch #hud-goal { padding: 0.25em 0.6em 0.4em; border-radius: 4px; background: rgb(9 12 24 / 0.5); }
 .touch .keys, .touch #hud-ult, .touch #hud-muted, .touch #lesson-skip, .touch .card-key,
 body:not(.touch) .thumbs { display: none !important; }
 /* A phone on its side is short: everything has to fit without scrolling. */
-.touch #panel { gap: max(8px, 1.4cqw); padding: 1.2cqw; }
-.touch #panel p { line-height: 1.35; font-size: max(13px, 1.6cqw); max-width: 90cqw; }
-.touch #cards:not(.many) { grid-template-columns: repeat(3, minmax(0, 30cqw)); }
-.touch #panel .card { padding: max(8px, 1.2cqw); }
-.touch #panel .crowded .card { padding: 0.7cqw; gap: 0.1em; }
-.touch .crowded .card svg.path { height: 4.6cqw; }
-.touch #panel:has(.crowded) { gap: 6px; padding: 0.8cqw; }
-.touch #panel:has(.crowded) h1 { font-size: max(20px, 3.4cqw); }
+.touch #panel { gap: max(8px, calc(1.4 * var(--u))); padding: calc(1.2 * var(--u)); }
+.touch #panel p { line-height: 1.35; font-size: max(13px, calc(1.6 * var(--u))); max-width: calc(90 * var(--u)); }
+.touch #cards:not(.many) { grid-template-columns: repeat(3, minmax(0, calc(30 * var(--u)))); }
+.touch #panel .card { padding: max(8px, calc(1.2 * var(--u))); }
+.touch #panel .crowded .card { padding: calc(0.7 * var(--u)); gap: 0.1em; }
+.touch .crowded .card svg.path { height: calc(4.6 * var(--u)); }
+.touch #panel:has(.crowded) { gap: 6px; padding: calc(0.8 * var(--u)); }
+.touch #panel:has(.crowded) h1 { font-size: max(20px, calc(3.4 * var(--u))); }
 .touch #panel:has(.crowded) .action { padding: 0.4em 1.2em; }
 .touch:is(.in-play, .arranging) #touch {
   --edge: max(16px, env(safe-area-inset-right));
@@ -425,9 +426,8 @@ body:not(.touch) .thumbs { display: none !important; }
   translate: -50% -50%;
   border: 2px solid var(--soft);
   border-radius: 50%;
-  opacity: 0.35;
 }
-#touch-stick.held { opacity: 0.6; border-color: var(--you); }
+#touch-stick.held { --lift: 0.2; border-color: var(--you); }
 #touch-stick span {
   position: absolute;
   inset: 27%;
@@ -442,19 +442,26 @@ body:not(.touch) .thumbs { display: none !important; }
   padding: 0;
   border: 2px solid var(--you);
   border-radius: 50%;
-  /* You can see what flies under them. */
-  background: rgb(9 12 24 / 0.2);
+  /* You can see what flies under them. The more solid the player wants them, the less. */
+  --fill: calc(max(0.1, 0.2 + (var(--solid, 0.6) - 0.6) * 1.6));
+  background: rgb(9 12 24 / var(--fill));
   color: inherit;
   font: inherit;
   text-shadow: 0 0 4px #000, 0 0 4px #000;
-  opacity: 0.6;
 }
+/* solid: what the player chose. dim: not ready, or something is behind it. lift: in use, or ready. */
+#touch :is(#touch-stick, #touch-fire-button, button) {
+  opacity: calc(var(--solid, 0.6) * var(--dim, 1) + var(--lift, 0));
+  transition: opacity 0.15s;
+}
+#touch :is(#touch-stick, #touch-fire-button, button).behind { --lift: 0; }
+#touch :is(#touch-stick, #touch-fire-button, button).behind:not(.held, .down) { --dim: 0.4; }
 #touch-fire-button {
   right: var(--edge);
   bottom: var(--low);
   transform: translate(var(--dx, 0), var(--dy, 0));
 }
-#touch-fire-button.held { background: rgb(125 249 255 / 0.3); opacity: 1; }
+#touch-fire-button.held { background: rgb(125 249 255 / 0.3); --lift: 0.4; }
 #touch-stick { --w: 116px; }
 #touch-fire-button { --w: var(--fire); }
 #touch button { --w: var(--small); }
@@ -465,18 +472,18 @@ body:not(.touch) .thumbs { display: none !important; }
 }
 #touch :is(button, #touch-fire-button) { font-size: calc(1em * var(--size, 1)); }
 #touch #touch-dash { right: calc(var(--edge) + var(--fire) + 14px); bottom: var(--low); }
-#touch :is(#touch-dash, #touch-grab).waiting { opacity: 0.35; }
+#touch :is(#touch-dash, #touch-grab).waiting { --dim: 0.6; }
 #touch #touch-grab { right: calc(var(--edge) + var(--fire) + 4px); bottom: calc(var(--low) + var(--small) + 18px); }
-#touch #touch-grab.holding { border-color: var(--core); background: rgb(255 209 102 / 0.4); opacity: 1; }
+#touch #touch-grab.holding { border-color: var(--core); background: rgb(255 209 102 / 0.4); --lift: 0.4; }
 #touch #touch-ult {
   right: calc(var(--edge) + (var(--fire) - var(--small)) / 2);
   bottom: calc(var(--low) + var(--fire) + 14px);
   border-color: var(--line);
   /* Fills up from the bottom as it charges. */
-  background: linear-gradient(to top, rgb(125 249 255 / 0.35) calc(var(--charge, 0) * 100%), rgb(9 12 24 / 0.2) 0);
+  background: linear-gradient(to top, rgb(125 249 255 / 0.35) calc(var(--charge, 0) * 100%), rgb(9 12 24 / var(--fill)) 0);
 }
-#touch #touch-ult.ready { border-color: var(--core); background: rgb(255 209 102 / 0.4); opacity: 1; }
-#touch button.down { opacity: 1; background: rgb(125 249 255 / 0.4); }
+#touch #touch-ult.ready { border-color: var(--core); background: rgb(255 209 102 / 0.4); --lift: 0.4; }
+#touch button.down { --lift: 0.4; background: rgb(125 249 255 / 0.4); }
 #touch #touch-pause { top: 13%; right: var(--edge); border-color: var(--soft); }
 #touch-pause::before { content: ''; width: 12px; height: 16px; border: solid var(--text); border-width: 0 4px; }
 /* Where the player put it. */
@@ -495,18 +502,19 @@ body:not(.touch) .thumbs { display: none !important; }
 .arranging :is(#panel, #settings) { visibility: hidden; }
 .arranging :is(#touch-move, #touch-fire) { display: none; }
 .arranging #touch-stick { pointer-events: auto; }
-.arranging #touch :is(#touch-stick, #touch-fire-button, button) { opacity: 0.8; }
-.arranging #touch .chosen { opacity: 1 !important; border-color: var(--core) !important; border-style: dashed; }
+/* Exactly as they will be. */
+.arranging #touch :is(#touch-stick, #touch-fire-button, button) { --dim: 1; --lift: 0; }
+.arranging #touch .chosen { border-color: var(--core) !important; border-style: dashed; }
 #arrange { display: none; }
 .touch.arranging #arrange {
   display: grid;
   justify-items: center;
-  gap: 10px;
+  gap: 8px;
   position: fixed;
   top: 10px;
   left: 50%;
   translate: -50% 0;
-  width: min(290px, 42vw);
+  width: max(260px, min(290px, 42vw));
   padding: 12px 14px;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -518,7 +526,7 @@ body:not(.touch) .thumbs { display: none !important; }
 .touch #arrange.low { top: auto; bottom: 10px; }
 #arrange p { margin: 0; color: var(--soft); line-height: 1.35; }
 #arrange div { display: flex; align-items: center; justify-content: center; gap: 10px; }
-#arrange strong { min-width: 9em; }
+#arrange span { min-width: 7.5em; font-variant-numeric: tabular-nums; }
 #arrange button { min-width: 42px; min-height: 38px; padding: 0 12px; border: 1px solid #40507a; background: none; color: var(--text); }
 #arrange button:disabled { opacity: 0.35; }
 #arrange #arrange-done { border-color: var(--you); background: var(--you); color: #04121a; }
@@ -538,6 +546,8 @@ body:not(.touch) .thumbs { display: none !important; }
   #rotate strong { font-size: 1.5em; color: var(--you); }
 }
 
+/* The buttons are on the right. */
+.touch #hud-upgrades { flex: none; }
 .touch .chip-name { display: none; }
 .touch .chips .chip-name { display: inline; }
 .touch #settings { gap: 10px; padding: 8px; }
@@ -545,27 +555,29 @@ body:not(.touch) .thumbs { display: none !important; }
 .touch #settings .action { padding: 0.45em 1.6em; }
 .touch #menu-links button { padding-block: 0.7em; }
 .touch .tile { padding: 0.4em 0.8em; }
-.touch .tiles { grid-template-columns: repeat(4, minmax(0, 22cqw)); }
-.touch .steps { grid-template-columns: repeat(3, minmax(0, 30cqw)); line-height: 1.25; }
+.touch .tiles { grid-template-columns: repeat(4, minmax(0, calc(22 * var(--u)))); }
+.touch .steps { grid-template-columns: repeat(3, minmax(0, calc(30 * var(--u)))); line-height: 1.25; }
 .touch .card-name { font-size: 1.2em; line-height: 1.2; }
 .touch .card > svg:not(.path) { width: 2.1em; }
 .touch .card-help { margin: 0.35em 0 0.3em; }
 .touch .card-ghost { padding-top: 0.3em; }
 .touch .card-notes { gap: 0; margin: 0 0 0.25em; line-height: 1.25; }
-.touch #panel:has(.tiles) { gap: 6px; padding: 0.6cqw; }
-.touch #panel:has(.tiles) h1 { font-size: max(20px, 3.4cqw); }
+.touch #panel:has(.tiles) { gap: 6px; padding: calc(0.6 * var(--u)); }
+.touch #panel:has(.tiles) h1 { font-size: max(20px, calc(3.4 * var(--u))); }
 .touch .tile { padding: 0.25em 0.8em; line-height: 1.25; }
 .touch .tile strong { font-size: 1.35em; }
 .touch #panel:has(.tiles) .action { padding: 0.4em 1.3em; }
 /* A phone has room for the cards and little else. */
-.touch #panel:has(.card-kind) { gap: 4px; }
-.touch #panel:has(.card-kind) :is(#panel-body, #panel-note) { display: none; }
+.touch #panel:has(.card-kind) { gap: 5px; }
+.touch #panel:has(.card-kind) :is(#panel-body, #panel-note) { font-size: 12px; line-height: 1.25; }
+/* Out of reach of a thumb that meant a card. */
+.touch #panel:has(.card-kind) #buttons { margin-top: 10px; gap: 14px; }
 .touch #panel:has(.card-kind) h1 { font-size: 17px; }
 .touch #panel:has(.card-kind) #panel-prompt { font-size: 12px; }
-.touch #cards:has(.card-kind) { grid-template-columns: repeat(3, minmax(0, 32cqw)); }
-.touch #panel .card:has(.card-kind) { padding: 5px 8px; font-size: max(10.5px, 1.6cqw); line-height: 1.25; }
+.touch #cards:has(.card-kind) { grid-template-columns: repeat(3, minmax(0, calc(32 * var(--u)))); }
+.touch #panel .card:has(.card-kind) { padding: 5px 8px; font-size: max(12px, calc(1.6 * var(--u))); line-height: 1.25; }
 .touch .card:has(.card-kind) .card-help { margin: 0.2em 0; }
-.touch #panel:has(.card-kind) .action { padding: 0.25em 1.3em; font-size: 14px; }
+.touch #panel:has(.card-kind) .action { padding: 0.45em 1.3em; font-size: 14px; }
 @media (max-height: 374px) {
   .touch #panel:has(.card-kind) .tile-note { display: none; }
   .touch #panel:has(.card-kind) .tile { display: flex; justify-content: space-between; align-items: center; padding-block: 0.1em; }
@@ -573,7 +585,7 @@ body:not(.touch) .thumbs { display: none !important; }
 }
 
 /* Modes, twists and the enemies that come with them. */
-#cards.pair { grid-template-columns: repeat(auto-fit, minmax(0, 36cqw)); justify-content: center; width: 100%; }
+#cards.pair { grid-template-columns: repeat(auto-fit, minmax(0, calc(36 * var(--u)))); justify-content: center; width: 100%; }
 .card:not(:has(.card-kind))[class] > svg.icon:not(.path) { align-self: flex-start; }
 .pictures { display: flex; gap: 0.6em; }
 .pictures svg, .card > svg.icon:not(.path) { color: var(--kind, var(--path)); }
@@ -586,7 +598,7 @@ body:not(.touch) .thumbs { display: none !important; }
 #panel svg.enemy.lurker { fill: #000; stroke: #7f8db8; stroke-width: 14; }
 svg.enemy .eyes { stroke: #fff; stroke-width: 64; stroke-linecap: round; }
 .tile .enemies { gap: 0 0.7em; margin: 0; font-size: 0.62em; font-weight: 500; }
-.enemy-list { display: grid; gap: 0.7em; margin: 0; padding: 0; list-style: none; text-align: left; font-size: max(13px, 1.6cqw); color: var(--soft); }
+.enemy-list { display: grid; gap: 0.7em; margin: 0; padding: 0; list-style: none; text-align: left; font-size: max(13px, calc(1.6 * var(--u))); color: var(--soft); }
 .enemy-list li { display: flex; align-items: center; gap: 0.8em; }
 .enemy-list strong { color: var(--text); }
 #panel .enemy-list svg.enemy { width: 2.6em; height: 2.6em; }
@@ -595,7 +607,7 @@ svg.enemy .eyes { stroke: #fff; stroke-width: 64; stroke-linecap: round; }
 #hud-goal.theirs { color: var(--ghost); }
 .theirs #goal-fill { background: var(--ghost); }
 .touch .twist-help { gap: 0.3em; }
-.touch #cards.pair { grid-template-columns: repeat(auto-fit, minmax(0, 44cqw)); }
+.touch #cards.pair { grid-template-columns: repeat(auto-fit, minmax(0, calc(44 * var(--u)))); }
 /* Phones have little height and no number keys. */
 .touch .card-key { display: none; }
 .touch #panel:has(.pay) { gap: 6px; padding: 6px; }
@@ -615,15 +627,15 @@ svg.enemy .eyes { stroke: #fff; stroke-width: 64; stroke-linecap: round; }
 #panel .action.quiet:disabled:hover { background: none; border-color: #40507a; }
 
 /* The shop. */
-.shop { display: grid; justify-items: center; gap: 1.4cqw; width: 88cqw; font-size: max(12px, 1.35cqw); }
-.shop-top { display: flex; align-items: center; justify-content: space-between; gap: 2cqw; width: 100%; }
+.shop { display: grid; justify-items: center; gap: calc(1.4 * var(--u)); width: calc(88 * var(--u)); font-size: max(12px, calc(1.35 * var(--u))); }
+.shop-top { display: flex; align-items: center; justify-content: space-between; gap: calc(2 * var(--u)); width: 100%; }
 .shop-top .credits { font-size: 1.25em; }
 .shop-tabs { display: flex; gap: 0.2em; padding: 0.3em; border-radius: 6px; background: var(--card); }
 .shop-tabs button { padding: 0.45em 1em; border: 1px solid transparent; background: none; color: var(--soft); }
 .shop-tabs button:hover { color: var(--text); }
 .shop-tabs [aria-selected='true'] { border-color: var(--line); background: #1d2744; color: var(--text); }
-.items { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.2cqw; width: 100%; min-height: 19cqw; }
-.items.n2 { grid-template-columns: repeat(2, 24cqw); justify-content: center; }
+.items { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: calc(1.2 * var(--u)); width: 100%; min-height: calc(19 * var(--u)); }
+.items.n2 { grid-template-columns: repeat(2, calc(24 * var(--u))); justify-content: center; }
 .items.n5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 #panel .item { display: flex; flex-direction: column; align-items: flex-start; gap: 0.45em; padding: 1.3em; border: 1px solid var(--line); background: var(--card); color: var(--text); line-height: 1.4; text-align: left; }
 #panel .item:hover { border-color: var(--you); background: #142039; }
@@ -639,7 +651,7 @@ svg.enemy .eyes { stroke: #fff; stroke-width: 64; stroke-linecap: round; }
 .item.asking .item-state { color: var(--core); }
 .item.locked .item-state { color: var(--soft); font-weight: 400; }
 #panel .shop-note { font-size: 1em; color: var(--soft); }
-.backup { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3cqw; width: 100%; min-height: 19cqw; text-align: left; }
+.backup { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: calc(3 * var(--u)); width: 100%; min-height: calc(19 * var(--u)); text-align: left; }
 .backup > div { display: grid; align-content: start; justify-items: start; gap: 0.7em; }
 #panel .backup p { font-size: 1em; color: var(--soft); }
 .backup-code { width: 100%; padding: 0.6em; border: 1px solid var(--line); border-radius: 4px; background: #070a14; color: var(--text); font: 0.85em ui-monospace, monospace; resize: none; word-break: break-all; user-select: text; -webkit-user-select: text; }
@@ -647,7 +659,7 @@ svg.enemy .eyes { stroke: #fff; stroke-width: 64; stroke-linecap: round; }
 #panel .backup .action { font-size: 1em; }
 
 /* Rows of choices in the lobby. */
-.loadout-picker { display: grid; gap: 0.6em; padding: 0.9em 1.3em; border-radius: 6px; background: var(--card); font-size: max(12px, 1.35cqw); text-align: left; }
+.loadout-picker { display: grid; gap: 0.6em; padding: 0.9em 1.3em; border-radius: 6px; background: var(--card); font-size: max(12px, calc(1.35 * var(--u))); text-align: left; }
 .pack-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5em; }
 .pack-label { min-width: 4.6em; color: var(--soft); }
 .pack-row button { padding: 0.35em 0.9em; border: 1px solid #40507a; background: none; color: var(--text); }
@@ -656,14 +668,14 @@ svg.enemy .eyes { stroke: #fff; stroke-width: 64; stroke-linecap: round; }
 .pack-row button:disabled { opacity: 0.45; cursor: default; }
 
 /* Someone you have not met yet. */
-.meet { display: flex; flex-wrap: wrap; justify-content: center; gap: 1.6cqw; margin: 0; padding: 0; list-style: none; font-size: max(13px, 1.5cqw); }
-.meet li { display: grid; justify-items: center; align-content: start; gap: 0.5em; width: 24cqw; padding: 1.6em 1.3em; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--soft); line-height: 1.4; }
+.meet { display: flex; flex-wrap: wrap; justify-content: center; gap: calc(1.6 * var(--u)); margin: 0; padding: 0; list-style: none; font-size: max(13px, calc(1.5 * var(--u))); }
+.meet li { display: grid; justify-items: center; align-content: start; gap: 0.5em; width: calc(24 * var(--u)); padding: 1.6em 1.3em; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--soft); line-height: 1.4; }
 #panel .meet svg.enemy { width: 5em; height: 5em; }
 .meet strong { color: var(--text); font-size: 1.35em; }
 
 /* All twists at once. */
-.twist-menu { display: grid; gap: 1.4cqw; width: 86cqw; font-size: max(12px, 1.35cqw); }
-.twist-tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.8cqw; }
+.twist-menu { display: grid; gap: calc(1.4 * var(--u)); width: calc(86 * var(--u)); font-size: max(12px, calc(1.35 * var(--u))); }
+.twist-tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: calc(0.8 * var(--u)); }
 #panel .twist-tile { display: flex; align-items: center; gap: 0.7em; padding: 0.75em 0.8em; border: 1px solid var(--line); background: var(--card); color: var(--text); text-align: left; line-height: 1.2; }
 #panel .twist-tile:hover { border-color: var(--path); }
 #panel .twist-tile[aria-pressed='true'] { border-color: var(--path); background: #1d2744; }
@@ -675,10 +687,10 @@ svg.enemy .eyes { stroke: #fff; stroke-width: 64; stroke-linecap: round; }
 #panel .twist-detail p { max-width: none; font-size: 1.05em; color: var(--text); }
 #install-note { flex: 0 1 auto; max-width: 26em; text-align: right; font-size: 0.92em; }
 /* Five Origins to choose from. */
-#cards.crowded:has(.card-kind) { grid-template-columns: repeat(5, minmax(0, 18.4cqw)); gap: 0.8cqw; }
-#panel .crowded .card:has(.card-kind) { padding: 1cqw; font-size: max(11px, 1.15cqw); }
+#cards.crowded:has(.card-kind) { grid-template-columns: repeat(5, minmax(0, calc(18.4 * var(--u)))); gap: calc(0.8 * var(--u)); }
+#panel .crowded .card:has(.card-kind) { padding: calc(1 * var(--u)); font-size: max(11px, calc(1.15 * var(--u))); }
 
-.touch .shop { gap: 6px; width: 94cqw; }
+.touch .shop { gap: 6px; width: calc(94 * var(--u)); }
 .touch .items { min-height: 0; gap: 6px; }
 .touch #panel .item { padding: 7px 9px; gap: 2px; line-height: 1.25; }
 .touch .item svg { width: 1.9em; height: 1.9em; }
@@ -687,25 +699,25 @@ svg.enemy .eyes { stroke: #fff; stroke-width: 64; stroke-linecap: round; }
 .touch .backup { min-height: 0; gap: 16px; }
 .touch .backup > div { gap: 5px; }
 .touch .loadout-picker { gap: 4px; padding: 5px 10px; }
-.touch .meet li { width: 27cqw; padding: 8px 10px; gap: 3px; }
+.touch .meet li { width: calc(27 * var(--u)); padding: 8px 10px; gap: 3px; }
 .touch #panel .meet svg.enemy { width: 3.6em; height: 3.6em; }
-.touch .twist-menu { gap: 6px; width: 95cqw; }
+.touch .twist-menu { gap: 6px; width: calc(95 * var(--u)); }
 .touch #panel .twist-tile { padding: 5px 7px; min-height: 34px; }
 .touch .twist-detail { min-height: 86px; padding: 6px 10px; gap: 3px; }
 
 /* Bosses of their own kind, arenas, and today's rule. */
-.daily-rule { display: grid; justify-items: center; gap: 0.5em; min-width: 34cqw; max-width: 56cqw; padding: 1.4em 2em; border: 1px solid var(--core); border-radius: 6px; background: var(--card); font-size: max(13px, 1.5cqw); }
+.daily-rule { display: grid; justify-items: center; gap: 0.5em; min-width: calc(34 * var(--u)); max-width: calc(56 * var(--u)); padding: 1.4em 2em; border: 1px solid var(--core); border-radius: 6px; background: var(--card); font-size: max(13px, calc(1.5 * var(--u))); }
 .daily-rule strong { font-size: 1.7em; color: var(--core); }
 #panel .daily-rule p { font-size: 1em; }
 #panel .daily-rule .daily-facts { color: var(--soft); }
 #panel .daily-rule svg { width: 3em; height: 3em; }
 .summary-verdict.rival { color: var(--ghost); }
-.score-picture canvas { display: block; width: min(66cqw, 96cqh); height: auto; border: 1px solid var(--line); border-radius: 6px; }
-.touch .score-picture canvas { width: 46cqw; }
-.touch .daily-rule { gap: 2px; padding: 8px 16px; min-width: 50cqw; max-width: 80cqw; }
-#panel:has(.loadout-picker) { gap: 1.2cqw; padding: 1cqw; }
-#panel:has(.loadout-picker) h1 { font-size: max(22px, 3.8cqw); }
-#panel:has(.loadout-picker) .card { padding: 1.1cqw 1.4cqw; }
+.score-picture canvas { display: block; width: min(calc(66 * var(--u)), 96cqh); height: auto; border: 1px solid var(--line); border-radius: 6px; }
+.touch .score-picture canvas { width: calc(46 * var(--u)); }
+.touch .daily-rule { gap: 2px; padding: 8px 16px; min-width: calc(50 * var(--u)); max-width: calc(80 * var(--u)); }
+#panel:has(.loadout-picker) { gap: calc(1.2 * var(--u)); padding: calc(1 * var(--u)); }
+#panel:has(.loadout-picker) h1 { font-size: max(22px, calc(3.8 * var(--u))); }
+#panel:has(.loadout-picker) .card { padding: calc(1.1 * var(--u)) calc(1.4 * var(--u)); }
 .touch #panel:has(.loadout-picker) { gap: 5px; padding: 4px; }
 .touch #panel:has(.loadout-picker) h1 { font-size: 18px; }
 .touch #panel:has(.loadout-picker) .card { padding: 5px 9px; gap: 1px; }
@@ -720,7 +732,7 @@ svg.enemy .eyes { stroke: #fff; stroke-width: 64; stroke-linecap: round; }
 .touch #panel:has(.summary) { gap: 5px; padding: 4px; }
 .touch #panel:has(.summary) h1 { font-size: 20px; }
 .touch #panel:has(.summary) .action { padding: 0.3em 1.2em; font-size: 14px; }
-.touch .summary { grid-template-columns: 38cqw 36cqw; gap: 2.4cqw; font-size: max(11px, 1.35cqw); line-height: 1.25; }
+.touch .summary { grid-template-columns: calc(38 * var(--u)) calc(36 * var(--u)); gap: calc(2.4 * var(--u)); font-size: max(11px, calc(1.35 * var(--u))); line-height: 1.25; }
 .touch .summary-score { font-size: 2.2em; }
 .touch :is(.summary-note, .summary-credits, .summary-verdict) { margin-top: 0.2em; }
 .touch .summary-facts { margin-top: 0.4em; }
@@ -729,7 +741,7 @@ svg.enemy .eyes { stroke: #fff; stroke-width: 64; stroke-linecap: round; }
 .note .icon, .combo-line .icon { width: 1.3em; height: 1.3em; vertical-align: -0.25em; }
 
 /* The shop's ships, one at a time. */
-.stage { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) auto; gap: 1.4cqw; align-items: center; width: 100%; }
+.stage { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) auto; gap: calc(1.4 * var(--u)); align-items: center; width: 100%; }
 #panel .stage-turn { padding: 0.3em 0.45em; border: 1px solid var(--line); background: var(--card); color: var(--you); font-size: 2.2em; line-height: 1; }
 #panel .stage-turn:hover { border-color: var(--you); }
 .stage-left, .stage-right { display: grid; justify-items: center; gap: 0.6em; }
@@ -764,34 +776,34 @@ svg.enemy .eyes { stroke: #fff; stroke-width: 64; stroke-linecap: round; }
 #fullscreen-tip #fullscreen-go[hidden] { display: none; }
 
 /* The modes: one row. */
-#cards.crowded:not(:has(svg.path, .card-kind)) { grid-template-columns: repeat(5, minmax(0, 18cqw)); gap: 0.9cqw; }
-#panel .crowded:not(:has(svg.path, .card-kind)) .card { padding: 1.2cqw; font-size: max(11px, 1.25cqw); }
+#cards.crowded:not(:has(svg.path, .card-kind)) { grid-template-columns: repeat(5, minmax(0, calc(18 * var(--u)))); gap: calc(0.9 * var(--u)); }
+#panel .crowded:not(:has(svg.path, .card-kind)) .card { padding: calc(1.2 * var(--u)); font-size: max(11px, calc(1.25 * var(--u))); }
 
-#panel:has(.stage) { gap: 1.2cqw; padding: 1.4cqw; }
-#panel:has(.stage) h1 { font-size: max(22px, 3.6cqw); }
-.touch #panel:has(.stage) { gap: 5px; padding: 0.8cqw; }
+#panel:has(.stage) { gap: calc(1.2 * var(--u)); padding: calc(1.4 * var(--u)); }
+#panel:has(.stage) h1 { font-size: max(22px, calc(3.6 * var(--u))); }
+.touch #panel:has(.stage) { gap: 5px; padding: calc(0.8 * var(--u)); }
 .touch #panel:has(.stage) .action { padding: 0.35em 1.2em; }
 .credit { margin: 0; color: var(--soft); font-size: 0.85em; }
 .credit a { color: inherit; }
 
 /* The title screen. The fight behind it stays visible around the words. */
-#panel.home { gap: max(9px, 1.7cqw); background: radial-gradient(ellipse 62% 78% at 50% 50%, rgb(5 8 16 / 0.7), rgb(5 8 16 / 0.42) 60%, rgb(5 8 16 / 0.05)); }
-#panel.home h1 { font-size: max(52px, 11cqw); font-weight: 800; letter-spacing: -0.02em; line-height: 0.95; text-shadow: 0 0 0.35em rgb(125 249 255 / 0.55); }
+#panel.home { gap: max(9px, calc(1.7 * var(--u))); background: radial-gradient(ellipse 62% 78% at 50% 50%, rgb(5 8 16 / 0.7), rgb(5 8 16 / 0.42) 60%, rgb(5 8 16 / 0.05)); }
+#panel.home h1 { font-size: max(52px, calc(11 * var(--u))); font-weight: 800; letter-spacing: -0.02em; line-height: 0.95; text-shadow: 0 0 0.35em rgb(125 249 255 / 0.55); }
 #panel.home .past { text-shadow: 0 0 0.35em rgb(242 155 189 / 0.6); }
 #panel.home :is(p, .steps, #menu-links) { text-shadow: 0 0 6px #05080f, 0 0 3px #05080f; }
-#panel.home #panel-body { font-size: max(15px, 1.9cqw); }
+#panel.home #panel-body { font-size: max(15px, calc(1.9 * var(--u))); }
 #panel.home .action.quiet { background: rgb(12 18 34 / 0.88); }
 #panel.home .action.quiet:hover { background: #1d2744; }
 /* The way in has a row of its own. */
-#panel.home #buttons { width: 74cqw; }
-#panel.home #buttons .action:first-child { width: 9em; margin-inline: calc(50% - 4.5em); font-size: max(20px, 2.5cqw); font-weight: 700; box-shadow: 0 0 1.4em rgb(125 249 255 / 0.45); }
+#panel.home #buttons { width: calc(74 * var(--u)); }
+#panel.home #buttons .action:first-child { width: 9em; margin-inline: calc(50% - 4.5em); font-size: max(20px, calc(2.5 * var(--u))); font-weight: 700; box-shadow: 0 0 1.4em rgb(125 249 255 / 0.45); }
 .touch #panel.home { gap: 9px; }
-.touch #panel.home #buttons { width: 92cqw; gap: 8px; }
+.touch #panel.home #buttons { width: calc(92 * var(--u)); gap: 8px; }
 .touch #panel.home #buttons .action:not(:first-child) { padding: 0.5em 1.1em; font-size: 14px; }
 .touch #panel.home #buttons .action:first-child { padding: 0.45em 1.4em; }
 
 /* What you take along: everything on one screen, without scrolling. */
-.gear { display: grid; grid-template-columns: repeat(2, minmax(0, 44cqw)); gap: 1.2cqw; font-size: max(12px, 1.3cqw); text-align: left; }
+.gear { display: grid; grid-template-columns: minmax(0, calc(40 * var(--u))) minmax(0, calc(50 * var(--u))); gap: calc(1.2 * var(--u)); font-size: max(12px, calc(1.3 * var(--u))); text-align: left; }
 .gear-slot { display: grid; grid-template-rows: auto auto 1fr; gap: 0.6em; padding: 1em 1.2em; border: 1px solid var(--line); border-radius: 6px; background: var(--card); }
 /* Three slots: the last one gets the whole row. */
 .gear-slot:last-child:nth-child(odd) { grid-column: 1 / -1; }
@@ -800,18 +812,17 @@ svg.enemy .eyes { stroke: #fff; stroke-width: 64; stroke-linecap: round; }
 #panel .gear-shop { padding: 0; border: 0; background: none; color: var(--soft); text-decoration: underline; text-underline-offset: 0.3em; }
 #panel .gear-shop:hover { color: var(--text); }
 .gear-tiles { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0.5em; }
-#panel .gear-tile { display: grid; justify-items: center; align-content: start; gap: 0.3em; padding: 0.6em 0.2em; border: 1px solid #40507a; background: none; color: var(--text); font-size: 0.92em; line-height: 1.15; text-align: center; }
+#panel .gear-tile { display: grid; justify-items: center; align-content: start; gap: 0.3em; padding: 0.6em 0.2em; border: 1px solid #40507a; background: none; color: var(--text); font-size: max(12px, 0.92em); line-height: 1.15; text-align: center; }
 .gear-tile svg { width: 2.3em; height: 2.3em; color: var(--path, var(--soft)); }
 #panel .gear-tile:hover:enabled { border-color: var(--text); }
 #panel .gear-tile[aria-pressed='true'] { border-color: var(--you); background: rgb(125 249 255 / 0.14); }
 .gear-tile[aria-pressed='true'] svg { color: var(--path, var(--you)); }
 .gear-tile:disabled { opacity: 0.45; cursor: default; }
-.gear-price { color: var(--good); font-size: 0.92em; }
+.gear-price { color: var(--good); font-size: max(12px, 0.92em); }
 #panel .gear-help { max-width: none; min-height: 2.7em; font-size: 1em; line-height: 1.35; color: var(--soft); }
-#panel:has(.gear) { gap: 1.3cqw; padding: 1.2cqw; }
-#panel:has(.gear) h1 { font-size: max(22px, 3.4cqw); }
-/* On a phone it takes the strips at the sides as well. */
-.touch #panel:has(.gear) { inset: 0 calc(50% - 50vw); gap: 5px; padding: 4px; }
+#panel:has(.gear) { gap: calc(1.3 * var(--u)); padding: calc(1.2 * var(--u)); }
+#panel:has(.gear) h1 { font-size: max(22px, calc(3.4 * var(--u))); }
+.touch #panel:has(.gear) { gap: 5px; padding: 4px; }
 .touch #panel:has(.gear) h1 { font-size: 18px; }
 .touch #panel:has(.gear) .action { padding: 0.35em 1.8em; }
 .touch .gear { width: min(860px, 100vw - 2 * max(10px, env(safe-area-inset-left), env(safe-area-inset-right))); grid-template-columns: minmax(0, 4fr) minmax(0, 5fr); gap: 6px; font-size: 12px; }
@@ -825,4 +836,32 @@ svg.enemy .eyes { stroke: #fff; stroke-width: 64; stroke-linecap: round; }
   .touch #panel:has(.gear) h1 { font-size: 16px; }
   .touch #panel:has(.gear) .action { padding-block: 0.2em; }
   .touch .gear-tile svg { width: 1.8em; height: 1.8em; }
+}
+
+/* Phones: nothing smaller than 12px to read, and nothing too small to hit. Where that no longer fits
+   the screen it scrolls, and the way on stays in view. */
+.touch .tiles { font-size: max(12px, calc(1.25 * var(--u))); }
+.touch #panel :is(.many .card, .crowded .card, .crowded:not(:has(svg.path, .card-kind)) .card, .gear-tile) { font-size: max(12px, calc(1.35 * var(--u))); }
+.touch #panel .gear-tiles:has(> :nth-child(6)) .gear-tile { font-size: max(12px, calc(1.35 * var(--u))); }
+.touch .summary { font-size: max(12px, calc(1.35 * var(--u))); }
+.touch .gear-price { font-size: 1em; }
+.touch #panel .gear-shop { padding: 8px 0 8px 16px; margin: -8px 0; }
+.touch :is(.card-ghost, .daily-rule) .card-label, .touch .card-kind, .touch .card-notes { font-size: 12px; }
+.touch #panel .action, .touch #panel:has(.gear, .stage, .tiles, .summary, .crowded, .card-kind) .action { min-height: 38px; padding-block: 0.3em; }
+.touch :is(.setting button, #settings-tabs button, .shop-tabs button) { min-height: 36px; }
+.touch #volume { height: 36px; }
+.touch #panel:is(:has(.gear), :has(.items), :has(.stage), :has(.lobby)) #buttons {
+  position: sticky;
+  bottom: -4px;
+  z-index: 1;
+  width: 100%;
+  padding-block: 5px;
+  background: linear-gradient(to top, rgb(5 8 16 / 0.96) 75%, transparent);
+}
+/* Names as long as Wormholes need two rows on a narrow phone. */
+@media (max-width: 720px) {
+  .touch .gear-tiles:has(> :nth-child(6)) { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .touch #panel .twist-tile { gap: 4px; padding: 5px; }
+  .touch .twist-tile svg { width: 1.5em; height: 1.5em; }
+  .touch .item-name { font-size: 1.1em; }
 }

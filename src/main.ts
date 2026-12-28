@@ -1,7 +1,7 @@
 import './style.css';
 import { Audio } from './audio/audio';
 import { ARENAS, ARENA_IDS, isArena, type ArenaId } from './config/arenas';
-import { ARENA, ROUND, SCORE, SWAP, TICK_RATE, ULTIMATE } from './config/balance';
+import { ROUND, SCORE, SWAP, TICK_RATE, ULTIMATE } from './config/balance';
 import { TITANS } from './config/bosses';
 import { dailyRule, isDailyRule, type DailyRuleId } from './config/daily';
 import { DIFFICULTIES, DIFFICULTY_IDS, type DifficultyId } from './config/difficulty';
@@ -34,6 +34,7 @@ import {
   loadModeBest, loadRivals, loadStreak, loadTaught, loadTime, loadTwist, loadWallet, loadWeapon, saveBest, saveDaily, saveDifficulty,
   saveFireKey, saveGrabbed, saveMet, saveMode, saveRivals, saveStreak, saveTaught, saveTime, saveTwist, saveWallet, type RunKind,
 } from './ui/storage';
+import { Cover } from './ui/cover';
 import { clockText, copyText, make, plural, points } from './ui/dom';
 import { FullscreenTip } from './ui/fullscreen';
 import { bindInstall } from './ui/install';
@@ -48,6 +49,7 @@ import { shopScreen } from './ui/shop';
 import { causeOfDeath, modeName, shareText, summary, type RunResult } from './ui/summary';
 import { earn, findCombos, pay, reward } from './ui/wallet';
 import { bindArrange } from './ui/arrange';
+import { BackButton } from './ui/back';
 import type { Online } from './online/online';
 import { SettingsMenu } from './ui/settings';
 import { Ui, difficultyCard, ghostCard, ultimateRunning, upgradeCard, upgradeChips } from './ui/ui';
@@ -56,6 +58,8 @@ const TICK = 1 / TICK_RATE;
 const COUNTDOWN = 1.8;
 /** How long R must be held to restart, so a slip in the middle of a run costs nothing. */
 const RESTART_MS = 500;
+/** Banking ends the run, so it takes a second press. How long it waits for that one, and how soon it may come. */
+const BANK = { waits: 3000, apart: 300 } as const;
 
 /** What the screen is doing. */
 type Phase = 'menu' | 'countdown' | 'playing' | 'paused';
@@ -191,7 +195,7 @@ async function start(): Promise<void> {
       content: meetCards(fresh, g.model.id),
       buttons: [
         { label: g.round === 1 ? 'Start' : 'Fight', action: beginCountdown },
-        ...(g.round === 1 ? [{ label: 'Menu', quiet: true, action: showTitle }] : []),
+        ...(g.round === 1 ? [{ label: 'Menu', quiet: true, back: true, action: showTitle }] : []),
       ],
       afterPlay: g.round > 1,
     });
@@ -276,7 +280,7 @@ async function start(): Promise<void> {
         meetThenPlay(g);
       })),
       // Easy to get out of before the run has begun. After that there is the pause screen.
-      buttons: g.round === 1 ? [{ label: 'Menu', quiet: true, action: showTitle }] : [],
+      buttons: g.round === 1 ? [{ label: 'Menu', quiet: true, back: true, action: showTitle }] : [],
       focusCard: 0,
       afterPlay: g.round > 1,
     });
@@ -307,13 +311,14 @@ async function start(): Promise<void> {
         else chooseDifficulty(id);
       })),
       focusCard: MODE_IDS.indexOf(loadMode()),
-      buttons: [{ label: 'Back', quiet: true, action: showTitle }],
+      buttons: [{ label: 'Back', quiet: true, back: true, action: showTitle }],
     });
   };
 
   const chooseObsession = () => {
     let twist = loadTwist();
     ui.show({
+      depth: 2,
       title: 'Obsession: pick your twist',
       body: '',
       content: twistMenu(twist, (id) => loadKindBest('obsession', id), (id) => (twist = id)),
@@ -325,7 +330,7 @@ async function start(): Promise<void> {
             chooseDifficulty('obsession', twist);
           },
         },
-        { label: 'Back', quiet: true, action: chooseMode },
+        { label: 'Back', quiet: true, back: true, action: chooseMode },
       ],
     });
   };
@@ -335,6 +340,7 @@ async function start(): Promise<void> {
     const best = (id: DifficultyId) => Math.max(...(twist ? [twist] : gameMode === 'classic' ? [null, ...ARENA_IDS] : [null])
       .map((kind) => loadBest(id, gameMode, kind)));
     ui.show({
+      depth: twist ? 3 : 2,
       title: `${twist ? twistOf(twist).name : MODES[gameMode].name}: choose a difficulty`,
       body: '',
       cards: DIFFICULTY_IDS.map((id) => difficultyCard(DIFFICULTIES[id], gameMode === 'rush' ? bestTime(loadTime(id)) : bestScore(best(id)), () => {
@@ -342,7 +348,7 @@ async function start(): Promise<void> {
         chooseGear(id, gameMode, twist);
       })),
       focusCard: DIFFICULTY_IDS.indexOf(loadDifficulty()),
-      buttons: [{ label: 'Back', quiet: true, action: twist ? chooseObsession : chooseMode }],
+      buttons: [{ label: 'Back', quiet: true, back: true, action: twist ? chooseObsession : chooseMode }],
     });
   };
 
@@ -355,11 +361,12 @@ async function start(): Promise<void> {
     // Each arena has its own best scores.
     const best = () => (gameMode === 'rush' ? bestTime(loadTime(difficulty)) : bestScore(loadBest(difficulty, gameMode, twist ?? packed.arena ?? null)));
     ui.show({
+      depth: twist ? 4 : 3,
       title: `${twist ? twistOf(twist).name : MODES[gameMode].name} on ${DIFFICULTIES[difficulty].name}: choose your gear`,
       body: '',
       content: gearPicker(
         packed,
-        () => openShop(() => chooseGear(difficulty, gameMode, twist, { ...packed, ship: loadWallet().ship })),
+        () => openShop(() => chooseGear(difficulty, gameMode, twist, { ...packed, ship: loadWallet().ship }), twist ? 5 : 4),
         () => ui.note(best()),
       ),
       buttons: [
@@ -369,14 +376,15 @@ async function start(): Promise<void> {
             twist, arena: packed.arena ?? null, weapon: packed.weapon ?? FIRST_WEAPON, booster: charge(packed.booster),
           })),
         },
-        { label: 'Back', quiet: true, action: () => chooseDifficulty(gameMode, twist) },
+        { label: 'Back', quiet: true, back: true, action: () => chooseDifficulty(gameMode, twist) },
       ],
       note: best(),
     });
   };
 
-  const openShop = (back: () => void) => {
+  const openShop = (back: () => void, depth = 1) => {
     ui.show({
+      depth,
       title: 'Shop',
       body: '',
       content: shopScreen((bought) => {
@@ -384,7 +392,7 @@ async function start(): Promise<void> {
         audio.menu(bought ? 'bank' : 'pick');
         dress();
       }),
-      buttons: [{ label: 'Back', quiet: true, action: back }],
+      buttons: [{ label: 'Back', quiet: true, back: true, action: back }],
     });
   };
   /** What is special today, before you commit to it. */
@@ -405,7 +413,7 @@ async function start(): Promise<void> {
           streak.best > days ? ` Longest: ${plural(streak.best, 'day')}.` : '')),
       buttons: [
         { label: played.tries ? 'Play again' : 'Play today’s run', action: () => newRun(run) },
-        { label: 'Back', quiet: true, action: showTitle },
+        { label: 'Back', quiet: true, back: true, action: showTitle },
       ],
     });
   };
@@ -485,10 +493,25 @@ async function start(): Promise<void> {
   const bankButton = (g: Game) => ({
     label: `Bank ${points(g.score)} and end run`,
     gold: true,
-    action: () => {
-      g.bank();
-      log.banked = true;
-      runOver(g);
+    action: (button: HTMLButtonElement) => {
+      const now = performance.now();
+      const since = now - Number(button.dataset.asked ?? -Infinity);
+      if (since < BANK.apart) return;
+      if (since < BANK.waits) {
+        g.bank();
+        log.banked = true;
+        runOver(g);
+        return;
+      }
+      button.dataset.asked = String(now);
+      button.style.minWidth = `${button.offsetWidth}px`; // so nothing moves
+      const { textContent } = button;
+      button.textContent = 'Press again to end the run';
+      button.classList.add('asking');
+      setTimeout(() => {
+        button.textContent = textContent;
+        button.classList.remove('asking');
+      }, BANK.waits);
     },
   });
 
@@ -641,7 +664,7 @@ async function start(): Promise<void> {
         { label: isFixed() ? 'Try again' : 'Play again', action: again },
         { label: canChallenge(g) ? 'Challenge a friend' : 'Share your score', quiet: true, action: (button) => void share(g, button) },
         { label: 'Score picture', quiet: true, action: () => showPicture(g, () => showEnd(false)) },
-        { label: 'Menu', quiet: true, action: showTitle },
+        { label: 'Menu', quiet: true, back: true, action: showTitle },
       ],
       afterPlay,
     });
@@ -652,6 +675,7 @@ async function start(): Promise<void> {
     const site = `${location.host}${location.pathname}`.replace(/\/$/, '');
     const canvas = drawScore(g, setup.day && dayName(setup.day), site);
     ui.show({
+      depth: 2,
       title: 'Your score picture',
       body: '',
       content: picturePreview(canvas),
@@ -662,7 +686,7 @@ async function start(): Promise<void> {
           label: 'Copy picture', quiet: true,
           action: (button) => void copyPicture(canvas).then((ok) => (button.textContent = ok ? 'Copied! Now paste it' : 'Could not copy. Save it instead')),
         },
-        { label: 'Back', quiet: true, action: back },
+        { label: 'Back', quiet: true, back: true, action: back },
       ],
     });
   };
@@ -747,7 +771,7 @@ async function start(): Promise<void> {
           ...twistRules(game.twists.map((t) => t.id)),
         ]) } : {}),
       buttons: [
-        { label: 'Resume', action: resume },
+        { label: 'Resume', back: true, action: resume },
         ...(game instanceof Practice
           ? [{ label: 'Skip tutorial', quiet: true, action: () => leaveTutorial(false) }]
           : [{ label: 'Restart run', quiet: true, action: again }]),
@@ -784,7 +808,23 @@ async function start(): Promise<void> {
     else pause();
   });
 
+  /** The browser's back button: closes what is open, pauses a run, or goes back one menu. */
+  const goBack = () => {
+    if (fullscreenTip.isOpen) fullscreenTip.close();
+    else if (touch.arranging) touch.setArranging(false);
+    else if (settings.isOpen) settings.close();
+    else if (ui.panelDepth !== null) ui.back();
+    else if (online) online.menu();
+    else pause();
+  };
+  const back = new BackButton(
+    () => (ui.panelDepth ?? 2) + Number(settings.isOpen) + Number(touch.arranging), goBack,
+  );
+  ui.onChange = settings.onChange = touch.onArranging = () => back.sync();
+
   let last = performance.now();
+  /** The round and the clock lie over the arena, so they fade while your ship is under them. */
+  const hudCover = new Cover(() => [...document.querySelectorAll<HTMLElement>('#hud > *, #hud-foot > *')]);
   const frame = (now: number) => {
     requestAnimationFrame(frame);
     // Capped, so a long stall slows the game down instead of skipping ahead.
@@ -823,7 +863,7 @@ async function start(): Promise<void> {
       owed += dt;
       while (owed >= TICK && game.status === 'playing') {
         owed -= TICK;
-        const cmd = input.command(player.x, player.y, ARENA.w, (aim) => aimAssist(playing, aim));
+        const cmd = input.command(player.x, player.y, renderer.camera, (aim) => aimAssist(playing, aim));
         const lessonBefore = game instanceof Practice ? game.lesson : null;
         if (!lessonBefore) recordCommand(log, cmd);
         renderer.capture(game);
@@ -859,6 +899,8 @@ async function start(): Promise<void> {
     renderer.draw(game, smooth ? owed / TICK : 1, mode === 'paused' ? 0 : dt, realDt);
     const autoFireKey = input.autoFire && !touch.active ? fireKeyName : null;
     touch.show(game.ultimateLeft > 0 ? ultimateRunning(game) * 0.99 : game.charge / ULTIMATE.charge, player.dashCooldown === 0, game.hands.rest <= 0, game.hands.holding);
+    touch.uncover(() => [player, ...playing.cores, ...playing.ghosts.filter((g) => g.alive), ...(playing.twin ? [playing.twin] : [])], renderer.camera);
+    hudCover.update(() => [player], renderer.camera);
     if (game instanceof Practice) {
       ui.autoFire(autoFireKey);
       if (game.lesson !== 'done') lesson.show(game, fireKeyName, touch.active);
@@ -884,6 +926,7 @@ async function start(): Promise<void> {
     try {
       loaded ??= import('./online/online').then(({ createOnline }) => createOnline({
         ui, input, touch, audio,
+        setUrl: (url) => back.setUrl(url),
         leave: () => {
           online = null;
           showTitle();
@@ -898,7 +941,7 @@ async function start(): Promise<void> {
       loaded = null;
       ui.show({
         title: 'Could not load', body: 'Playing with friends needs a connection. Try again in a moment.',
-        buttons: [{ label: 'Back', action: showTitle }],
+        buttons: [{ label: 'Back', back: true, action: showTitle }],
       });
     }
   };

@@ -13,6 +13,7 @@ import { bladeAngle, type Beam, type Game, type GameEvent, type Ghost, type Ship
 import { ENEMY_LOOKS, SHADOW_COLOR, ghostColor, labelOf } from './looks';
 import { ArenaView } from './arenaView';
 import { Backdrop } from './backdrop';
+import { Camera } from './camera';
 import { SpritePool } from './spritePool';
 import { SurpriseView } from './surpriseView';
 import { SHIP_STYLES, createTextures, type ShipStyle, type Textures } from './textures';
@@ -70,6 +71,7 @@ export class Renderer {
   private readonly scene = new Container();
   private readonly world = new Container();
   private backdrop!: Backdrop;
+  readonly camera = new Camera();
   /** Where recoil has thrown the view, and your ship. Both swing back. */
   private kick = { x: 0, y: 0, ship: 0 };
   /** What still has to blow up, in real seconds. */
@@ -107,6 +109,7 @@ export class Renderer {
   private popups: { text: Text; life: number }[] = [];
   private banner: Text | null = null;
   private bannerLife = 0;
+  private bannerLow = false;
   /** Railgun beams that have just fired, fading out. */
   private flashes: { x: number; y: number; aim: number; color: number; life: number; reach: number; radius: number }[] = [];
   private shake = 0;
@@ -165,14 +168,7 @@ export class Renderer {
     text.addChild(this.bars);
     this.labelLayer = text;
 
-    const fit = () => {
-      const width = host.clientWidth || ARENA.w;
-      this.app.renderer.resolution = Math.min(devicePixelRatio || 1, 2);
-      this.app.renderer.resize(width, (width * ARENA.h) / ARENA.w);
-      this.app.stage.scale.set(width / ARENA.w);
-    };
-    new ResizeObserver(fit).observe(host);
-    fit();
+    this.camera.attach(this.app, host);
   }
   private labelLayer!: Container;
 
@@ -208,6 +204,7 @@ export class Renderer {
     this.backdrop.clear();
     this.show = null;
     this.capture(game);
+    this.camera.follow(game.player);
   }
 
   /** Call after each sim step. */
@@ -754,7 +751,13 @@ export class Renderer {
     this.twists.draw(game, time, ships.length ? ships : [p], place);
     pools.forEach((pool) => pool.end());
 
-    this.finish(dt, realDt, game.player);
+    this.backdrop.danger = !!game.boss;
+    if (this.show === null) {
+      for (const c of game.cores) if (c.fake === undefined) this.camera.pointAt(this.bars, c, COLOR.core);
+      // Those in the dark must not give themselves away.
+      for (const g of game.ghosts) if (g.alive && game.sees(g.x, g.y)) this.camera.pointAt(this.bars, g, g.round > 0 ? ghostColor(g.round) : COLOR.hurt);
+    }
+    this.finish(dt, realDt, { x: mix(this.prev.x, game.player.x), y: mix(this.prev.y, game.player.y) });
   }
 
   /** Only the floor, while there is nothing to show on it. */
@@ -766,6 +769,9 @@ export class Renderer {
   private finish(dt: number, realDt: number, at: { x: number; y: number }): void {
     this.world.alpha = this.show ?? 1;
     this.world.visible = this.world.alpha > 0;
+    this.camera.follow(at, realDt);
+    this.camera.apply(this.app);
+    this.drawBanner();
     this.backdrop.draw(dt, at);
     this.shake *= Math.pow(0.001, realDt);
     const back = Math.exp(-realDt * 15);
@@ -1148,18 +1154,24 @@ export class Renderer {
     const text = this.makeText(message, 30);
     text.tint = color;
     const side = text.width / 2 + 10;
-    text.position.set(Math.min(ARENA.w - side, Math.max(side, x)), Math.max(y, 100));
+    text.position.set(Math.min(ARENA.w - side, Math.max(side, x)), Math.max(y, this.camera.view.y + 100));
     this.popups.push({ text, life: 1 });
   }
 
-  /** One line under the timer, drawn behind the ships so it never hides them. */
+  /** One line under the timer, or near the bottom if you are at the top. Drawn behind the ships so it never hides them. */
   announce(message: string, seconds: number): void {
     if (this.show !== null) return;
     this.banner ??= this.makeText('', 24, this.warnings.parent!);
     this.banner.text = message;
     this.banner.tint = COLOR.core;
-    this.banner.position.set(ARENA.w / 2, 112);
+    this.bannerLow = this.prev.y < ARENA.h * 0.3;
     this.bannerLife = seconds;
+  }
+
+  /** It stays put on the screen while the view slides. */
+  private drawBanner(): void {
+    const { x, y, w, h } = this.camera.view;
+    this.banner?.position.set(x + w / 2, this.bannerLow ? y + h - 130 : y + 112);
   }
 
   private drawPopups(dt: number): void {

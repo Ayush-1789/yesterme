@@ -4,6 +4,7 @@ import { BOSS, HEIST } from '../config/online';
 import { SHIP_IDS, type ShipId } from '../config/ships';
 import { ArenaView } from '../render/arenaView';
 import { Backdrop } from '../render/backdrop';
+import { Camera } from '../render/camera';
 import { hexagon, dim } from '../render/shapes';
 import { SpritePool } from '../render/spritePool';
 import { createTextures, icon } from '../render/textures';
@@ -63,6 +64,7 @@ export class FightView {
   private all: SpritePool[] = [];
   private arena!: ArenaView;
   private backdrop!: Backdrop;
+  readonly camera = new Camera();
   /** What still has to blow up. */
   private due: { left: number; go: () => void }[] = [];
   private readonly floor = new Graphics();
@@ -116,14 +118,7 @@ export class FightView {
     };
     this.hulls = Object.fromEntries(SHIP_IDS.map((id) => [id, { hollow: pool(tex.ships[id].hollow), plain: pool(tex.ships[id].plain) }])) as typeof this.hulls;
     this.all = [...Object.values(this.pools), ...Object.values(this.hulls).flatMap((h) => [h.hollow, h.plain])];
-    const fit = () => {
-      const width = host.clientWidth || ARENA.w;
-      this.app.renderer.resolution = Math.min(devicePixelRatio || 1, 2);
-      this.app.renderer.resize(width, (width * ARENA.h) / ARENA.w);
-      this.app.stage.scale.set(width / ARENA.w);
-    };
-    new ResizeObserver(fit).observe(host);
-    fit();
+    this.camera.attach(this.app, host);
   }
 
   /** A new match. boss: the seat of the boss, or -1. */
@@ -309,10 +304,22 @@ export class FightView {
     }
     this.drawSparks(dt);
     this.drawScores(dt);
+    this.camera.follow(this.at(f.ships[seat]!, seat, share), dt);
+    this.camera.apply(this.app);
+    this.pointers(f, seat, share);
     this.darkness(f, seat, share);
     this.drawEmotes(f, seat, share, dt);
     for (const pool of this.all) pool.end();
     this.app.render();
+  }
+
+  /** Towards everybody and every core that is past the edge of the view, but not those who hide. */
+  private pointers(f: Fight, seat: number, share: number): void {
+    const { side } = f.ships[seat]!;
+    for (const s of f.ships) {
+      if (s.in && !s.gone && s.seat !== seat && (!s.cloak || s.side === side)) this.camera.pointAt(this.over, this.at(s, seat, share), this.colors[s.seat]!);
+    }
+    if (f instanceof Heist) for (const c of f.cores) this.camera.pointAt(this.over, c, GOLD);
   }
 
   private at(s: Ship, seat: number, share: number): { x: number; y: number } {
