@@ -217,7 +217,7 @@ export const TWIST = {
     bullets: 26, enemies: 0.22, safeFor: sec(1.6),
   },
   bounce: { times: 2, keeps: 0.7, range: 1.6, rangeAfter: 560 },
-  oneBullet: { damage: 6, range: 1.7, pickUp: 22, radius: 12 },
+  oneBullet: { damage: 6, range: 1.7, pickUp: 22, radius: 12, fromHole: 30 },
   frozen: { pace: 1.35 },
   hotCore: {
     fuse: sec(4), perThrow: 5, least: sec(1.8), speed: perSec(820), out: 390, radius: 13, catch: 22,

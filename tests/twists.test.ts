@@ -173,6 +173,54 @@ describe('twists of your ship', () => {
     expect(one.loaded).toBe(true);
   });
 
+  it('One bullet follows your shot, not one you caught and threw', () => {
+    const g = arena('oneBullet');
+    const one = the(g, OneBullet);
+    const thrown = bullet({ x: 200, y: 200, vx: 0, ticksLeft: 999, damage: 99 });
+    Object.assign(thrown, { thrown: true, build: g.player.build });
+    g.bullets = [thrown];
+    run(g, 90, fire());
+    expect(g.bullets).toContain(thrown);
+    expect(one.loose?.x).toBeGreaterThan(ARENA.w / 2);
+  });
+
+  it('One bullet never ends up where a black hole would swallow you', () => {
+    const g = new Game(5, 'medium', 'twist');
+    g.twistOffers = [['oneBullet', 'hole']];
+    g.chooseTwist(0);
+    Object.assign(g, { surprises: null, crowd: null, arrivals: [], ghosts: [], cores: [] });
+    const [one, hole] = [the(g, OneBullet), the(g, BlackHole)];
+    for (let i = 0; i < 300 && !one.loose; i++) {
+      place(g, hole.x - 330, hole.y);
+      g.step(fire());
+    }
+    expect(one.loose).not.toBeNull();
+    hole.ring = TWIST.hole.most;
+    run(g, 1);
+    expect(Math.hypot(one.loose!.x - hole.x, one.loose!.y - hole.y)).toBeGreaterThan(hole.ring);
+  });
+
+  it('A black hole keeps cores from far out inside the arena', () => {
+    const g = arena('hole');
+    place(g, 60, 60);
+    const far = core(ARENA.w / 2 - 10, 20);
+    g.cores = [far];
+    for (let i = 0; i < 600; i++) {
+      g.player.invuln = 9;
+      g.step(0);
+      expect(far.y).toBeGreaterThan(19);
+      expect(far.y).toBeLessThan(ARENA.h - 19);
+    }
+  });
+
+  it('A core that is already gone takes no other core with it', () => {
+    const g = arena('bounce');
+    const [gone, here] = [core(300, 300), core(600, 300)];
+    g.cores = [here];
+    g.damageCore(gone, 999);
+    expect([g.cores.includes(here), g.progress]).toEqual([true, 0]);
+  });
+
   it('One bullet is what a Thief goes for, and it drops it when it dies', () => {
     const g = arena('oneBullet');
     const one = the(g, OneBullet);

@@ -328,6 +328,9 @@ export class BlackHole extends Twist {
       const a = aimAlong(c.x - this.x, c.y - this.y);
       c.x += (cosAim(a + AIM_STEPS / 4) * orbit - cosAim(a) * sinks) * game.rate;
       c.y += (sinAim(a + AIM_STEPS / 4) * orbit - sinAim(a) * sinks) * game.rate;
+      // Some start so far out that their way around would lead through a wall.
+      c.x = clamp(c.x, CORE.wallMargin, ARENA.w - CORE.wallMargin);
+      c.y = clamp(c.y, CORE.wallMargin, ARENA.h - CORE.wallMargin);
       if (!touching(c.x, c.y, 0, this.x, this.y, mouth + 8)) continue;
       this.ring = Math.min(most, this.ring + grows);
       game.loseCore(c);

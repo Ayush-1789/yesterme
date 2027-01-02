@@ -7,7 +7,7 @@ import { blocksFront, wearShield } from './enemies';
 import type { Bullet, Core, Ghost } from './game';
 import { AIM_STEPS, aimAlong, clamp, cosAim, dist2, sinAim, touching } from './math';
 import { Twist } from './twist';
-import { Minefield, gapAim } from './twistsArena';
+import { BlackHole, Minefield, gapAim } from './twistsArena';
 
 const without = (build: Build, ...ids: ComboId[]): ReadonlySet<ComboId> =>
   new Set([...build.combos].filter((c) => !ids.includes(c)));
@@ -40,7 +40,7 @@ export class OneBullet extends Twist {
     const p = game.player;
     if (this.loaded && p.shots > this.shots) {
       this.loaded = false;
-      this.shot = game.bullets.find((b) => !b.hostile && !b.blade && b.damage >= p.build.damage) ?? null;
+      this.shot = game.bullets.filter((b) => !b.hostile && !b.blade && !b.thrown && b.build === p.build).at(-1) ?? null;
       if (!this.shot) this.drop(p.x + cosAim(p.aim) * 30, p.y + sinAim(p.aim) * 30);
     }
     this.shots = p.shots;
@@ -60,6 +60,14 @@ export class OneBullet extends Twist {
 
   private drop(x: number, y: number): void {
     const { x0, y0, x1, y1 } = this.game.field;
+    const hole = this.game.twists.find((t) => t instanceof BlackHole);
+    const away = hole ? hole.ring + TWIST.oneBullet.fromHole : 0;
+    // A black hole spits it out again: inside the ring, fetching it would cost a heart.
+    if (hole && touching(x, y, 0, hole.x, hole.y, away)) {
+      const a = aimAlong(x - hole.x || 1, y - hole.y);
+      x = hole.x + cosAim(a) * (away + 1);
+      y = hole.y + sinAim(a) * (away + 1);
+    }
     this.loose = { x: clamp(x, x0 + 30, x1 - 30), y: clamp(y, y0 + 30, y1 - 30), taken: false };
   }
 

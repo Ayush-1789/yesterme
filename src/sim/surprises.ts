@@ -108,7 +108,7 @@ export class Surprises extends Rule {
   private end(): void {
     const { game, kind } = this;
     if (kind === 'rush') for (const c of game.cores.filter((o) => o.extra)) this.burst(c, SURPRISE.rush, OWNER.surprise);
-    if (kind === 'bounty' && this.marked?.alive) {
+    if (kind === 'bounty' && this.marked?.alive && this.marked.ally === 0) {
       const { bullets, range } = SURPRISE.bounty;
       this.ring(this.marked.x, this.marked.y, bullets, range, this.marked.round);
     }

@@ -6,7 +6,7 @@ const press = (code: string, mods = {}) =>
 
 describe('choosing a shoot key', () => {
   it('allows ordinary keys', () => {
-    for (const code of ['KeyF', 'KeyJ', 'KeyV', 'Digit7', 'Numpad0', 'Semicolon', 'Backslash']) {
+    for (const code of ['KeyG', 'KeyJ', 'KeyV', 'Digit7', 'Numpad0', 'Semicolon', 'Backslash']) {
       expect(press(code), code).toBeNull();
     }
   });
@@ -14,10 +14,10 @@ describe('choosing a shoot key', () => {
   it('refuses keys the game or the browser already uses', () => {
     for (const code of [
       'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowLeft', 'Space', 'ShiftLeft', 'KeyE', 'KeyQ', 'KeyM',
-      'KeyP', 'KeyR', 'Digit2', 'ControlLeft', 'AltRight', 'MetaLeft', 'Tab', 'Enter', 'F5', 'F12', '',
+      'KeyP', 'KeyR', 'KeyF', 'Digit2', 'ControlLeft', 'AltRight', 'MetaLeft', 'Tab', 'Enter', 'F5', 'F12', '',
     ]) {
       expect(press(code), code).not.toBeNull();
     }
-    expect(press('KeyF', { ctrlKey: true })).not.toBeNull();
+    expect(press('KeyG', { ctrlKey: true })).not.toBeNull();
   });
 });

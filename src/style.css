@@ -639,7 +639,7 @@ svg.enemy .eyes { stroke: #fff; stroke-width: 64; stroke-linecap: round; }
 .credits svg { width: 1.2em; height: 1.2em; }
 .summary-credits { margin-top: 0.4em; color: var(--soft); }
 #panel .summary-credits svg { width: 1.1em; background: none; border: 0; }
-.summary-credits path { stroke-width: 2; opacity: 1; }
+.summary-credits path { fill: currentColor; stroke: none; opacity: 1; }
 #hud-streak { color: var(--text); font-variant-numeric: tabular-nums; }
 :is(#panel, #settings) .action:disabled { opacity: 0.45; cursor: default; }
 #panel .action.quiet:disabled:hover { background: none; border-color: #40507a; }
@@ -877,7 +877,7 @@ svg.enemy .eyes { stroke: #fff; stroke-width: 64; stroke-linecap: round; }
   background: linear-gradient(to top, rgb(5 8 16 / 0.96) 75%, transparent);
 }
 /* Names as long as Wormholes need two rows on a narrow phone. */
-@media (max-width: 720px) {
+@media (max-width: 780px) {
   .touch .gear-tiles:has(> :nth-child(6)) { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .touch #panel .twist-tile { gap: 4px; padding: 5px; }
   .touch .twist-tile svg { width: 1.5em; height: 1.5em; }

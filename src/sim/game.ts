@@ -988,8 +988,8 @@ export class Game {
     for (const t of this.rules) t.begin();
 
     const { player: p } = this;
-    // Without a clock you stay where you are, unless a boss is about to appear there.
-    const stays = !this.mode.timed && this.round > 1
+    // Without a clock you stay where you are, unless a boss or part of a new arena is about to appear there.
+    const stays = !this.mode.timed && this.round > 1 && !this.avoids(p.x, p.y)
       && this.ghosts.every((g) => dist2(p.x, p.y, g.x, g.y) >= CROWD.minDist * CROWD.minDist);
     const [x, y] = stays ? [p.x, p.y] : this.safestSpawn();
     Object.assign(this.player, newShip(this.fit(this.ownBuild)), {
@@ -2513,7 +2513,9 @@ export class Game {
       this.events.push({ type: 'coreHit', x: c.x, y: c.y });
       return;
     }
-    this.cores.splice(this.cores.indexOf(c), 1);
+    const at = this.cores.indexOf(c);
+    if (at < 0) return; // something else got it in the same tick
+    this.cores.splice(at, 1);
     this.events.push({ type: 'coreSmashed', x: c.x, y: c.y });
     this.stats.cores++;
     const worth = this.special?.coreValue ?? 1;

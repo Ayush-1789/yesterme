@@ -177,7 +177,7 @@ async function start(): Promise<void> {
     ];
     if (hints.length) renderer.announce(hints.join('. '), 5);
     // From the first round with something to catch, until you have done it once.
-    else if (!grabbed && game!.round > 1) renderer.announce(`${touch.active ? 'Hold Grab' : 'Hold F'} to catch a bullet, let go to throw it back`, 6);
+    else if (!grabbed && game!.round > 1 && (touch.active || fireKeyCode !== 'KeyF')) renderer.announce(`${touch.active ? 'Hold Grab' : 'Hold F'} to catch a bullet, let go to throw it back`, 6);
     renderer.rival = rivalOf(loadRivals());
   };
 

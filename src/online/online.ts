@@ -604,7 +604,11 @@ export async function createOnline({ ui, input, touch, audio, setUrl, leave: bac
       field.blur();
       enter(invited ?? newCode());
     };
-    field.addEventListener('keydown', (e) => e.key === 'Enter' && go());
+    field.addEventListener('keydown', (e) => {
+      // M is a letter here, not the mute key.
+      if (e.key !== 'Escape') e.stopPropagation();
+      if (e.key === 'Enter') go();
+    });
     showPanel(
       invited ? 'Your friend is waiting' : 'Play with friends',
       invited ? 'Up to four players in one arena, each on their own phone or computer.'
