@@ -61,6 +61,10 @@ export function causeOfDeath(game: Game): string {
   }
 }
 
+/** "You flew into your own fire" the way you would tell it yourself. */
+export const inFirstPerson = (text: string): string =>
+  text.replace(/^Your\b/, 'My').replace(/\byour\b/g, 'my').replace(/^You\b/, 'I').replace(/\byou\b/g, 'me');
+
 const NS = 'http://www.w3.org/2000/svg';
 
 function line(track: Readonly<Track>, from: number, ticks: number, color: string, className: string): SVGPathElement {
@@ -203,7 +207,7 @@ export function shareText(game: Game, link: string | null, day: string | null): 
   const rush = game.mode.id === 'rush';
   const where = game.mode.timed ? `round ${game.round}` : rush ? `${plural(game.stats.bosses, 'boss').replace('bosss', 'bosses')}` : plural(game.depth, 'core');
   const how = game.status === 'dead'
-    ? `I fell ${game.mode.timed ? 'in' : 'after'} ${where}. ${causeOfDeath(game).replace(/\byou\b/gi, (w) => (w === 'You' ? 'I' : 'me')).replace(/^Your/, 'My')}.`
+    ? `I fell ${game.mode.timed ? 'in' : 'after'} ${where}. ${inFirstPerson(causeOfDeath(game))}.`
     : game.won && rush ? `I beat all five bosses in ${clockText(game.clock)}.`
     : game.won ? `I outlived myself and banked it after round ${game.round}.`
     : `I banked it after ${where}.`;

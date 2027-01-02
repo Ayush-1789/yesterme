@@ -3,7 +3,7 @@ import { ghostColor, css } from '../render/looks';
 import type { Track } from '../replay/track';
 import type { Game } from '../sim/game';
 import { clockText, make, plural, points } from './dom';
-import { causeOfDeath, modeName } from './summary';
+import { causeOfDeath, inFirstPerson, modeName } from './summary';
 
 const W = 1200;
 const H = 630;
@@ -101,7 +101,7 @@ export function drawScore(game: Game, day: string | null, site: string): HTMLCan
   write(`${modeName(game)} on ${game.difficulty.name}`, x, 134, 25, COLORS.soft);
   write(points(game.finalScore), x, 220, 88, COLORS.gold, 800);
   const [how, tone] = dead ? [causeOfDeath(game), COLORS.hurt] : game.won ? ['I outlived myself', COLORS.good] : ['Banked and walked away', COLORS.good];
-  write(how.replace(/\byou\b/g, 'me').replace(/^You\b/, 'I').replace(/^Your\b/, 'My'), x, 268, 28, tone, 600);
+  write(inFirstPerson(how), x, 268, 28, tone, 600);
   const facts: [string, string][] = [
     game.mode.timed ? ['Round reached', points(game.round)] : ['Bosses beaten', points(game.stats.bosses)],
     game.mode.id === 'rush' ? ['Clock', clockText(game.clock)] : ['Cores smashed', points(game.stats.cores)],

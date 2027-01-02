@@ -158,7 +158,8 @@ function hint(f: Fight, cast: Cast, touch: boolean): string {
   if (f.phase !== 'play') return '';
   if (!own.in) return 'You are down. A friend has to stay close to you for 3 seconds.';
   const cage = f.bodies.find((b) => b.kind === 'cage');
-  if (cage) return cage.seat === cast.seat ? 'You are caged. A friend has to shoot the cage open.' : `Shoot the cage to free ${cast.names[cage.seat]}!`;
+  const alone = !f.hunters.some((s) => s.in && s.seat !== cast.seat);
+  if (cage) return cage.seat === cast.seat ? `You are caged. ${alone ? 'It opens by itself in a moment.' : 'A friend has to shoot the cage open.'}` : `Shoot the cage to free ${cast.names[cage.seat]}!`;
   const down = f.hunters.find((s) => !s.in && !s.gone);
   return down ? `Stay close to ${cast.names[down.seat]} to bring them back.` : '';
 }

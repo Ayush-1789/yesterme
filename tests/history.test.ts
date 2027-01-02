@@ -8,6 +8,7 @@ import { SHIP_IDS } from '../src/config/ships';
 import { TWISTS } from '../src/config/twists';
 import { challengeCode, parseChallenge, ruleOn } from '../src/ui/challenge';
 import { afterRun, dayNumber, parseRivals, parseStreak, playedOn, rivalOf, rivalText, streakOn } from '../src/ui/history';
+import { inFirstPerson } from '../src/ui/summary';
 import { backupCode, parseWallet, readBackup } from '../src/ui/wallet';
 
 const none = parseStreak(null);
@@ -77,5 +78,12 @@ describe('challenge links', () => {
     for (const { id: rule } of DAILY_RULES) expect(parseChallenge(challengeCode({ ...base, rule }))).toMatchObject({ ...base, arena: null, rule });
     expect(parseChallenge(challengeCode({ ...base, mode: 'endless', arena: 'embers' }))).toBeNull();
     expect(parseChallenge(challengeCode({ ...base, rule: 'double', arena: 'embers' }))).toBeNull();
+  });
+});
+
+describe('how a run ended, in your own words', () => {
+  it('turns every you and your around', () => {
+    expect(['You flew into your own fire', 'Your own bullet hit you', 'Ghost 3 shot you', 'You ran out of time'].map(inFirstPerson))
+      .toEqual(['I flew into my own fire', 'My own bullet hit me', 'Ghost 3 shot me', 'I ran out of time']);
   });
 });
