@@ -1,7 +1,7 @@
 import './online.css';
 import type { Audio } from '../audio/audio';
 import { BULLET, TICK_RATE } from '../config/balance';
-import { BOSS, NET, ONLINE_VERSION, ULTS, isOnlineMode, type AttackId, type ExtraAttackId } from '../config/online';
+import { BOSS, NET, ONLINE_VERSION, ULTS, isOnlineMode, type AttackId, type ExtraAttackId, type OnlineModeId } from '../config/online';
 import type { Input } from '../input/input';
 import { nudge } from '../input/aimAssist';
 import type { TouchControls } from '../input/touch';
@@ -16,6 +16,8 @@ import { Heist } from '../sim/online/heist';
 import type { Fight, FightEvent, Plan } from '../sim/online/fight';
 import { ultimateOf } from '../sim/online/ultimates';
 import type { GameEvent } from '../sim/game';
+import { count, crashed } from '../report/counter';
+import { nowPlaying } from '../report/feedback';
 import { Cover } from '../ui/cover';
 import { copyText, el, make } from '../ui/dom';
 import { goFullscreen } from '../ui/fullscreen';
@@ -76,6 +78,7 @@ interface Playing {
   pages: readonly number[];
   /** When it ended for certain, or 0. */
   endedAt: number;
+  mode: OnlineModeId;
 }
 
 /** What the page already has. */
@@ -372,10 +375,12 @@ export async function createOnline({ ui, input, touch, audio, setUrl, leave: bac
   const begin = (id: number, plan: Plan, pages: readonly number[]) => {
     const seat = pages.indexOf(link!.page);
     const match = new Match(id, seat, plan, performance.now());
+    count(`online/${plan.mode}/started`);
+    nowPlaying(`online/${plan.mode}, ${pages.length} players, ${plan.arena ?? 'plain arena'}`);
     const bots = everyone({ ...setup, mode: plan.mode, bots: plan.bots.filter(Boolean).length }, pages.flatMap((page) => profiles.get(page) ?? []));
     const names = distinctNames(pages.map((page) => profiles.get(page) ?? bots.find((p) => p.page === page) ?? readProfile({ page })!));
     const cast: Cast = { seat, names, colors: colorsFor(plan.sides, seat, plan.mode === 'boss') };
-    playing = { match, cast, pages, endedAt: 0 };
+    playing = { match, mode: plan.mode, cast, pages, endedAt: 0 };
     last = null;
     again = false;
     faces.clear();
@@ -568,11 +573,14 @@ export async function createOnline({ ui, input, touch, audio, setUrl, leave: bac
       setText('route', match.others.length ? `${lastRoute === 'direct' ? 'Direct' : 'Through the server'}${ping === null ? '' : ` · ${Math.round(ping)} ms`}` : '');
     }
     if (match.out) endMatch('You were away for too long', 'The match went on without you. You can join the next one.');
-    else if (match.differs) endMatch('The match had to stop', 'The phones no longer agreed on what happened. That should never happen: please tell us.');
-    else if (match.over) {
+    else if (match.differs) {
+      crashed('Online match differed', p.mode);
+      endMatch('The match had to stop', 'The phones no longer agreed on what happened. That should never happen: please tell us.');
+    } else if (match.over) {
       p.endedAt ||= now;
       if (now - p.endedAt < ENDING_MS) return;
       const { title, body, won } = verdict(f, cast);
+      count(`online/${p.mode}/finished`);
       endMatch(title, body, won);
     }
   };

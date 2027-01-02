@@ -185,6 +185,17 @@ It also hands out the whole game itself. `render.yaml` sets it up on [Render](ht
 [deploy it there](https://render.com/deploy?repo=https://github.com/Ayush-1789/yesterme). That server sleeps after 15 minutes
 without visitors and takes about a minute to wake up. The published game looks for it at the address in `src/online/server.ts`.
 
+## Link preview, counts and feedback
+
+- **Link preview.** The picture people see when the link is shared is `public/preview.jpg` (1200 by 630, well under 600 KB). Replace the
+  file to change it. If the game moves, change the address at the top of `vite.config.ts`, or set `SITE_URL` while building.
+- **Counts.** With a [GoatCounter](https://www.goatcounter.com) name in `src/config/outside.ts`, the published game counts visits,
+  rounds reached, how runs end, matches with friends and crashes. No cookies, names, room codes or challenge links.
+- **Feedback.** With the pre-filled link of a Google Form in the same file, a Feedback page appears next to the settings. Players
+  give up to five stars and can say what to improve or add. That goes to the form, with their device and last run.
+
+Both are switched off while their line is empty.
+
 ## Credits
 
 The icons come from [game-icons.net](https://game-icons.net) under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).

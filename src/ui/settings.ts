@@ -1,6 +1,6 @@
 import { el } from './dom';
 
-const TABS = ['controls', 'sound', 'screen'] as const;
+const TABS = ['controls', 'sound', 'screen', 'feedback'] as const;
 type Tab = (typeof TABS)[number];
 
 /** The pages behind the small buttons on the title and pause screens. */
@@ -20,8 +20,9 @@ export class SettingsMenu {
     el('settings-tabs').addEventListener('keydown', (e) => {
       const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
       if (!step) return;
-      const at = TABS.findIndex((t) => el(`tab-${t}`) === document.activeElement);
-      this.open(TABS[(at + step + TABS.length) % TABS.length]!);
+      const tabs = TABS.filter((t) => !el(`tab-${t}`).hidden);
+      const at = tabs.findIndex((t) => el(`tab-${t}`) === document.activeElement);
+      this.open(tabs[(at + step + tabs.length) % tabs.length]!);
     });
     el('settings-back').addEventListener('click', () => this.close());
   }

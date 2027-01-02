@@ -51,6 +51,8 @@ import { earn, findCombos, pay, reward } from './ui/wallet';
 import { bindArrange } from './ui/arrange';
 import { BackButton } from './ui/back';
 import type { Online } from './online/online';
+import { count, countVisit, crashed, watchForCrashes } from './report/counter';
+import { bindFeedback, nowPlaying } from './report/feedback';
 import { SettingsMenu } from './ui/settings';
 import { Ui, difficultyCard, ghostCard, ultimateRunning, upgradeCard, upgradeChips } from './ui/ui';
 
@@ -101,6 +103,7 @@ async function start(): Promise<void> {
   const titleFight = new TitleFight(renderer);
   bindArrange(touch);
   const settings = new SettingsMenu();
+  bindFeedback();
   bindShake(renderer);
   const fullscreenTip = new FullscreenTip();
   bindFullscreen(() => {
@@ -147,7 +150,15 @@ async function start(): Promise<void> {
     audio.setMood(input.enabled ? 'play' : 'menu');
   };
 
+  /** Which run this is, in the counts and in feedback. */
+  const runName = (g: Game) => (setup.day ? 'daily' : `${g.mode.id}/${g.difficulty.id}`);
+  const tell = (g: Game) => {
+    if (!practice) count(`${runName(g)}/round-${g.round}`);
+    nowPlaying([`${runName(g)}, round ${g.round}`, g.model.id, g.weapon, g.arena?.id, ...g.twists.map((t) => t.id), `seed ${setup.seed}`].filter(Boolean).join(', '));
+  };
+
   const beginCountdown = () => {
+    tell(game!);
     ui.hide();
     // Without a clock the arena is still full. You only need a moment to find yourself.
     const midway = !game!.mode.timed && game!.tick > 0;
@@ -639,6 +650,7 @@ async function start(): Promise<void> {
       }
     }
     broken.clear();
+    if (!practice) count(`${runName(g)}/${dead ? 'died' : g.won ? 'won' : 'banked'}`);
     audio.menu(dead ? 'fall' : 'bank');
 
     const wonNow = g.won;
@@ -721,6 +733,8 @@ async function start(): Promise<void> {
     if (import.meta.env.DEV && /round|seed|arena|rule/.test(location.search)) return newRun(randomRun(loadDifficulty(), loadMode()));
     const p = new Practice(crypto.getRandomValues(new Uint32Array(1))[0]!);
     game = p;
+    count('tutorial/started');
+    nowPlaying('tutorial');
     owed = 0;
     ending = 0;
     slowMotion.stop();
@@ -734,6 +748,7 @@ async function start(): Promise<void> {
 
   const leaveTutorial = (finished: boolean) => {
     saveTaught();
+    count(finished ? 'tutorial/finished' : 'tutorial/skipped');
     lesson.hide();
     if (!finished) {
       firstRun();
@@ -938,6 +953,7 @@ async function start(): Promise<void> {
       online.open();
     } catch (err) {
       console.error(err);
+      if (navigator.onLine) crashed(err, 'loading online play');
       loaded = null;
       ui.show({
         title: 'Could not load', body: 'Playing with friends needs a connection. Try again in a moment.',
@@ -1006,8 +1022,11 @@ async function start(): Promise<void> {
   if (import.meta.env.DEV) Object.assign(window, { debugGame: () => game });
 }
 
+watchForCrashes();
+countVisit();
 start().catch((err: unknown) => {
   console.error(err);
+  crashed(err, 'start');
   document.getElementById('panel')!.hidden = false;
   document.getElementById('panel-title')!.textContent = 'The game could not start';
   document.getElementById('panel-body')!.textContent =

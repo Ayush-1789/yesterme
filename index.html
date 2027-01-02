@@ -5,6 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="description" content="Every round, you fight everyone you’ve ever been. A free arena shooter for your browser." />
     <title>Yesterme</title>
+    <!-- What a shared link looks like. To change the picture, replace public/preview.jpg: 1200 by 630, well under 600 KB. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Yesterme" />
+    <meta property="og:title" content="Yesterme" />
+    <meta property="og:description" content="Every round, you fight everyone you’ve ever been. Free in your browser." />
+    <meta property="og:url" content="__SITE__" />
+    <meta property="og:image" content="__SITE__preview.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="A ship surrounded by the ghosts of its own past rounds, all of them shooting" />
+    <meta name="twitter:card" content="summary_large_image" />
     <meta name="theme-color" content="#04060d" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -69,6 +81,7 @@
           <button id="open-controls" type="button">Controls</button>
           <button id="open-sound" type="button">Sound</button>
           <button id="open-screen" type="button">Screen</button>
+          <button id="open-feedback" type="button" hidden>Feedback</button>
         </nav>
       </section>
       <section id="settings" role="dialog" aria-label="Settings" hidden>
@@ -76,6 +89,7 @@
           <button id="tab-controls" type="button" role="tab" aria-controls="page-controls">Controls</button>
           <button id="tab-sound" type="button" role="tab" aria-controls="page-sound">Sound</button>
           <button id="tab-screen" type="button" role="tab" aria-controls="page-screen">Screen</button>
+          <button id="tab-feedback" type="button" role="tab" aria-controls="page-feedback" hidden>Feedback</button>
         </div>
         <div id="page-controls" class="page" role="tabpanel" aria-labelledby="tab-controls">
           <dl class="keys">
@@ -143,6 +157,23 @@
           </div>
           <p class="credit">Icons by the artists of <a href="https://game-icons.net" target="_blank" rel="noopener">game-icons.net</a>, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>. <a href="https://github.com/Ayush-1789/yesterme/blob/main/CREDITS.md" target="_blank" rel="noopener">Who drew what</a></p>
         </div>
+        <form id="page-feedback" class="page" role="tabpanel" aria-labelledby="tab-feedback" novalidate>
+          <fieldset id="feedback-stars">
+            <legend>How do you like the game?</legend>
+            <label title="1 out of 5"><input type="radio" name="stars" value="1" aria-label="1 out of 5" /><span aria-hidden="true">★</span></label>
+            <label title="2 out of 5"><input type="radio" name="stars" value="2" aria-label="2 out of 5" /><span aria-hidden="true">★</span></label>
+            <label title="3 out of 5"><input type="radio" name="stars" value="3" aria-label="3 out of 5" /><span aria-hidden="true">★</span></label>
+            <label title="4 out of 5"><input type="radio" name="stars" value="4" aria-label="4 out of 5" /><span aria-hidden="true">★</span></label>
+            <label title="5 out of 5"><input type="radio" name="stars" value="5" aria-label="5 out of 5" /><span aria-hidden="true">★</span></label>
+          </fieldset>
+          <label for="feedback-message">What should we improve or add next? (optional)</label>
+          <textarea id="feedback-message" maxlength="2000" rows="4"></textarea>
+          <div class="feedback-row">
+            <span id="feedback-status" role="status"></span>
+            <button id="feedback-send" type="submit">Send</button>
+          </div>
+          <p class="hint">Your device, screen size and last run are sent along. <span id="counts-note" hidden>The game also counts visits, plays and crashes, without cookies or names.</span></p>
+        </form>
         <button id="settings-back" class="action" type="button">Back</button>
       </section>
     </main>
