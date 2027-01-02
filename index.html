@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="description" content="Every round, you fight everyone you’ve ever been. A free arena shooter for your browser." />
+    <title>Yesterme</title>
+    <!-- What a shared link looks like. To change the picture, replace public/preview.jpg: 1200 by 630, well under 600 KB. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Yesterme" />
+    <meta property="og:title" content="Yesterme" />
+    <meta property="og:description" content="Every round, you fight everyone you’ve ever been. Free in your browser." />
+    <meta property="og:url" content="https://ayush-1789.github.io/yesterme/" />
+    <meta property="og:image" content="https://ayush-1789.github.io/yesterme/preview.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="A ship surrounded by the ghosts of its own past rounds, all of them shooting" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#04060d" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Yesterme" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./icon-180.png" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='-16 -16 32 32'><path d='M14 0-12-12-6 0-12 12Z' fill='%237df9ff'/></svg>" />
+    <script type="module" crossorigin src="./assets/index-nCI-Kxtj.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-hmt5e5be.css">
+  </head>
+  <body>
+    <main id="frame">
+      <div id="arena"></div>
+      <div id="hud" hidden>
+        <span id="hud-hearts" role="img"><span id="hearts-left"></span><span id="hearts-lost" class="lost"></span></span>
+        <span id="hud-round"></span>
+        <span id="hud-time"></span>
+        <span id="hud-score"><span id="hud-points"></span><span id="hud-mult"></span></span>
+        <div id="hud-goal"><span id="hud-cores"></span><span id="goal-bar"><span id="goal-fill"></span></span></div>
+      </div>
+      <div id="hud-foot"><span id="hud-upgrades"></span><span id="hud-streak"></span><span id="hud-auto"></span>
+        <span id="hud-muted"></span>
+        <span id="hud-ult" hidden><span id="ult-label"></span><span id="ult-bar"><span id="ult-fill"></span></span></span>
+      </div>
+      <div id="lesson" hidden>
+        <div id="lesson-text" role="status">
+          <strong id="lesson-title"></strong>
+          <span id="lesson-hint"></span>
+        </div>
+        <span id="lesson-step"></span>
+        <span id="lesson-skip"><kbd>Esc</kbd> to pause or skip</span>
+      </div>
+      <div id="online-hud">
+        <div id="score"></div>
+        <div id="route"></div>
+        <div id="hint" role="status"></div>
+        <div id="news" role="status"></div>
+        <div id="boss-brief" hidden>
+          <h2>You are the boss</h2>
+          <ul id="brief-list"></ul>
+          <p>Take them all down, or hold out until time runs out. After every attack but the cannon, your back is open for a moment.</p>
+        </div>
+        <div id="attacks" hidden>
+          <div id="attack-buttons"></div>
+        </div>
+        <div id="power" hidden><span id="power-label"></span><span id="power-bar"><span id="power-fill"></span></span></div>
+        <button id="menu-open" type="button">Menu</button>
+        <button id="emote-open" type="button" aria-label="Emotes">😂</button>
+        <div id="emote-row" hidden></div>
+      </div>
+      <div id="countdown" aria-hidden="true"></div>
+      <div id="restarting" hidden>Keep holding R to restart</div>
+      <section id="panel" tabindex="-1" hidden>
+        <h1 id="panel-title"></h1>
+        <p id="panel-body"></p>
+        <div id="panel-content"></div>
+        <p id="panel-prompt"></p>
+        <div id="cards" hidden></div>
+        <div id="buttons"></div>
+        <p id="panel-note"></p>
+        <nav id="menu-links" aria-label="Settings" hidden>
+          <button id="go-fullscreen" type="button" hidden>⛶ Full screen</button>
+          <button id="open-controls" type="button">Controls</button>
+          <button id="open-sound" type="button">Sound</button>
+          <button id="open-screen" type="button">Screen</button>
+          <button id="open-feedback" type="button" hidden>Feedback</button>
+        </nav>
+      </section>
+      <section id="settings" role="dialog" aria-label="Settings" hidden>
+        <div id="settings-tabs" role="tablist">
+          <button id="tab-controls" type="button" role="tab" aria-controls="page-controls">Controls</button>
+          <button id="tab-sound" type="button" role="tab" aria-controls="page-sound">Sound</button>
+          <button id="tab-screen" type="button" role="tab" aria-controls="page-screen">Screen</button>
+          <button id="tab-feedback" type="button" role="tab" aria-controls="page-feedback" hidden>Feedback</button>
+        </div>
+        <div id="page-controls" class="page" role="tabpanel" aria-labelledby="tab-controls">
+          <dl class="keys">
+            <div><dt>WASD</dt><dd>Move</dd></div>
+            <div><dt>Mouse</dt><dd>Aim, hold to shoot</dd></div>
+            <div id="help-fire" hidden><dt id="help-fire-key"></dt><dd>Shoot, tap for auto-fire</dd></div>
+            <div><dt>Space</dt><dd>Dash through danger</dd></div>
+            <div id="help-grab"><dt>F</dt><dd>Catch bullets, let go to throw</dd></div>
+            <div><dt>E</dt><dd>Ultimate, when charged</dd></div>
+            <div><dt>Esc</dt><dd>Pause</dd></div>
+            <div><dt>M</dt><dd>Mute</dd></div>
+            <div id="help-restart"><dt>R</dt><dd>Hold to restart the run</dd></div>
+          </dl>
+          <dl class="thumbs">
+            <div><dt>Left thumb</dt><dd>Move</dd></div>
+            <div><dt>Fire</dt><dd>Drag to aim and shoot</dd></div>
+            <div><dt>Dash</dt><dd>Dash through danger</dd></div>
+            <div><dt>Grab</dt><dd>Hold to catch, drag to aim, let go to throw</dd></div>
+            <div><dt>Ultimate</dt><dd>Tap when charged</dd></div>
+          </dl>
+          <p class="hint">Near misses and ghost kills charge your ultimate.</p>
+          <div class="setting keys">
+            <span id="fire-key-label">Shoot with a key</span>
+            <button id="fire-key" type="button" aria-describedby="fire-key-label fire-key-note"></button>
+            <button id="fire-key-remove" type="button" hidden>Remove</button>
+            <span id="fire-key-note" role="status"></span>
+          </div>
+          <div class="setting thumbs">
+            <span>Button layout</span>
+            <button id="arrange-open" type="button">Customize</button>
+          </div>
+          <div class="setting thumbs" id="vibration-row">
+            <span id="vibration-label">Vibration</span>
+            <button id="vibration" type="button" aria-labelledby="vibration-label vibration"></button>
+          </div>
+        </div>
+        <div id="page-sound" class="page" role="tabpanel" aria-labelledby="tab-sound">
+          <div class="setting">
+            <label for="volume">Volume</label>
+            <input id="volume" type="range" min="0" max="100" step="5" />
+            <output id="volume-value" for="volume"></output>
+          </div>
+          <div class="setting">
+            <span id="music-label">Music</span>
+            <button id="music" type="button" aria-labelledby="music-label music"></button>
+          </div>
+          <div class="setting">
+            <span>All sound</span>
+            <button id="mute" type="button">Mute</button>
+          </div>
+        </div>
+        <div id="page-screen" class="page" role="tabpanel" aria-labelledby="tab-screen">
+          <div class="setting">
+            <span id="shake-label">Screen shake</span>
+            <button id="shake" type="button" aria-labelledby="shake-label shake"></button>
+          </div>
+          <div class="setting" id="fullscreen-row">
+            <span>Full screen</span>
+            <button id="fullscreen" type="button">Turn on</button>
+          </div>
+          <div class="setting" id="install-row">
+            <span>Install as an app</span>
+            <span id="install-note" role="status"></span>
+            <button id="install" type="button" hidden>Install</button>
+          </div>
+          <p class="credit">Icons by the artists of <a href="https://game-icons.net" target="_blank" rel="noopener">game-icons.net</a>, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>. <a href="https://github.com/Ayush-1789/yesterme/blob/main/CREDITS.md" target="_blank" rel="noopener">Who drew what</a></p>
+        </div>
+        <form id="page-feedback" class="page" role="tabpanel" aria-labelledby="tab-feedback" novalidate>
+          <fieldset id="feedback-stars">
+            <legend>How do you like the game?</legend>
+            <label title="1 out of 5"><input type="radio" name="stars" value="1" aria-label="1 out of 5" /><span aria-hidden="true">★</span></label>
+            <label title="2 out of 5"><input type="radio" name="stars" value="2" aria-label="2 out of 5" /><span aria-hidden="true">★</span></label>
+            <label title="3 out of 5"><input type="radio" name="stars" value="3" aria-label="3 out of 5" /><span aria-hidden="true">★</span></label>
+            <label title="4 out of 5"><input type="radio" name="stars" value="4" aria-label="4 out of 5" /><span aria-hidden="true">★</span></label>
+            <label title="5 out of 5"><input type="radio" name="stars" value="5" aria-label="5 out of 5" /><span aria-hidden="true">★</span></label>
+          </fieldset>
+          <label for="feedback-message">What should we improve or add next? (optional)</label>
+          <textarea id="feedback-message" maxlength="2000" rows="4"></textarea>
+          <div class="feedback-row">
+            <span id="feedback-status" role="status"></span>
+            <button id="feedback-send" type="submit">Send</button>
+          </div>
+          <p class="hint">Your device, screen size and last run are sent along. <span id="counts-note" hidden>The game also counts visits, plays and crashes, without cookies or names.</span></p>
+        </form>
+        <button id="settings-back" class="action" type="button">Back</button>
+      </section>
+    </main>
+    <div id="touch">
+      <div id="touch-move"></div>
+      <div id="touch-stick"><span></span></div>
+      <div id="touch-fire"></div>
+      <div id="touch-fire-button">Fire</div>
+      <button id="touch-dash" type="button">Dash</button>
+      <button id="touch-ult" type="button">Ultimate</button>
+      <button id="touch-grab" type="button">Grab</button>
+      <button id="touch-pause" type="button" aria-label="Pause"></button>
+    </div>
+    <div id="arrange" role="dialog" aria-label="Button layout">
+      <p>Drag a button to move it, or tap it to change it.</p>
+      <strong id="arrange-name" role="status"></strong>
+      <div>
+        <button id="arrange-smaller" type="button" aria-label="Smaller">−</button>
+        <span id="arrange-size" role="status"></span>
+        <button id="arrange-bigger" type="button" aria-label="Bigger">+</button>
+      </div>
+      <div>
+        <button id="arrange-fainter" type="button" aria-label="More see-through">−</button>
+        <span id="arrange-opacity" role="status"></span>
+        <button id="arrange-darker" type="button" aria-label="More solid">+</button>
+      </div>
+      <div>
+        <button id="arrange-reset" type="button">Reset all</button>
+        <button id="arrange-done" type="button">Done</button>
+      </div>
+    </div>
+    <div id="fullscreen-tip" role="dialog" aria-modal="true" aria-labelledby="fullscreen-title" aria-describedby="fullscreen-text" hidden>
+      <div>
+        <strong id="fullscreen-title"></strong>
+        <p id="fullscreen-text"></p>
+        <button id="fullscreen-go" type="button">Go full screen</button>
+        <button id="fullscreen-no" type="button">Not now</button>
+      </div>
+    </div>
+    <div id="rotate" role="status"><strong>Turn your phone sideways</strong><span>If nothing happens, turn off rotation lock.</span></div>
+  </body>
+</html>
