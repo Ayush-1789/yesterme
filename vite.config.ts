@@ -48,5 +48,6 @@ export default defineConfig({
   build: { target: 'es2022' },
   define: { __VERSION__: JSON.stringify(version()) },
   plugins: [preview(), offline()],
-  test: { include: ['tests/**/*.test.ts'] },
+  // Some tests play whole runs, which takes a while when all files run at once.
+  test: { include: ['tests/**/*.test.ts'], testTimeout: 30_000 },
 });
